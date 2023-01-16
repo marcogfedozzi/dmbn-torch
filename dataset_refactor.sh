@@ -1,0 +1,22 @@
+#!/bin/bash
+
+DATAPATH="./data/data2020"
+NEW_DATAPATH="./data/data2020_new"
+ACTION1="grasp"
+ACTION2="move"
+
+N_SAMPLES=$(ls -l data/data2020 | grep -c ^d)
+
+mkdir $NEW_DATAPATH
+mkdir $NEW_DATAPATH/$ACTION1
+mkdir $NEW_DATAPATH/$ACTION2
+
+COUNTER=0
+
+while [ $COUNTER -lt $N_SAMPLES ]; do
+    #mkdir $DATAPATH/$ACTION1/$COUNTER
+    #mkdir $DATAPATH/$ACTION2/$COUNTER
+    cp -r $DATAPATH/$COUNTER/$ACTION1 $NEW_DATAPATH/$ACTION1/$COUNTER
+    cp -r $DATAPATH/$COUNTER/$ACTION2 $NEW_DATAPATH/$ACTION2/$COUNTER
+    let COUNTER=COUNTER+1
+done
