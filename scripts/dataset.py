@@ -1,7 +1,9 @@
 import torch
 import torchvision
+from torchvision import transforms
 from torchvision.datasets.folder import is_image_file
 from torch.utils.data import Dataset, DataLoader
+from torch.nn.utils.rnn import pad_sequence
 
 from typing import List, Tuple, Dict
 
@@ -24,7 +26,14 @@ IMAGE_EXTENSIONS_ = ("png", "jpg", "jpeg")
 class DMBNDataset(Dataset):
 
 
-    def __init__(self, max_seq_len=100, rel_data_path="../data/data2020", sequence_transform=None, frame_transform=None, frame_w=128, frame_h=128) -> None:
+    def __init__(self, 
+                max_seq_len=100,
+                rel_data_path="../data/data2020", 
+                sequence_transform=None, 
+                frame_transform=None, 
+                frame_w=128, 
+                frame_h=128
+                ) -> None:
         super().__init__()
 
         self.MAX_SEQ_LEN_ = max_seq_len
@@ -69,11 +78,12 @@ class DMBNDataset(Dataset):
 
         #idx = torch.as_tensor(idx)
         seq_path = self.paths[idx]
+        label = self.classes[seq_path.split('/')[-2]] # assume fixed path structure. Label is numeric
         seq_length = self._get_seq_len_(seq_path)
 
         # frames = torch.zeros(seq_length, self.FRAME_C, self.FRAME_H, self.FRAME_W)
 
-        frames = imread_collection(filter(is_image_file, os.listdir(seq_path)))
+        frames = imread_collection(list(f.path for f in filter(lambda f : is_image_file(f.name), os.scandir(seq_path))))
 
         if self.frame_transform:
             frames = torch.stack([self.frame_transform(f) for f in frames])
@@ -84,9 +94,12 @@ class DMBNDataset(Dataset):
         # PADDING #
         # Padding is necessary **only** when batching
         # NOTE: pad _after_ transformation to not modify the distribution of video features
-        frames = torch.stack([torch.zeros_like(frames[0]) for _ in range(seq_length, self.MAX_SEQ_LEN_)])
+        # frames = torch.stack([torch.zeros_like(frames[0]) for _ in range(seq_length, self.MAX_SEQ_LEN_)])
 
-        return frames, seq_length
+        return frames, label
+    
+    def __len__(self) -> float:
+        return self.tot_samples
 
     def _get_paths_(self, root) -> Tuple[List[str], Dict[str, int]]:
         """
@@ -103,11 +116,12 @@ class DMBNDataset(Dataset):
 
         paths = []
         clss = {}
-        for i, cls_ in enumerate(filter(os.path.isdir, os.listdir(root))):
-            clss[cls_] = i
-            for seq_ in filter(os.path.isdir, os.listdir(os.path.join(root,cls_,))):
-                paths.append(seq_)
-            
+
+        for i, cls_ in enumerate(filter(lambda d : d.is_dir, os.scandir(root))):
+            clss[cls_.name] = i
+            for seq_ in filter(lambda f : f.is_file, os.scandir(cls_.path)):
+                paths.append(seq_.path)
+
         return paths, clss
 
     def _get_seq_len_(self, path):
@@ -116,18 +130,46 @@ class DMBNDataset(Dataset):
         `path` has to be relative from the self.root
         """
 
-        return len(filter(is_image_file, os.listdir(path)))
-    
-    def __len__(self) -> float:
-        return self.tot_samples
+        return len(list(filter(is_image_file, os.listdir(path))))
 
+####################
+
+class PerBatchTimePadding():
+    '''
+    Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
+    '''
+
+    def __call__(self, batch):
+        xl_ = [item[0] for item in batch]
+        yl_ = [item[1] for item in batch]
+
+        lens_ = list(len(x) for x in xl_) # original length of each sequence before time-padding
+
+        xl_ = pad_sequence(xl_, batch_first=True)
+
+        yl_ = torch.tensor(yl_, dtype=torch.float32)
+        return xl_, yl_, lens_
 
 
 def main():
-    db = DMBNDataset(rel_data_path="../data/data2020")
+    # TODO: padding as a Collator
+    # TODO: data normalization for training and test (using train params)
 
-    print(db[:][1], db[:][1].type())
-    print(len(db))
+    frame_transform = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.ConvertImageDtype(torch.float32)
+    ])
+
+    sequence_transform = transforms.Compose([
+
+    ])
+
+    train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform)
+
+    train_dl = DataLoader(train_db, )
+
+    print(len(train_db))
+    print(train_db[0])
 
 if __name__ == "__main__":
     main()
