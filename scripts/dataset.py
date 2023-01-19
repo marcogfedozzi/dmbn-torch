@@ -62,9 +62,6 @@ class DMBNDataset(Dataset):
 
         # TODO: load the joint sequences
 
-        # TODO: generate a random permutation, do not draw randomly when getitieming
-
-
     def __getitem__(self, idx) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Return the full sequence for a batch of videos. The sampling to select conditioning and
@@ -91,10 +88,7 @@ class DMBNDataset(Dataset):
         if self.sequence_transform:
             frames = self.sequence_transform(frames)
 
-        # PADDING #
-        # Padding is necessary **only** when batching
         # NOTE: pad _after_ transformation to not modify the distribution of video features
-        # frames = torch.stack([torch.zeros_like(frames[0]) for _ in range(seq_length, self.MAX_SEQ_LEN_)])
 
         return frames, label
     
@@ -152,24 +146,108 @@ class PerBatchTimePadding():
 
 
 def main():
-    # TODO: padding as a Collator
-    # TODO: data normalization for training and test (using train params)
+
+    BATCH_SIZE = 4
+
+    TRAIN_MEAN  = (0.1618, 0.1679, 0.1645)
+    TRAIN_STD   = (0.2066, 0.2188, 0.2173)
 
     frame_transform = transforms.Compose([
         transforms.ToTensor(),
+        transforms.Normalize(TRAIN_MEAN, TRAIN_STD),
         transforms.ConvertImageDtype(torch.float32)
     ])
 
-    sequence_transform = transforms.Compose([
-
-    ])
+    # sequence_transform = transforms.Compose([])
 
     train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform)
+    #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
 
-    train_dl = DataLoader(train_db, )
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
+    #test_dl     = DataLoader(test_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
 
-    print(len(train_db))
-    print(train_db[0])
+    # _compute_distributions_(train_dl)
+
+    _plot_images_(train_dl)
+
+
+def _compute_distributions_(dl):
+    all_lens = torch.Tensor().requires_grad_(False)
+    all_imgs = torch.Tensor().requires_grad_(False)
+
+    for train_features, train_labels, train_lens in dl:
+        all_imgs = torch.cat([
+            all_imgs, 
+            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(train_features, train_lens)]
+        ], dim=0)
+        all_lens = torch.cat([
+            all_lens, 
+            torch.as_tensor(train_lens).detach()
+        ], dim=0)
+
+    print(all_lens.shape)
+    print(all_imgs.shape)
+
+    flt_img = torch.flatten(all_imgs, start_dim=0, end_dim=2)
+
+    print(f"Max:    {torch.max  (flt_img, dim=0)}")
+    print(f"Min:    {torch.min  (flt_img, dim=0)}")
+    print(f"Mean:   {torch.mean (flt_img, dim=0)}")
+    print(f"Std:    {torch.std  (flt_img, dim=0)}")
+
+    # Results:
+    # Mean:   tensor([0.1618, 0.1679, 0.1645])
+    # Std:    tensor([0.2066, 0.2188, 0.2173])
+
+
+
+def _plot_images_(dl):
+    # Imports only usedx for unit-testing
+    
+    import matplotlib.pyplot as plt
+    from math import ceil, sqrt
+    train_features, train_labels, train_lens = next(iter(dl))
+    print(f"batched feature shapes {train_features.size()}")
+    print(f"batched labels shapes {train_labels.size()}")
+    print(f"batched lens {train_lens}")
+    
+    mn = torch.tensor((0.1618, 0.1679, 0.1645))
+    std = torch.tensor((0.2066, 0.2188, 0.2173))
+
+    anti_transform = transforms.Normalize(-mn/std, 1/std)
+
+    # Plotting
+
+    n_rows =  2 # ceil(sqrt(BATCH_SIZE))
+    n_cols = min(train_features.shape[0], 5)# ceil(BATCH_SIZE/n_rows)
+    fig, axes = plt.subplots(n_rows, n_cols)
+
+
+    for ax1, ax2, seq, t_len, lbl in zip(axes[0], axes[1], train_features, train_lens, train_labels):
+        img1 = anti_transform(seq[0]).detach()
+        img2 = anti_transform(seq[t_len-1]).detach()
+        
+        ax1.imshow(img1.permute(1,2,0))
+        ax1.set_title(t_len)
+        # ax1.set_xticklabels([])
+        # ax1.set_yticklabels([])
+        ax1.set_xticks([])
+        ax1.set_yticks([])
+        ax2.imshow(img2.permute(1,2,0))
+        ax2.set_title(f"{lbl}-{t_len}")
+        ax2.set_xticks([])
+        ax2.set_yticks([])
+
+        flt_img = torch.flatten(img1, start_dim=1, end_dim=2)
+        print("#######")
+        print(f"Max:    {torch.max(flt_img, dim=1)}")
+        print(f"Min:    {torch.min(flt_img, dim=1)}")
+        print(f"Mean:   {torch.mean(flt_img, dim=1)}")
+        print(f"Std:    {torch.std(flt_img, dim=1)}")
+        print("#######")
+
+    plt.show()
+
 
 if __name__ == "__main__":
     main()
