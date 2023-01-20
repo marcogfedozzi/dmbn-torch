@@ -9,6 +9,9 @@ from typing import List, Tuple, Dict
 
 import numpy as np
 from numpy.typing import NDArray
+
+import pandas as pd
+
 import os
 
 from skimage.io import imread_collection
@@ -16,10 +19,11 @@ from skimage.io import imread_collection
 
 torch.manual_seed(42) # reproducibility
 
-
-
-IMAGE_EXTENSIONS_ = ("png", "jpg", "jpeg")
-
+# NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
+#   Is the first, the last, or another frame's values those missing?
+#   Take care that the starting frame is not exactly identical across different
+#   sequences!
+#   For now let's discard the last one, as they (inadvertitely?) did in the original paper.
 
 # SEE https://pytorch.org/vision/stable/datasets.html for possible datasets for pretraining
 
@@ -30,7 +34,8 @@ class DMBNDataset(Dataset):
                 max_seq_len=100,
                 rel_data_path="../data/data2020", 
                 sequence_transform=None, 
-                frame_transform=None, 
+                frame_transform=None,
+                joint_transform=None,
                 frame_w=128, 
                 frame_h=128
                 ) -> None:
@@ -43,6 +48,7 @@ class DMBNDataset(Dataset):
         self.FRAME_C = 4 # RGB + Time
         self.sequence_transform = sequence_transform
         self.frame_transform = frame_transform
+        self.joint_transform = joint_transform
 
         # Images
         
@@ -71,16 +77,22 @@ class DMBNDataset(Dataset):
         implementation utilized by pytorch depends on the physical architecture and optimization.
         """
 
-        # TODO: check if it works, then retrieve joint log too
+        # TODO retrieve joint log too
 
         #idx = torch.as_tensor(idx)
         seq_path = self.paths[idx]
-        label = self.classes[seq_path.split('/')[-2]] # assume fixed path structure. Label is numeric
-        seq_length = self._get_seq_len_(seq_path)
+        lbl_name = seq_path.split('/')[-2]
+        seq_name = seq_path.split('/')[-1]
+        label = self.classes[lbl_name] # assume fixed path structure. Label is numeric
 
-        # frames = torch.zeros(seq_length, self.FRAME_C, self.FRAME_H, self.FRAME_W)
-
-        frames = imread_collection(list(f.path for f in filter(lambda f : is_image_file(f.name), os.scandir(seq_path))))
+        # WARN: the last image in the sequence is ignored, as per the original paper, in order to align
+        # joint and frame sequences
+        frames = imread_collection(
+            list(f.path for f in sorted(
+                filter(lambda f : is_image_file(f.name), os.scandir(seq_path)),
+                key=self._get_frame_number_from_path_)
+            )[:-1]
+        )
 
         if self.frame_transform:
             frames = torch.stack([self.frame_transform(f) for f in frames])
@@ -90,7 +102,15 @@ class DMBNDataset(Dataset):
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
-        return frames, label
+        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
+
+        assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
+
+        if self.joint_transform:
+            joints = self.joint_transform(joints)
+        
+        return frames, joints, label
+        # return frames, label
     
     def __len__(self) -> float:
         return self.tot_samples
@@ -126,6 +146,9 @@ class DMBNDataset(Dataset):
 
         return len(list(filter(is_image_file, os.listdir(path))))
 
+    def _get_frame_number_from_path_(self, frame_path):
+        return int(frame_path.name.split(".")[0])
+
 ####################
 
 class PerBatchTimePadding():
@@ -134,15 +157,18 @@ class PerBatchTimePadding():
     '''
 
     def __call__(self, batch):
-        xl_ = [item[0] for item in batch]
-        yl_ = [item[1] for item in batch]
+        xl1_    = [item[0] for item in batch] # frames
+        xl2_    = [item[1] for item in batch] # joints
+        yl_     = [item[-1] for item in batch]
 
-        lens_ = list(len(x) for x in xl_) # original length of each sequence before time-padding
+        lens_ = list(len(x) for x in xl1_) # original length of each sequence before time-padding
 
-        xl_ = pad_sequence(xl_, batch_first=True)
+        xl1_ = pad_sequence(xl1_, batch_first=True)
+        xl2_ = pad_sequence(xl2_, batch_first=True)
 
         yl_ = torch.tensor(yl_, dtype=torch.float32)
-        return xl_, yl_, lens_
+        return xl1_, xl2_, yl_, lens_
+        # return xl1_, xl1_, yl_, lens_
 
 
 def main():
@@ -158,7 +184,7 @@ def main():
         transforms.ConvertImageDtype(torch.float32)
     ])
 
-    # sequence_transform = transforms.Compose([])
+    # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
     train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform)
     #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
@@ -166,20 +192,27 @@ def main():
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
     #test_dl     = DataLoader(test_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
 
-    # _compute_distributions_(train_dl)
+    _compute_distributions_(train_dl)
 
-    _plot_images_(train_dl)
+    # _plot_images_(train_dl)
 
 
 def _compute_distributions_(dl):
     all_lens = torch.Tensor().requires_grad_(False)
     all_imgs = torch.Tensor().requires_grad_(False)
+    all_jnts = torch.Tensor().requires_grad_(False)
 
-    for train_features, train_labels, train_lens in dl:
+    for train_frames, train_joints, train_labels, train_lens in dl:
         all_imgs = torch.cat([
             all_imgs, 
-            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(train_features, train_lens)]
+            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(train_frames, train_lens)]
         ], dim=0)
+        all_jnts = torch.cat([
+            all_jnts,
+            *[seq_[:len_].detach() for seq_, len_ in zip(train_joints, train_lens)]
+
+        ], dim=0)
+
         all_lens = torch.cat([
             all_lens, 
             torch.as_tensor(train_lens).detach()
@@ -187,27 +220,37 @@ def _compute_distributions_(dl):
 
     print(all_lens.shape)
     print(all_imgs.shape)
+    print(all_jnts.shape)
 
     flt_img = torch.flatten(all_imgs, start_dim=0, end_dim=2)
-
+    print("### Frames ###")
     print(f"Max:    {torch.max  (flt_img, dim=0)}")
     print(f"Min:    {torch.min  (flt_img, dim=0)}")
     print(f"Mean:   {torch.mean (flt_img, dim=0)}")
     print(f"Std:    {torch.std  (flt_img, dim=0)}")
 
+    print("### Joints ###")
+    print(f"Max:    {torch.max  (all_jnts, dim=0)}")
+    print(f"Min:    {torch.min  (all_jnts, dim=0)}")
+    print(f"Mean:   {torch.mean (all_jnts, dim=0)}")
+    print(f"Std:    {torch.std  (all_jnts, dim=0)}")
+
+
     # Results:
+    # Frames
     # Mean:   tensor([0.1618, 0.1679, 0.1645])
     # Std:    tensor([0.2066, 0.2188, 0.2173])
+    # Joints
 
 
 
 def _plot_images_(dl):
-    # Imports only usedx for unit-testing
+    # Imports only used for unit-testing
     
     import matplotlib.pyplot as plt
     from math import ceil, sqrt
-    train_features, train_labels, train_lens = next(iter(dl))
-    print(f"batched feature shapes {train_features.size()}")
+    train_frames, train_joints, train_labels, train_lens = next(iter(dl))
+    print(f"batched feature shapes {train_frames.size()}")
     print(f"batched labels shapes {train_labels.size()}")
     print(f"batched lens {train_lens}")
     
@@ -219,13 +262,17 @@ def _plot_images_(dl):
     # Plotting
 
     n_rows =  2 # ceil(sqrt(BATCH_SIZE))
-    n_cols = min(train_features.shape[0], 5)# ceil(BATCH_SIZE/n_rows)
+    n_cols = min(train_frames.shape[0], 5)# ceil(BATCH_SIZE/n_rows)
     fig, axes = plt.subplots(n_rows, n_cols)
 
+    tmp = torch.Tensor()
 
-    for ax1, ax2, seq, t_len, lbl in zip(axes[0], axes[1], train_features, train_lens, train_labels):
+
+    for ax1, ax2, seq, t_len, lbl in zip(axes[0], axes[1], train_frames, train_lens, train_labels):
         img1 = anti_transform(seq[0]).detach()
         img2 = anti_transform(seq[t_len-1]).detach()
+
+        tmp = torch.cat([tmp, img1.permute(1,2,0).unsqueeze(dim=0)], dim=0)
         
         ax1.imshow(img1.permute(1,2,0))
         ax1.set_title(t_len)
@@ -245,6 +292,14 @@ def _plot_images_(dl):
         print(f"Mean:   {torch.mean(flt_img, dim=1)}")
         print(f"Std:    {torch.std(flt_img, dim=1)}")
         print("#######")
+
+
+    # D_ = torch.max(torch.cdist(tmp[:], tmp[:]))
+    # print(torch.dist(
+    #     torch.flatten(tmp[0], start_dim=0, end_dim=1),
+    #     torch.flatten(tmp[0], start_dim=0, end_dim=1)
+    # ))
+    # print(f"Max dist across all pair of frames {D_}")
 
     plt.show()
 
