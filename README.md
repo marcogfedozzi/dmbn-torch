@@ -4,12 +4,19 @@ This is a reimplementation of the code presented in [DMBN](https://github.com/hy
 
 # Dataset
 
-Notice that the dataset used here is a refacotred version of the original one, obtained with the script `dataset_refactor.sh`, that should not be used and is reported here only for completeness.
+The dataset here utilized is a refactored version of the [original one](https://github.com/myunusseker/Deep-Modality-Blending-Networks/tree/main/data/data2020).
+It is not stored in this repository in order to avoid data replication.
+
+The dataset can be downloaded and refactored using the following command linw:
+
+```bash
+dmbn-torch$ bash dataset_refactor.sh -d
+```
 
 # Conda Env
 
 ```bash
-conda env create -f environment.yml
-source activate DMBN-env
+dmbn-torch$ conda env create -f environment.yml
+dmbn-torch$ source activate DMBN-env
 ```
 
