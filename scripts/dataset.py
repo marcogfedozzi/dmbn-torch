@@ -91,7 +91,7 @@ class DMBNDataset(Dataset):
             list(f.path for f in sorted(
                 filter(lambda f : is_image_file(f.name), os.scandir(seq_path)),
                 key=self._get_frame_number_from_path_)
-            )[:-1]
+            )
         )
 
         if self.frame_transform:
@@ -170,31 +170,54 @@ class PerBatchTimePadding():
         return xl1_, xl2_, yl_, lens_
         # return xl1_, xl1_, yl_, lens_
 
+class Normalize1D():
+    def __init__(self, mean_, std_):
+        self.mean = torch.as_tensor(mean_)
+        self.std = torch.as_tensor(std_)
+
+        assert self.mean.shape[0] == self.std.shape[0], "Mean and Std must have the same size"
+
+    def __call__(self, sample):
+        sample = torch.as_tensor(sample)
+        
+        assert sample.shape[-1] == self.mean.shape[0], f"Expected the last dimension of the sample to be {self.mean.shape[0]}, got {sample.shape}"
+
+        return sample.sub(self.mean).divide(self.std)
+
+
+####################
+
 
 def main():
 
     BATCH_SIZE = 4
 
-    TRAIN_MEAN  = (0.1618, 0.1679, 0.1645)
-    TRAIN_STD   = (0.2066, 0.2188, 0.2173)
+    IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645)
+    IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173)
+
+    JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
+         8.8437e-04, -1.0152e-02)
+    JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267)
 
     frame_transform = transforms.Compose([
         transforms.ToTensor(),
-        transforms.Normalize(TRAIN_MEAN, TRAIN_STD),
+        transforms.Normalize(IMG_TRAIN_MEAN, IMG_TRAIN_STD),
         transforms.ConvertImageDtype(torch.float32)
     ])
 
+    joint_transform = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
+
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
-    train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform)
+    train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform, joint_transform=joint_transform)
     #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
     #test_dl     = DataLoader(test_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
 
-    _compute_distributions_(train_dl)
+    #_compute_distributions_(train_dl)
 
-    # _plot_images_(train_dl)
+    _plot_images_(train_dl)
 
 
 def _compute_distributions_(dl):
@@ -248,16 +271,20 @@ def _plot_images_(dl):
     # Imports only used for unit-testing
     
     import matplotlib.pyplot as plt
-    from math import ceil, sqrt
     train_frames, train_joints, train_labels, train_lens = next(iter(dl))
     print(f"batched feature shapes {train_frames.size()}")
     print(f"batched labels shapes {train_labels.size()}")
     print(f"batched lens {train_lens}")
     
-    mn = torch.tensor((0.1618, 0.1679, 0.1645))
-    std = torch.tensor((0.2066, 0.2188, 0.2173))
+    IMG_TRAIN_MEAN = torch.tensor((0.1618, 0.1679, 0.1645))
+    IMG_TRAIN_STD = torch.tensor((0.2066, 0.2188, 0.2173))
 
-    anti_transform = transforms.Normalize(-mn/std, 1/std)
+    JOINT_TRAIN_MEAN  = torch.tensor((-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
+         8.8437e-04, -1.0152e-02))
+    JOINT_TRAIN_STD   = torch.tensor((0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267))
+
+    anti_transform = transforms.Normalize(-IMG_TRAIN_MEAN/IMG_TRAIN_STD, 1/IMG_TRAIN_STD)
+    anti_transform_joints = Normalize1D(-JOINT_TRAIN_MEAN/JOINT_TRAIN_STD, 1/JOINT_TRAIN_STD)
 
     # Plotting
 
@@ -268,20 +295,20 @@ def _plot_images_(dl):
     tmp = torch.Tensor()
 
 
-    for ax1, ax2, seq, t_len, lbl in zip(axes[0], axes[1], train_frames, train_lens, train_labels):
+    for ax1, ax2, seq, seq_jnt, t_len, lbl in zip(axes[0], axes[1], train_frames, train_joints, train_lens, train_labels):
         img1 = anti_transform(seq[0]).detach()
+        jnt1 = anti_transform_joints(seq_jnt[0]).detach()
         img2 = anti_transform(seq[t_len-1]).detach()
+        jnt2 = anti_transform_joints(seq_jnt[t_len-1]).detach()
 
         tmp = torch.cat([tmp, img1.permute(1,2,0).unsqueeze(dim=0)], dim=0)
         
         ax1.imshow(img1.permute(1,2,0))
-        ax1.set_title(t_len)
-        # ax1.set_xticklabels([])
-        # ax1.set_yticklabels([])
+        ax1.set_title(f"{lbl}-{jnt1.numpy()}", fontsize=7)
         ax1.set_xticks([])
         ax1.set_yticks([])
         ax2.imshow(img2.permute(1,2,0))
-        ax2.set_title(f"{lbl}-{t_len}")
+        ax2.set_title(f"{lbl}-{jnt2.numpy()}", fontsize=7)
         ax2.set_xticks([])
         ax2.set_yticks([])
 
@@ -292,14 +319,6 @@ def _plot_images_(dl):
         print(f"Mean:   {torch.mean(flt_img, dim=1)}")
         print(f"Std:    {torch.std(flt_img, dim=1)}")
         print("#######")
-
-
-    # D_ = torch.max(torch.cdist(tmp[:], tmp[:]))
-    # print(torch.dist(
-    #     torch.flatten(tmp[0], start_dim=0, end_dim=1),
-    #     torch.flatten(tmp[0], start_dim=0, end_dim=1)
-    # ))
-    # print(f"Max dist across all pair of frames {D_}")
 
     plt.show()
 
