@@ -48,7 +48,7 @@ class DMBNDataset(Dataset):
         self.FRAME_C = 4 # RGB + Time
         self.sequence_transform = sequence_transform
         self.frame_transform = frame_transform
-        self.joint_transform = joint_transform
+        self.joint_sequence_transform = joint_transform
 
         # Images
         
@@ -61,12 +61,10 @@ class DMBNDataset(Dataset):
         # W: image width
         # H: image height
         # C: image channels (with time as the fourth one, for now)
-        # self.x = torch.zeros((self.y.shape[0], self.MAX_LEN_SEQ_, self.IMAGE_H, self.IMAGE_W, self.IMAGE_C))
 
         # TODO: check how normalization was done (if it was done) on other NPFs, as we don't have a well-defined
         # training set, given that each sequence contains both training and test samples
 
-        # TODO: load the joint sequences
 
     def __getitem__(self, idx) -> Tuple[torch.Tensor, torch.Tensor]:
         """
@@ -79,7 +77,6 @@ class DMBNDataset(Dataset):
 
         # TODO retrieve joint log too
 
-        #idx = torch.as_tensor(idx)
         seq_path = self.paths[idx]
         lbl_name = seq_path.split('/')[-2]
         seq_name = seq_path.split('/')[-1]
@@ -106,11 +103,10 @@ class DMBNDataset(Dataset):
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
 
-        if self.joint_transform:
-            joints = self.joint_transform(joints)
+        if self.joint_sequence_transform:
+            joints = self.joint_sequence_transform(joints)
         
         return frames, joints, label
-        # return frames, label
     
     def __len__(self) -> float:
         return self.tot_samples
@@ -151,6 +147,8 @@ class DMBNDataset(Dataset):
 
 ####################
 
+## Collators ##
+
 class PerBatchTimePadding():
     '''
     Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
@@ -168,7 +166,8 @@ class PerBatchTimePadding():
 
         yl_ = torch.tensor(yl_, dtype=torch.float32)
         return xl1_, xl2_, yl_, lens_
-        # return xl1_, xl1_, yl_, lens_
+
+## Transforms ##
 
 class Normalize1D():
     def __init__(self, mean_, std_):
@@ -185,7 +184,37 @@ class Normalize1D():
         return sample.sub(self.mean).divide(self.std)
 
 
+class TimeAsChannelTransform():
+    
+    def __call__(self, frame_sequence):
+        """
+        Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+        """
+
+        frame_sequence = torch.as_tensor(frame_sequence)
+        num_frames = frame_sequence.shape[0]
+        normalized_time_steps = torch.as_tensor(np.linspace(0,1,num_frames))
+
+        
+
+        # frame_sequence shape: [T,C,W,H]
+        
+        # NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
+        # No, but doing things in one line apparently makes it clear you know what you are doing.
+
+        frame_sequence = torch.cat(
+            (
+                frame_sequence,
+                #normalized_time_steps[:,None,None,None].expand(-1, 1, *list(frame_sequence.shape[2:]))
+                normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
+            ),
+            dim=1
+        )
+
+        return frame_sequence
+
 ####################
+
 
 
 def main():
@@ -205,11 +234,16 @@ def main():
         transforms.ConvertImageDtype(torch.float32)
     ])
 
-    joint_transform = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
+    sequence_transform = TimeAsChannelTransform()
+
+    joint_sequence_transform = transforms.Compose([
+        Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD),
+        TimeAsChannelTransform()
+    ])
 
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
-    train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform, joint_transform=joint_transform)
+    train_db = DMBNDataset(rel_data_path="data/train", frame_transform=frame_transform, sequence_transform=sequence_transform, joint_transform=joint_sequence_transform)
     #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
@@ -296,10 +330,13 @@ def _plot_images_(dl):
 
 
     for ax1, ax2, seq, seq_jnt, t_len, lbl in zip(axes[0], axes[1], train_frames, train_joints, train_lens, train_labels):
-        img1 = anti_transform(seq[0]).detach()
-        jnt1 = anti_transform_joints(seq_jnt[0]).detach()
-        img2 = anti_transform(seq[t_len-1]).detach()
-        jnt2 = anti_transform_joints(seq_jnt[t_len-1]).detach()
+        print(f"jnt shape {seq_jnt.shape}")
+        
+        img1 = anti_transform(seq[0,:-1]).detach()
+        jnt1 = anti_transform_joints(seq_jnt[0, :-1]).detach()
+        img2 = anti_transform(seq[t_len-1,:-1]).detach()
+
+        jnt2 = anti_transform_joints(seq_jnt[t_len-1, :-1]).detach()
 
         tmp = torch.cat([tmp, img1.permute(1,2,0).unsqueeze(dim=0)], dim=0)
         
