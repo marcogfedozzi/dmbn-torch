@@ -2,8 +2,11 @@
 
 DMBN_GIT="https://github.com/myunusseker/Deep-Modality-Blending-Networks/"
 
-DATAPATH="./data/data2020"
-NEW_DATAPATH="./data"
+DATAPATH="data/data2020"
+NEW_DATAPATH="data"
+
+REMOVE_ORIGINAL_REPO=0
+DWNLD_ROOT="tmp-dir"
 
 HELP () {
     echo    "Script to copy the original DMBN dataset to a new folder while" \
@@ -12,17 +15,48 @@ HELP () {
     echo    "Options:"
     echo    "   -p <path>:  Specify the relative location to the original data folder to copy [default: $DATAPATH]"
     echo    "   -n <path>:  Specify the relative location to the new data folder to generate [default: $NEW_DATAPATH]"
+    echo    "   -d       :  Download the original folder, copy the datafolder and then remove it autonomously"
     echo    "   -h       :  Display this help"
 }
 
+download_original_repo () {
+    echo "Cloning $DMBN_GIT into the temporary directory $DWNLD_ROOT"
+    git clone \
+        --depth 1 \
+        --filter=blob:none \
+        $DMBN_GIT \
+        tmp-dir
+    
+    DATAPATH=$DWNLD_ROOT/$DATAPATH
+}
+
+has_param () {
+    local term=$1
+    shift
+
+    for arg; do
+        echo "params $arg"
+        if [[ $arg == $term ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
 
 
-while getopts "hp:n:" option; do
+while getopts "hdp:n:" option; do
     case $option in
         p) # original data path
-            DATAPATH=${OPTARG};;
+            # Only allow this flag if not downloading the repo
+            if ! has_param '-d' "$@"; then
+                DATAPATH=${OPTARG}
+            fi
+            ;;
         n) # original data path
             NEW_DATAPATH=${OPTARG};;
+        d)
+            REMOVE_ORIGINAL_REPO=1
+            download_original_repo;;
         h)
             HELP
             exit;;
@@ -57,9 +91,7 @@ COUNTER=0
 copy_dataset () {
     mkdir -p $NEW_DATAPATH/$CURR_D_TYPE
 
-    echo $ACTIONS
     for ACTION in ${ACTIONS[@]}; do
-        echo $ACTION
         mkdir -p $NEW_DATAPATH/$CURR_D_TYPE/$ACTION
     done
 
@@ -76,8 +108,6 @@ copy_dataset () {
 
             local SEQ_LEN=$(grep -c ^ $OLD_PATH/joint_$COUNTER.txt)
             local SEQ_COUNTER=0
-
-            echo "SEQ_LEN $SEQ_LEN, SEQ_COUNTER $SEQ_COUNTER"
 
             while [ $SEQ_COUNTER -lt  $SEQ_LEN ]; do
                 cp $OLD_PATH/$SEQ_COUNTER.jpeg $NEW_PATH/
@@ -98,3 +128,7 @@ for i in ${!D_TYPES[@]}; do
     copy_dataset
 done
 
+if [ $REMOVE_ORIGINAL_REPO -eq 1 ]; then
+    echo "Removed $DWNLD_ROOT"
+    rm -rf $DWNLD_ROOT
+fi
