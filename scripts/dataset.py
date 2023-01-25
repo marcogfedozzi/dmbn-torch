@@ -18,7 +18,6 @@ from skimage.io import imread_collection
 
 from math import floor, ceil
 
-
 # NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
 #   Is the first, the last, or another frame's values those missing?
 #   Take care that the starting frame is not exactly identical across different
@@ -262,7 +261,7 @@ class RandomSetSample():
         # for i in range(1,len(sequence)):
         #     assert sequence[i].shape[0] == seq_len, "all modalities should have the same sequence length"
         
-        num_observations_ = np.random.randint(self.sample_limits["min"](seq_len), self.sample_limits["max"](seq_len)+1)
+        num_observations_ = torch.randint(self.sample_limits["min"](seq_len), self.sample_limits["max"](seq_len)+1, (1,))
 
         idxs_ = torch.randperm(seq_len)[:num_observations_]
     
@@ -315,7 +314,6 @@ class UncorrelatedObsTgtSampler():
 
 
 def main():
-
     torch.manual_seed(42) # reproducibility
 
     BATCH_SIZE = 4
@@ -412,7 +410,6 @@ def _plot_images_(dl):
     
     import matplotlib.pyplot as plt
     (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens = next(iter(dl))
-
     
     IMG_TRAIN_MEAN = torch.tensor((0.1618, 0.1679, 0.1645))
     IMG_TRAIN_STD = torch.tensor((0.2066, 0.2188, 0.2173))
@@ -421,45 +418,50 @@ def _plot_images_(dl):
          8.8437e-04, -1.0152e-02))
     JOINT_TRAIN_STD   = torch.tensor((0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267))
 
-    anti_transform = transforms.Normalize(-IMG_TRAIN_MEAN/IMG_TRAIN_STD, 1/IMG_TRAIN_STD)
-    anti_transform_joints = Normalize1D(-JOINT_TRAIN_MEAN/JOINT_TRAIN_STD, 1/JOINT_TRAIN_STD)
+    denorm = lambda mu, sig : (-mu/sig, 1/sig)
+
+    anti_transform = transforms.Compose([
+        transforms.Normalize(*denorm(IMG_TRAIN_MEAN, IMG_TRAIN_STD)),
+        transforms.Lambda(lambda t : t.clamp(0,1)) # clean up data to avoid pyplot warning
+    ])
+    anti_transform_joints = Normalize1D(*denorm(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD))
 
     # Plotting
 
-    def plot_samples(sample_frames, sample_joints, sample_lens, sample_labels, fignum):
-        n_rows =  2 # ceil(sqrt(BATCH_SIZE))
-        n_cols = min(sample_frames.shape[0], 5)# ceil(BATCH_SIZE/n_rows)
-        fig, axes = plt.subplots(n_rows, n_cols, num=fignum)
+    def plot_samples(sample_frames, sample_joints, sample_lens, sample_labels, figtitle):
+        n_rows = min(sample_frames.shape[0], 5)
+        n_cols =  sample_frames.shape[1] # maximum set cardinality after sampling reduction
+        fig, axes = plt.subplots(n_rows, n_cols)
+
+        fig.suptitle(figtitle)
+
+        axes = np.asarray(axes).reshape((n_rows, n_cols))
 
         tmp = torch.Tensor()
         print(f"batched feature shapes {sample_frames.size()}")
         print(f"batched labels shapes {sample_labels.size()}")
         print(f"batched lens {sample_lens}")
 
-        for ax1, ax2, seq, seq_jnt, t_len, lbl in zip(axes[0], axes[1], sample_frames, sample_joints, sample_lens, sample_labels):
-            
-            
-            img1 = anti_transform(seq[0,:-1]).detach()
-            jnt1 = anti_transform_joints(seq_jnt[0, :-1]).detach()
-            img2 = anti_transform(seq[t_len-1,:-1]).detach()
+        # TODO: plot all samples in subsequent rows, with time as title
 
-            jnt2 = anti_transform_joints(seq_jnt[t_len-1, :-1]).detach()
-
-            tmp = torch.cat([tmp, img1.permute(1,2,0).unsqueeze(dim=0)], dim=0)
+        for ax_row, seq, seq_jnt, t_len, t_lbl in zip(axes, sample_frames, sample_joints, sample_lens, sample_labels):
             
-            ax1.imshow(img1.permute(1,2,0))
-            ax1.set_title(f"{lbl}-{jnt1.numpy()}", fontsize=7)
-            ax1.set_xticks([])
-            ax1.set_yticks([])
-            ax2.imshow(img2.permute(1,2,0))
-            ax2.set_title(f"{lbl}-{jnt2.numpy()}", fontsize=7)
-            ax2.set_xticks([])
-            ax2.set_yticks([])
+            for ax_col, frame, joints in zip(ax_row, seq, seq_jnt):
+                img = anti_transform(frame[:-1]).detach()
+                jnt = anti_transform_joints(joints[:-1]).detach()
+                time = frame[-1,0,0]
 
+                ax_col.imshow(img.permute(1,2,0))
+                ax_col.set_title(f"[{t_lbl}] - t: {time:.2f}", fontsize=7)
+                ax_col.set_xticks([])
+                ax_col.set_yticks([])
+                    
     print("Plot Observations")
-    plot_samples(observation_frames, observation_joints, observation_lens, train_labels, 0)
+    plot_samples(observation_frames, observation_joints, observation_lens, train_labels, "Observation Sets")
+    print("########################")
     print("Plot Target")
-    plot_samples(target_frames, target_joints, target_lens, train_labels, 1)
+    plot_samples(target_frames, target_joints, target_lens, train_labels, "Target Sets")
+    print("########################")
 
     plt.show()
 
