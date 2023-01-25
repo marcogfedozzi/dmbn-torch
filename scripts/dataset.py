@@ -238,7 +238,6 @@ class RandomSetSample():
         """
 
         self.sample_limits = {}
-        print(kwargs)
         for minmax in ("min", "max"):
             try:
                 val_ = kwargs[f"{minmax}_samples"]
@@ -265,11 +264,6 @@ class RandomSetSample():
         
         num_observations_ = np.random.randint(self.sample_limits["min"](seq_len), self.sample_limits["max"](seq_len)+1)
 
-
-        a_ = {self.sample_limits["min"](seq_len)}
-        b_ = {self.sample_limits["max"](seq_len)}
-        print(f"######\nLen {seq_len} \n Sample limits {a_} {b_} \nSampled num obs {num_observations_} \n######")
-
         idxs_ = torch.randperm(seq_len)[:num_observations_]
     
         # For each tensor in the list return a view to only selected indexes
@@ -285,10 +279,9 @@ class RandomSetSample():
             self.is_perc = is_perc
             self.val = val if not is_perc else min(val, 1.0)
             self.round_ = ceil if is_min else floor
-            self.bound_ = min if is_min else max
 
         def __call__(self, tot: int) -> int:
-            return self.bound_(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
+            return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
 
 class UncorrelatedObsTgtSampler():
     """
@@ -392,10 +385,6 @@ def _compute_distributions_(dl):
             torch.as_tensor(train_lens).detach()
         ], dim=0)
 
-    print(all_lens.shape)
-    print(all_imgs.shape)
-    print(all_jnts.shape)
-
     flt_img = torch.flatten(all_imgs, start_dim=0, end_dim=2)
     print("### Frames ###")
     print(f"Max:    {torch.max  (flt_img, dim=0)}")
@@ -423,9 +412,7 @@ def _plot_images_(dl):
     
     import matplotlib.pyplot as plt
     (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens = next(iter(dl))
-    print(f"batched feature shapes {observation_frames.size()}")
-    print(f"batched labels shapes {train_labels.size()}")
-    print(f"batched lens {observation_lens}")
+
     
     IMG_TRAIN_MEAN = torch.tensor((0.1618, 0.1679, 0.1645))
     IMG_TRAIN_STD = torch.tensor((0.2066, 0.2188, 0.2173))
@@ -445,10 +432,12 @@ def _plot_images_(dl):
         fig, axes = plt.subplots(n_rows, n_cols, num=fignum)
 
         tmp = torch.Tensor()
-
+        print(f"batched feature shapes {sample_frames.size()}")
+        print(f"batched labels shapes {sample_labels.size()}")
+        print(f"batched lens {sample_lens}")
 
         for ax1, ax2, seq, seq_jnt, t_len, lbl in zip(axes[0], axes[1], sample_frames, sample_joints, sample_lens, sample_labels):
-            print(f"jnt shape {seq_jnt.shape}")
+            
             
             img1 = anti_transform(seq[0,:-1]).detach()
             jnt1 = anti_transform_joints(seq_jnt[0, :-1]).detach()
