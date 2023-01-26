@@ -39,7 +39,7 @@ class TimeDistributed(nn.Module):
 
 ##### ENCODERS #####
 
-class SetEncoder(nn.Module, abc.ABC):
+class Encoder(nn.Module, abc.ABC):
     def __init__(self, name, input_size, projected_size, hidden_size):
         self.name = name
         self.input_size = input_size
@@ -49,7 +49,7 @@ class SetEncoder(nn.Module, abc.ABC):
     def forward(self, x):
         return self.layers(x)
 
-class FrameSetEncoder(SetEncoder):
+class FrameEncoder(Encoder):
     def __init__(
         self,
         name,
@@ -58,27 +58,25 @@ class FrameSetEncoder(SetEncoder):
         ):
         super().__init__(name, input_size, conv_channels[-1], hidden_size)
 
-        self.layers = TimeDistributed(
-            nn.Sequential(
-                *list(
-                    *list((nn.Conv2d(
-                        in_channels=in_c,
-                        out_channels=out_c,
-                        kernel_size=conv_kernel_size,
-                        padding="same"
-                    ),
-                    nn.MaxPool2d(kernel_size=pool_kernel_size),
-                    nn.ReLU()
-                    ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:])),
-
+        self.layers = nn.Sequential(
+            *list(
+                *list((nn.Conv2d(
+                    in_channels=in_c,
+                    out_channels=out_c,
+                    kernel_size=conv_kernel_size,
+                    padding="same"
                 ),
-                nn.Flatten(),
-                self.embedder
-            )
+                nn.MaxPool2d(kernel_size=pool_kernel_size),
+                nn.ReLU()
+                ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:])),
+
+            ),
+            nn.Flatten(),
+            self.embedder
         )
 
 
-class JointSetEncoder(SetEncoder):
+class JointEncoder(Encoder):
     def __init__(
         self,
         name, input_size, hidden_size,
@@ -86,20 +84,17 @@ class JointSetEncoder(SetEncoder):
     ):
         super().__init__(name, input_size, n_features[-1], hidden_size)
 
-        self.layers = TimeDistributed(
-            nn.Sequential(
-                *list(
-                    *list((nn.Linear(
-                        in_features=in_f,
-                        out_features=out_f
-                    ),
-                    nn.ReLU()
-                    ) for in_f, out_f in zip(n_features[:-1], n_features[1:])),
+        self.layers = nn.Sequential(
+            *list(
+                *list((nn.Linear(
+                    in_features=in_f,
+                    out_features=out_f
                 ),
-                self.embedder
-            )
+                nn.ReLU()
+                ) for in_f, out_f in zip(n_features[:-1], n_features[1:])),
+            ),
+            self.embedder
         )
-
 
 class Embedder(nn.Module):
     def __init__(self, input_size, hidden_size):
@@ -115,7 +110,7 @@ class Embedder(nn.Module):
 ##### //////// #####
 ##### DECODERS #####
 
-class SetDecoder(nn.Module, abc.ABC):
+class Decoder(nn.Module, abc.ABC):
     def __init__(
         self,
         name, 
@@ -130,7 +125,7 @@ class SetDecoder(nn.Module, abc.ABC):
         return self.layers(x)
 
 
-class FrameSetDecoder(SetDecoder):
+class FrameDecoder(Decoder):
     def __init__(
         self,
         name,
@@ -177,7 +172,7 @@ class FrameSetDecoder(SetDecoder):
 
 
 
-class JointSetDecoder(SetDecoder):
+class JointDecoder(Decoder):
     def __init__(
         self,
         name, hidden_size, output_size,
@@ -220,53 +215,6 @@ class SingleModalityNet(abc.ABC):
     def decode(self, R):
         return self.decoder(R)
 
-class DMBNOriginalFrameModel(SingleModalityNet):
-    def __init__(self, name, frame_size, embedding_size, merged_size):
-        super().__init__(name, self, name, frame_size, embedding_size, merged_size)
-
-         # NOTE: assumed channel-first repr of image, standard in pytorch
-        enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-        enc_conv_kernel_size = (3,3)
-        enc_pool_kernel_size = (2,2)
-        
-
-        dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
-        dec_conv_channels           = (16, 8)
-        dec_conv_kernel_size = (3,3)
-        dec_upsample_scale = 2
-        dec_upsample_mode = "nearest"
-
-        self.encoder = FrameSetEncoder(
-            "frame-encoder",
-            self.input_size, self.embedding_size,
-            enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size
-        )       
-        self.decoder = FrameSetDecoder(
-            "frame-decoder",
-            self.merged_size, self.output_size,
-            dec_usample_conv_channels, dec_conv_kernel_size,
-            dec_upsample_scale, dec_upsample_mode,
-            dec_conv_channels
-        )
-
-class DMBNOriginalJointModel(SingleModalityNet):
-    def __init__(self, name, joint_size, embedding_size, merged_size):
-        super().__init__(name, self, name, joint_size, embedding_size, merged_size)
-
-        enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-        dec_fcn_features = (512, 216, 128, 32)
-
-        self.encoder = JointSetEncoder(
-            "joint-encoder",
-            self.input_size, self.embedding_size,
-            enc_fcn_features
-        )       
-        self.decoder = FrameSetDecoder(
-            "joint-decoder",
-            self.merged_size, self.output_size,
-            dec_fcn_features
-        )
-
 ##### //////// #####
 #####  HIDDEN  #####
 
@@ -275,6 +223,20 @@ class DMBNOriginalJointModel(SingleModalityNet):
 # 2. To subclass that to obtain the actual CNP used here
 # 3. The multimodal part that takes care of concatenating items
 # 4. Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
+
+class SetRepresenter(nn.Module):
+    """
+    A class that generates a single representative element for a set of items.
+    """
+
+    def __init__(self, module, npf_type, batch_first=False, **kwargs):
+        self.module = TimeDistributed(module, batch_first)
+        self.npf = npf_type(batch_first, **kwargs)
+        self.batch_first = batch_first
+    
+    def forward(self, x):
+
+        return self.npf(self.module(x))
 
 
 ##### //////// #####
