@@ -6,6 +6,8 @@ import torch.optim as optim
 import numpy as np
 import abc
 
+from functools import partial
+
 from net_components import (
     SetRepresenter,
     SingleModalityNet,
@@ -14,6 +16,7 @@ from net_components import (
 )
 
 from npf_modules import NPF
+from net_components import MMAdder, MultimodalJoiner, TargetTimeConcatenator, HiddenMerger
 
 
 class DMBNOriginalFrameModel(SingleModalityNet):
@@ -70,3 +73,8 @@ class DMBNOriginalJointModel(SingleModalityNet):
             self.merged_size, self.output_size,
             dec_fcn_features
         )
+
+DMBNOriginalHiddenModel = partial(HiddenMerger,
+                                    mm_joiner=MMAdder(),
+                                    time_encoder=nn.Identity(),
+                                    )

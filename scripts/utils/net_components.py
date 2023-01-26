@@ -6,6 +6,8 @@ import torch.optim as optim
 import numpy as np
 import abc
 
+from typing import List
+
 # SEE: https://discuss.pytorch.org/t/any-pytorch-function-can-work-as-keras-timedistributed/1346/4
 # NOTE: working on batch is identical to working on a set of data as weights of the 
 # components are shared across batches the same way they would be shared across samples in a set
@@ -191,6 +193,35 @@ class JointDecoder(Decoder):
                 nn.Linear(n_features[-1], output_size)
             )
 
+class HiddenMerger(nn.Module, abc.Abc):
+    # Call modality merger and time embedder, then forward to 1-layer FCN
+    def __init__(self, name, hidden_size, output_size, mm_joiner, time_encoder, projector=None):
+        self.name           = name
+        self.hidden_size    = hidden_size # trust it's coherent with other operations
+        self.output_size    = output_size
+        self.mm_joiner      = MultimodalJoiner(mm_joiner)
+        self.time_joiner    = TargetTimeConcatenator(time_encoder)
+        if projector:
+            self.projector  = projector
+        else:
+            self.projector = nn.Sequential(
+                                nn.Linear(in_features=hidden_size, out_features=output_size), 
+                                nn.ReLU()
+                            )
+    
+    def forward(self, modalities, t):
+        """
+        The list of modalities' set representation is first merged,
+        then time is added (possibly itself embedded somehow), 
+        and the resulting hidden representation is projected
+        through a linear layer.
+        """
+
+        h = self.mm_joiner(modalities)
+        h = self.time_joiner(h, t)
+        h = self.projector(h)
+        return h
+
 ##### //////// #####
 
 class SingleModalityNet(abc.ABC):
@@ -219,10 +250,10 @@ class SingleModalityNet(abc.ABC):
 #####  HIDDEN  #####
 
 # Needed:
-# 1. One Interface to represent the process to obtain a single element out of the Set (SetRepresenter, the true NPF part)
-# 2. To subclass that to obtain the actual CNP used here
-# 3. The multimodal part that takes care of concatenating items
-# 4. Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
+# [x] One Interface to represent the process to obtain a single element out of the Set (SetRepresenter, the true NPF part)
+# [x] To subclass that to obtain the actual CNP used here
+# [ ] The multimodal part that takes care of concatenating items
+# [ ] Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
 
 class SetRepresenter(nn.Module):
     """
@@ -238,5 +269,61 @@ class SetRepresenter(nn.Module):
 
         return self.npf(self.module(x))
 
+##### //////// #####
+##### MULTIMOD #####
+
+class MM_Op(abc.ABC):
+    @abc.abstractmethod
+    def __call__(self, modalities: List[torch.Tensor]):
+        pass
+
+class MMAdder(MM_Op):
+    def __call__(self, modalities: List[torch.Tensor]):
+        return torch.sum(torch.stack(modalities), dim=0)
+    
+class MMConcatenator(MM_Op):
+    def __call__(self, modalities: List[torch.Tensor]):
+        return torch.cat(modalities, dim=0)
+
+class MultimodalJoiner(nn.Module):
+    # WARN: we first find the representative element for each modality, then merge those.
+    # Could I make this more general to allow the inverse order somehow?
+
+    def __init__(self, joiner_module: MM_Op, modality_modifiers = None):
+        self.joiner_module = joiner_module
+        self.modality_modifiers = modality_modifiers
+
+    def forward(self, modalities: List[torch.Tensor]):
+        """
+        `modalities` is assumed to bo a list of encodings.
+        The `N` tensors are assumed to have the same dimension
+        otherwise a list of 1-layer FCN can be passed modality modifier .
+        """
+        if self.modality_modifiers:
+            modalities = list(foo(modality) for foo, modality in zip(self.modality_modifiers, modalities))
+
+        return self.joiner_module(modalities)
+
+
+##### //////// #####
+#####   TIME   #####
+
+class TargetTimeJoiner(nn.Module, abc.ABC):
+    """
+    Class inserts target time information into the Observed Set's representation
+    to then be decoded
+    """
+
+    def __init__(self, time_encoder):
+        self.time_encoder = time_encoder
+
+    @abc.abstractmethod
+    def forward(self, x, t):
+        pass
+
+class TargetTimeConcatenator(TargetTimeJoiner):
+
+    def forward(self, x, t):
+        return torch.concat(x, self.time_encoder(t))
 
 ##### //////// #####

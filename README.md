@@ -20,3 +20,9 @@ dmbn-torch$ conda env create -f environment.yml
 dmbn-torch$ source activate DMBN-env
 ```
 
+# Future Steps
+
+- Add multiplicative weights for representation merging (modify `MM_Add`)
+- Embed time to same dimension as hidden multimodal representation and add it
+- Handle missing observations in one modality
+- Add transformations to image dataset
