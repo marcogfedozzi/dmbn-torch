@@ -43,7 +43,7 @@ class SetEncoder(nn.Module, abc.ABC):
     def __init__(self, name, input_size, projected_size, hidden_size):
         self.name = name
         self.input_size = input_size
-        self.embedder = TimeDistributed(Embedder(projected_size, hidden_size))
+        self.embedder = Embedder(projected_size, hidden_size)
         self.layers = []
     
     def forward(self, x):
@@ -168,7 +168,7 @@ class FrameSetDecoder(SetDecoder):
             ),
             nn.Conv2d(
                         in_channels=conv_channels[-1],
-                        out_channels=2*output_size[-3], # channel first
+                        out_channels=output_size[1], # channel first
                         kernel_size=conv_kernel_size,
                         padding="same"
                     ),
@@ -193,14 +193,24 @@ class JointSetDecoder(SetDecoder):
                     nn.ReLU()
                     ) for in_f, out_f in zip(n_features[:-1], n_features[1:])),
                 ),
-                nn.Linear(n_features[-1], 2*output_size)
+                nn.Linear(n_features[-1], output_size)
             )
 
 ##### //////// #####
 
 class SingleModalityNet(abc.ABC):
-    def __init__(self, name):
+    def __init__(self, name, input_size, embedding_size, merged_size):
+        """
+        input_size: the size of a single observation, not of the whole set.
+        """
+
         self.name = name
+        self.input_size = torch.atleast_1d(input_size).detach()
+        self.embedding_size = embedding_size
+        self.merged_size = merged_size
+        self.output_size = self.input_size.detach().clone()
+        self.output_size[0].sub_(1).mul_(2) # do not reconstruct time, but double original channels (for mean and std)
+
         self.encoder = None
         self.decoder = None
     
@@ -212,10 +222,10 @@ class SingleModalityNet(abc.ABC):
 
 class DMBNOriginalFrameModel(SingleModalityNet):
     def __init__(self, name, frame_size, embedding_size, merged_size):
-        super().__init__(name)
+        super().__init__(name, self, name, frame_size, embedding_size, merged_size)
 
          # NOTE: assumed channel-first repr of image, standard in pytorch
-        enc_conv_channels = (frame_size[-3], 32, 64, 64, 128, 128, 256)
+        enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
         enc_conv_kernel_size = (3,3)
         enc_pool_kernel_size = (2,2)
         
@@ -228,13 +238,43 @@ class DMBNOriginalFrameModel(SingleModalityNet):
 
         self.encoder = FrameSetEncoder(
             "frame-encoder",
-            frame_size, embedding_size,
+            self.input_size, self.embedding_size,
             enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size
         )       
         self.decoder = FrameSetDecoder(
             "frame-decoder",
-            merged_size, frame_size,
+            self.merged_size, self.output_size,
             dec_usample_conv_channels, dec_conv_kernel_size,
             dec_upsample_scale, dec_upsample_mode,
             dec_conv_channels
         )
+
+class DMBNOriginalJointModel(SingleModalityNet):
+    def __init__(self, name, joint_size, embedding_size, merged_size):
+        super().__init__(name, self, name, joint_size, embedding_size, merged_size)
+
+        enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+        dec_fcn_features = (512, 216, 128, 32)
+
+        self.encoder = JointSetEncoder(
+            "joint-encoder",
+            self.input_size, self.embedding_size,
+            enc_fcn_features
+        )       
+        self.decoder = FrameSetDecoder(
+            "joint-decoder",
+            self.merged_size, self.output_size,
+            dec_fcn_features
+        )
+
+##### //////// #####
+#####  HIDDEN  #####
+
+# Needed:
+# 1. One Interface to represent the process to obtain a single element out of the Set (SetRepresenter, the true NPF part)
+# 2. To subclass that to obtain the actual CNP used here
+# 3. The multimodal part that takes care of concatenating items
+# 4. Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
+
+
+##### //////// #####

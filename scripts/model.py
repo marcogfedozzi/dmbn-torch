@@ -7,24 +7,16 @@ import numpy as np
 
 
 # Model structure:
-from utils.net_components import TimeDistributed, FrameSetEncoder, JointSetEncoder
+from utils.net_components import TimeDistributed, DMBNOriginalFrameModel, DMBNOriginalJointModel
 
 from typing import List
 
 class DMBN(nn.Module):
-    def __init__(self, frame_size, joint_size, embedding_size=128):
-        self.encoders = {}
+    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
 
-        # Encoding
+        # Submodels
        
-
-        fcn_features = (joint_size, 32, 64, 64, 128, 128, 256)
-
-        self.encoders["frame"] = 
-        )
-        self.encoders["joint"] = JointSetEncoder(
-            "joint-encoder",
-            joint_size, embedding_size,
-            fcn_features
-        )
+        self.submodels = {} # Encoder and Decoder of each modality (embedding is common and carried out here)
+        self.submodels["frame"] = DMBNOriginalFrameModel("frame-submodel", frame_size, embedding_size, merged_size)
+        self.submodels["joint"] = DMBNOriginalJointModel("joint-submodel", joint_size, embedding_size, merged_size)
         
