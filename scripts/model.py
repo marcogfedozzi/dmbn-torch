@@ -43,3 +43,26 @@ class DMBN(nn.Module):
             output_modalities[mod] = model.decode(hidden_mm_repr)
 
         return output_modalities
+    
+def main():
+    from torchviz import make_dot
+    from dataset import get_original_dataloaders
+
+    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+
+    frame_size = torch.Size((4, 128, 128))
+    joint_size = torch.Size((8))
+
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"))
+
+    model = DMBN(frame_size, joint_size).to(device)
+
+    observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
+
+    y_hat = model(observation)
+    
+    make_dot(y_hat, params=dict(list(model.named_parameters()))).render("rnn_torchviz", format="png")
+
+
+if __name__=="__main__":
+    main()

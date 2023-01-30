@@ -160,6 +160,10 @@ class PerBatchTimePadding():
     Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
     '''
 
+    def __init__(self, dict_labels=None):
+        self.d_l_ = dict_labels
+        self.prep_ = self._prepare_dict_ if dict_labels else self._prepare_lists_
+
     def __call__(self, batch):
         o_f = [item[0][0]   for item in batch]  # observed frames
         o_j = [item[0][1]   for item in batch]  # observed joints
@@ -176,7 +180,13 @@ class PerBatchTimePadding():
         t_j = pad_sequence(t_j, batch_first=True)
 
         y = torch.tensor(y, dtype=torch.float32)
-        return (o_f, o_j), (t_f, t_j), y, o_lens, t_lens
+        return self.prep_((o_f, o_j), (t_f, t_j), y, o_lens, t_lens)
+
+    def _prepare_lists_(self, o_, t_, y, o_lens, t_lens):
+        return o_, t_, y, o_lens, t_lens
+    
+    def _prepare_dict_(self, o_, t_, y, o_lens, t_lens):
+        return {k: v for k, v in zip(self.d_l_, o_)}, {k: v for k, v in zip(self.d_l_, t_)}, y, o_lens, t_lens
 
 ## Transforms ##
 
@@ -313,7 +323,7 @@ class UncorrelatedObsTgtSampler():
 
 
 
-def main():
+def get_original_dataloaders(mod_names=None):
     torch.manual_seed(42) # reproducibility
 
     BATCH_SIZE = 4
@@ -352,10 +362,21 @@ def main():
         joint_transform=joint_sequence_transform,
         observation_target_splitter=observation_target_splitter
         )
-    #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
+    test_db = DMBNDataset(
+        rel_data_path="data/test",
+        frame_transform=frame_transform,
+        sequence_transform=sequence_transform,
+        joint_transform=joint_sequence_transform,
+        observation_target_splitter=observation_target_splitter
+        )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
-    #test_dl     = DataLoader(test_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding(mod_names))
+    test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+
+    return train_dl, test_dl
+
+def main():
+    train_dl, test_dl = get_original_dataloaders()
 
     #_compute_distributions_(train_dl)
 

@@ -1,10 +1,4 @@
-import torch
-import torchvision
 import torch.nn as nn
-import torch.nn.functional as F
-import torch.optim as optim
-import numpy as np
-import abc
 
 from functools import partial
 
@@ -16,7 +10,7 @@ from net_components import (
 )
 
 from npf_modules import NPF
-from net_components import MMAdder, MultimodalJoiner, TargetTimeConcatenator, HiddenMerger
+from net_components import MMAdder, HiddenMerger
 
 
 class DMBNOriginalFrameModel(SingleModalityNet):
