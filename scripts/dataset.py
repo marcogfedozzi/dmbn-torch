@@ -100,7 +100,7 @@ class DMBNDataset(Dataset):
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
-        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
+        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values, dtype=torch.float32)
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
 

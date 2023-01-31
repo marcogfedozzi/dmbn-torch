@@ -8,6 +8,8 @@ import abc
 
 from typing import List
 
+DATA_TYPE_ = torch.float32
+
 # SEE: https://discuss.pytorch.org/t/any-pytorch-function-can-work-as-keras-timedistributed/1346/4
 # NOTE: working on batch is identical to working on a set of data as weights of the 
 # components are shared across batches the same way they would be shared across samples in a set
@@ -15,7 +17,7 @@ from typing import List
 # without propagating them in parallel until the end.
 class TimeDistributed(nn.Module):
     def __init__(self, module, batch_first=False):
-        super(TimeDistributed, self).__init__()
+        super().__init__()
         self.module = module
         self.batch_first = batch_first
 
@@ -25,24 +27,38 @@ class TimeDistributed(nn.Module):
             return self.module(x)
 
         # Squash samples and timesteps into a single axis
-        x_reshape = x.contiguous().view(-1, x.size(-1))  # (samples * timesteps, input_size)
+        x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
 
         y = self.module(x_reshape)
 
         # We have to reshape Y
         if self.batch_first:
-            y = y.contiguous().view(x.size(0), -1, y.size(-1))  # (samples, timesteps, output_size)
+            y = y.contiguous().view(x.size(0), -1, *list(y.shape[1:]))  # (samples, timesteps, output_size)
         else:
-            y = y.view(-1, x.size(1), y.size(-1))  # (timesteps, samples, output_size)
+            y = y.view(-1, x.size(1), *list(y.shape[1:]))  # (timesteps, samples, output_size)
 
         return y
 
+##### EMBEDDER #####
 
+class Embedder(nn.Module):
+    def __init__(self, input_size, hidden_size):
+        super().__init__()
+        self.input_size = input_size
+        self.hidden_size = hidden_size
+        self.network = nn.Linear(input_size, hidden_size, dtype=DATA_TYPE_),
+            
+    def forward(self, x):
+        x = self.network(x)
+        x = F.relu(x)
+        return x
 
+##### //////// #####
 ##### ENCODERS #####
 
 class Encoder(nn.Module, abc.ABC):
     def __init__(self, name, input_size, projected_size, hidden_size):
+        super().__init__()
         self.name = name
         self.input_size = input_size
         self.embedder = Embedder(projected_size, hidden_size)
@@ -60,19 +76,19 @@ class FrameEncoder(Encoder):
         ):
         super().__init__(name, input_size, conv_channels[-1], hidden_size)
 
-        self.layers = nn.Sequential(
-            *list(
-                *list((nn.Conv2d(
+        conv_layers = ((nn.Conv2d(
                     in_channels=in_c,
                     out_channels=out_c,
                     kernel_size=conv_kernel_size,
-                    padding="same"
+                    padding="same",
+                    dtype=DATA_TYPE_
                 ),
                 nn.MaxPool2d(kernel_size=pool_kernel_size),
                 nn.ReLU()
-                ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:])),
+                ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
 
-            ),
+        self.layers = nn.Sequential(
+            *list(l_ for cell in conv_layers for l_ in cell),
             nn.Flatten(),
             self.embedder
         )
@@ -86,28 +102,18 @@ class JointEncoder(Encoder):
     ):
         super().__init__(name, input_size, n_features[-1], hidden_size)
 
-        self.layers = nn.Sequential(
-            *list(
-                *list((nn.Linear(
+        linear_layers = ((nn.Linear(
                     in_features=in_f,
-                    out_features=out_f
+                    out_features=out_f, 
+                    dtype=DATA_TYPE_
                 ),
                 nn.ReLU()
-                ) for in_f, out_f in zip(n_features[:-1], n_features[1:])),
-            ),
+                ) for in_f, out_f in zip(n_features[:-1], n_features[1:]))
+
+        self.layers = nn.Sequential(
+            *list(l_ for cell in linear_layers for l_ in cell),
             self.embedder
         )
-
-class Embedder(nn.Module):
-    def __init__(self, input_size, hidden_size):
-        self.input_size = input_size
-        self.hidden_size = hidden_size
-        self.network = nn.Linear(input_size, hidden_size),
-            
-    def forward(self, x):
-        x = self.network(x)
-        x = F.relu(x)
-        return x
 
 ##### //////// #####
 ##### DECODERS #####
@@ -118,6 +124,7 @@ class Decoder(nn.Module, abc.ABC):
         name, 
         hidden_size, output_size,
     ): 
+        super().__init__()
         self.name = name
         self.hidden_size = hidden_size
         self.output_size = output_size
@@ -138,38 +145,42 @@ class FrameDecoder(Decoder):
         super().__init__(name, hidden_size, output_size)
         # TODO: enforce correct output dimensions looking at the number of upsampling steps
         # and usample scale
-        self.layers = nn.Sequential(
-            nn.Unflatten(0, hidden_size),
-            *list(
-                *list((
+
+        upsample_conv_layers = ((
                     nn.Conv2d(
                         in_channels=in_c,
                         out_channels=out_c,
                         kernel_size=conv_kernel_size,
-                        padding="same"
+                        padding="same",
+                        dtype=DATA_TYPE_
                     ),
                     nn.ReLU(),
                     nn.Upsample(scale_factor=upsample_scale, mode=upsample_mode)
                 ) for in_c, out_c in zip(upsample_conv_channels[:-1], upsample_conv_channels[1:]))
-            ),
-            *list(
-                *list((
+
+        conv_layers = ((
                     nn.Conv2d(
                         in_channels=in_c,
                         out_channels=out_c,
                         kernel_size=conv_kernel_size,
-                        padding="same"
+                        padding="same",
+                        dtype=DATA_TYPE_
                     ),
                     nn.ReLU(),
                 ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
-            ),
+
+        self.layers = nn.Sequential(
+            nn.Unflatten(0, hidden_size),
+            *list(l_ for cell in upsample_conv_layers for l_ in cell),
+            *list(l_ for cell in conv_layers for l_ in cell),
             nn.Conv2d(
                         in_channels=conv_channels[-1],
                         out_channels=output_size[1], # channel first
                         kernel_size=conv_kernel_size,
-                        padding="same"
+                        padding="same",
+                        dtype=DATA_TYPE_
                     ),
-                    nn.Sigmoid(),
+            nn.Sigmoid(),
         )
 
 
@@ -181,21 +192,24 @@ class JointDecoder(Decoder):
         n_features
     ):
         super().__init__(name, hidden_size, output_size)
-        self.layers = nn.Sequential(
-                *list(
-                    *list((nn.Linear(
+
+        linear_layers = ((nn.Linear(
                         in_features=in_f,
-                        out_features=out_f
+                        out_features=out_f,
+                        dtype=DATA_TYPE_
                     ),
                     nn.ReLU()
-                    ) for in_f, out_f in zip(n_features[:-1], n_features[1:])),
-                ),
-                nn.Linear(n_features[-1], output_size)
+                    ) for in_f, out_f in zip(n_features[:-1], n_features[1:]))
+
+        self.layers = nn.Sequential(
+                *list(l_ for cell in linear_layers for l_ in cell),
+                nn.Linear(n_features[-1], output_size, dtype=DATA_TYPE_)
             )
 
-class HiddenMerger(nn.Module, abc.Abc):
+class HiddenMerger(nn.Module, abc.ABC):
     # Call modality merger and time embedder, then forward to 1-layer FCN
     def __init__(self, name, hidden_size, output_size, mm_joiner, time_encoder, projector=None):
+        super().__init__()
         self.name           = name
         self.hidden_size    = hidden_size # trust it's coherent with other operations
         self.output_size    = output_size
@@ -205,7 +219,7 @@ class HiddenMerger(nn.Module, abc.Abc):
             self.projector  = projector
         else:
             self.projector = nn.Sequential(
-                                nn.Linear(in_features=hidden_size, out_features=output_size), 
+                                nn.Linear(in_features=hidden_size, out_features=output_size, dtype=DATA_TYPE_), 
                                 nn.ReLU()
                             )
     
@@ -231,7 +245,7 @@ class SingleModalityNet(abc.ABC):
         """
 
         self.name = name
-        self.input_size = torch.atleast_1d(input_size).detach()
+        self.input_size = torch.atleast_1d(torch.as_tensor(input_size)).detach()
         self.embedding_size = embedding_size
         self.merged_size = merged_size
         self.output_size = self.input_size.detach().clone()
@@ -261,6 +275,7 @@ class SetRepresenter(nn.Module):
     """
 
     def __init__(self, module, npf_type, batch_first=False, **kwargs):
+        super().__init__()
         self.module = TimeDistributed(module, batch_first)
         self.npf = npf_type(batch_first, **kwargs)
         self.batch_first = batch_first
@@ -290,6 +305,7 @@ class MultimodalJoiner(nn.Module):
     # Could I make this more general to allow the inverse order somehow?
 
     def __init__(self, joiner_module: MM_Op, modality_modifiers = None):
+        super().__init__()
         self.joiner_module = joiner_module
         self.modality_modifiers = modality_modifiers
 
@@ -315,6 +331,7 @@ class TargetTimeJoiner(nn.Module, abc.ABC):
     """
 
     def __init__(self, time_encoder):
+        super().__init__()
         self.time_encoder = time_encoder
 
     @abc.abstractmethod

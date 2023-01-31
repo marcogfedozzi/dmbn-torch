@@ -5,16 +5,14 @@ import torch.nn.functional as F
 import torch.optim as optim
 import numpy as np
 
-from typing import Dict
+from typing import Dict, List
 
 # Model structure:
-from utils.dmbn_modules import DMBNOriginalFrameModel, DMBNOriginalJointModel, DMBNOriginalHiddenModel
-
-from typing import List
+from utils import DMBNOriginalFrameModel, DMBNOriginalJointModel, DMBNOriginalHiddenModel
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
-
+        super().__init__()
         # Submodels
        
         self.submodels = {} # Encoder and Decoder of each modality (embedding is common and carried out here)
@@ -23,7 +21,7 @@ class DMBN(nn.Module):
         
         self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
 
-    def forward(self, mm_input: Dict[torch.tensor]):
+    def forward(self, mm_input: Dict[str, torch.tensor]):
         """
         Expects to have as many input tensors as the networks here present,
         placed in a dict with the same modality name as key. Available names:
@@ -51,13 +49,19 @@ def main():
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
     frame_size = torch.Size((4, 128, 128))
-    joint_size = torch.Size((8))
+    joint_size = torch.Size((8,))
 
     train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"))
 
-    model = DMBN(frame_size, joint_size).to(device)
+    train_dl = train_dl.to(dtype=torch.float)
+
+    model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
 
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
+
+    print(observation["frame"].type())
+    
+    print("##############################")
 
     y_hat = model(observation)
     

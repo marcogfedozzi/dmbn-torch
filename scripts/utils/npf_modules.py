@@ -12,6 +12,7 @@ class NPF(nn.Module, abc.ABC):
     """
 
     def __init__(self, batch_first = False, **kwargs):
+        super().__init__()
         self.batch_first = batch_first
         self.time_dim = 1 if batch_first else 0
 
