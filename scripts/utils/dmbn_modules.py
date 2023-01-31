@@ -7,7 +7,7 @@ from .net_components import (
     SingleModalityFabricator,
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
-    MMAdder, HiddenMerger
+    MMAdder, HiddenMerger, IdentityTimeEncoder
 )
 
 from .npf_modules import CNP
@@ -72,5 +72,5 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 
 DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     mm_joiner=MMAdder(),
-                                    time_encoder=nn.Identity(),
+                                    time_encoder=IdentityTimeEncoder(),
                                     )

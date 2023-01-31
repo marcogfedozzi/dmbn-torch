@@ -227,7 +227,7 @@ class HiddenMerger(nn.Module, abc.ABC):
             self.projector  = projector
         else:
             self.projector = nn.Sequential(
-                                nn.Linear(in_features=hidden_size, out_features=output_size), 
+                                nn.Linear(in_features=hidden_size+time_encoder.get_output_size(), out_features=output_size), 
                                 nn.ReLU()
                             )
     
@@ -348,5 +348,19 @@ class TargetTimeConcatenator(TargetTimeJoiner):
     def forward(self, x, t):
         t = torch.atleast_2d(torch.as_tensor(self.time_encoder(t))).expand((x.shape[0], -1))
         return torch.concat((x, t), dim=1)
+
+class TimeEncoder(nn.Module, abc.ABC):
+    @abc.abstractmethod
+    def forward(self, t):
+        pass
+    @abc.abstractmethod
+    def get_output_size(self):
+        pass
+
+class IdentityTimeEncoder(TimeEncoder):
+    def forward(self, t):
+        return t
+    def get_output_size(self):
+        return 1
 
 ##### //////// #####
