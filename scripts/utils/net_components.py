@@ -46,7 +46,7 @@ class Embedder(nn.Module):
         super().__init__()
         self.input_size = input_size
         self.hidden_size = hidden_size
-        self.network = nn.Linear(input_size, hidden_size, dtype=DATA_TYPE_),
+        self.network = nn.Linear(input_size, hidden_size)
             
     def forward(self, x):
         x = self.network(x)
@@ -65,6 +65,7 @@ class Encoder(nn.Module, abc.ABC):
         self.layers = []
     
     def forward(self, x):
+
         return self.layers(x)
 
 class FrameEncoder(Encoder):
@@ -74,7 +75,13 @@ class FrameEncoder(Encoder):
         input_size, hidden_size,
         conv_channels, conv_kernel_size, pool_kernel_size
         ):
-        super().__init__(name, input_size, conv_channels[-1], hidden_size)
+        hid_conv_size = \
+            input_size[-2]//(pool_kernel_size[-2]**(len(conv_channels)-1)) * \
+            input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
+            conv_channels[-1]
+        
+        print(f"Input size {input_size}, len conv_channels {len(conv_channels)}, final conv {conv_channels[-1]}, conv_size {hid_conv_size}")
+        super().__init__(name, input_size, hid_conv_size, hidden_size)
 
         conv_layers = ((nn.Conv2d(
                     in_channels=in_c,
@@ -86,6 +93,8 @@ class FrameEncoder(Encoder):
                 nn.MaxPool2d(kernel_size=pool_kernel_size),
                 nn.ReLU()
                 ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
+        
+        
 
         self.layers = nn.Sequential(
             *list(l_ for cell in conv_layers for l_ in cell),
@@ -203,7 +212,7 @@ class JointDecoder(Decoder):
 
         self.layers = nn.Sequential(
                 *list(l_ for cell in linear_layers for l_ in cell),
-                nn.Linear(n_features[-1], output_size, dtype=DATA_TYPE_)
+                nn.Linear(n_features[-1], output_size)
             )
 
 class HiddenMerger(nn.Module, abc.ABC):
@@ -219,7 +228,7 @@ class HiddenMerger(nn.Module, abc.ABC):
             self.projector  = projector
         else:
             self.projector = nn.Sequential(
-                                nn.Linear(in_features=hidden_size, out_features=output_size, dtype=DATA_TYPE_), 
+                                nn.Linear(in_features=hidden_size, out_features=output_size), 
                                 nn.ReLU()
                             )
     
@@ -341,6 +350,9 @@ class TargetTimeJoiner(nn.Module, abc.ABC):
 class TargetTimeConcatenator(TargetTimeJoiner):
 
     def forward(self, x, t):
-        return torch.concat(x, self.time_encoder(t))
+        t = torch.atleast_2d(torch.as_tensor(self.time_encoder(t))).expand((x.shape[0], -1))
+        print(f"Time concatenator x {x.shape} t {t.shape} {t}")
+        print(f"Devices x {x.device} t {t.device}")
+        return torch.concat((x, t), dim=1)
 
 ##### //////// #####

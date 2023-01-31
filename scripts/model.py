@@ -21,49 +21,73 @@ class DMBN(nn.Module):
         
         self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
 
-    def forward(self, mm_input: Dict[str, torch.tensor]):
+    def forward(self, mm_input: Dict[str, torch.tensor], target_times):
         """
         Expects to have as many input tensors as the networks here present,
         placed in a dict with the same modality name as key. Available names:
         - frame
         - joint
+
+        `target_times` has to  be a list with the time isntants in which the modalities
+        have to be reconstructed.
         """
 
         # TODO: think about a handling unimodal information (should simply skip the MM merging part)
+        print(f"Device input {mm_input['frame'].device}")
         hidden_modalities = []
         for mod, obs in mm_input.items():
+            print(f"Computing {mod}")
             hidden_modalities.append(self.submodels[mod].encode(obs))
         
-        hidden_mm_repr = self.hidden(hidden_modalities)
+        
+        # Notice how the hidden representations of each individual modality is
+        # computed only once, despite multiple target points
+        # the decoding however is computed once for each target time, as the
+        # queried time instant is necessary to decode the hidden representation
+        for tt in target_times:
+            hidden_mm_repr = self.hidden(hidden_modalities, tt)
 
-        output_modalities = {}
-        for mod, model in self.submodels.items():
-            output_modalities[mod] = model.decode(hidden_mm_repr)
+            output_modalities = {}
+            for mod, model in self.submodels.items():
+                output_modalities[mod] = model.decode(hidden_mm_repr)
 
-        return output_modalities
+            yield output_modalities
     
 def main():
     from torchviz import make_dot
     from dataset import get_original_dataloaders
+
+    torch.set_default_dtype(torch.float32)
+    torch.set_default_tensor_type(torch.FloatTensor)
+
+    torch.manual_seed(42) # reproducibility
 
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
     frame_size = torch.Size((4, 128, 128))
     joint_size = torch.Size((8,))
 
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"))
-
-    train_dl = train_dl.to(dtype=torch.float)
+    # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
+    print("############### MODEL PARAMETERS ###############")
+    for param_group in list(model.hidden.parameters()):
+        print(param_group.size())
+    print("############### //////////////// ###############")
+
 
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
+    observation = {k: v.to(device) for k, v in observation.items()}
 
     print(observation["frame"].type())
+    print(observation["frame"].shape)
+    print(observation["joint"].type())
+    print(observation["joint"].shape)
     
     print("##############################")
 
-    y_hat = model(observation)
+    y_hat = next(iter(model(observation, torch.tensor((0,1), dtype=torch.float32, device=device))))
     
     make_dot(y_hat, params=dict(list(model.named_parameters()))).render("rnn_torchviz", format="png")
 

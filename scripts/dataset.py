@@ -26,6 +26,8 @@ from math import floor, ceil
 
 # SEE https://pytorch.org/vision/stable/datasets.html for possible datasets for pretraining
 
+
+
 class DMBNDataset(Dataset):
 
 
@@ -100,7 +102,7 @@ class DMBNDataset(Dataset):
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
-        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values, dtype=torch.float32)
+        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
 
@@ -160,9 +162,10 @@ class PerBatchTimePadding():
     Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
     '''
 
-    def __init__(self, dict_labels=None):
+    def __init__(self, dict_labels=None, device="cpu"):
         self.d_l_ = dict_labels
         self.prep_ = self._prepare_dict_ if dict_labels else self._prepare_lists_
+        self.device = device
 
     def __call__(self, batch):
         o_f = [item[0][0]   for item in batch]  # observed frames
@@ -174,12 +177,12 @@ class PerBatchTimePadding():
         o_lens = torch.as_tensor(list(len(x) for x in o_f)) # original length of each observation sequence before time-padding
         t_lens = torch.as_tensor(list(len(x) for x in t_f)) # original length of each target sequence before time-padding
 
-        o_f = pad_sequence(o_f, batch_first=True)
-        o_j = pad_sequence(o_j, batch_first=True)
-        t_f = pad_sequence(t_f, batch_first=True)
-        t_j = pad_sequence(t_j, batch_first=True)
+        o_f = pad_sequence(o_f, batch_first=True).to(self.device)
+        o_j = pad_sequence(o_j, batch_first=True).to(self.device)
+        t_f = pad_sequence(t_f, batch_first=True).to(self.device)
+        t_j = pad_sequence(t_j, batch_first=True).to(self.device)
 
-        y = torch.tensor(y, dtype=torch.float32)
+        y = torch.as_tensor(y, dtype=torch.float32)
         return self.prep_((o_f, o_j), (t_f, t_j), y, o_lens, t_lens)
 
     def _prepare_lists_(self, o_, t_, y, o_lens, t_lens):
@@ -206,7 +209,6 @@ class Normalize1D():
 
 
 class TimeAsChannelTransform():
-    
     def __call__(self, frame_sequence):
         """
         Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
@@ -231,6 +233,13 @@ class TimeAsChannelTransform():
         )
 
         return frame_sequence
+
+class DTypeTransform():
+    def __init__(self, dtype, device="cpu"):
+        self.dtype = dtype
+        self.device = device
+    def __call__(self, data):
+        return torch.as_tensor(data, dtype=self.dtype, device=self.device)
 
 class RandomSetSample():
     def __init__(
@@ -318,13 +327,9 @@ class UncorrelatedObsTgtSampler():
     def _clean_key_(self, key):
         return "_".join(key.split("_")[1:])
 
-
 ####################
 
-
-
-def get_original_dataloaders(mod_names=None):
-    torch.manual_seed(42) # reproducibility
+def get_original_dataloaders(mod_names=None, device="cpu"):
 
     BATCH_SIZE = 4
 
@@ -341,11 +346,15 @@ def get_original_dataloaders(mod_names=None):
         transforms.ConvertImageDtype(torch.float32)
     ])
 
-    sequence_transform = TimeAsChannelTransform()
+    sequence_transform = transforms.Compose([
+        TimeAsChannelTransform(),
+        DTypeTransform(torch.float32)
+    ])
 
     joint_sequence_transform = transforms.Compose([
         Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD),
-        TimeAsChannelTransform()
+        TimeAsChannelTransform(),
+        DTypeTransform(torch.float32)
     ])
 
     observation_target_splitter = UncorrelatedObsTgtSampler(
@@ -370,12 +379,14 @@ def get_original_dataloaders(mod_names=None):
         observation_target_splitter=observation_target_splitter
         )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding(mod_names))
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
 
     return train_dl, test_dl
 
 def main():
+    torch.manual_seed(42) # reproducibility
+
     train_dl, test_dl = get_original_dataloaders()
 
     #_compute_distributions_(train_dl)
