@@ -8,16 +8,17 @@ import numpy as np
 from typing import Dict, List
 
 # Model structure:
-from utils import DMBNOriginalFrameModel, DMBNOriginalJointModel, DMBNOriginalHiddenModel
+from utils import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenModel
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
         super().__init__()
         # Submodels
        
-        self.submodels = {} # Encoder and Decoder of each modality (embedding is common and carried out here)
-        self.submodels["frame"] = DMBNOriginalFrameModel("frame-submodel", frame_size, embedding_size, merged_size)
-        self.submodels["joint"] = DMBNOriginalJointModel("joint-submodel", joint_size, embedding_size, merged_size)
+        self.encoders = nn.ModuleDict()
+        self.decoders = nn.ModuleDict()
+        self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size)()
+        self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size)()
         
         self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
 
@@ -33,11 +34,11 @@ class DMBN(nn.Module):
         """
 
         # TODO: think about a handling unimodal information (should simply skip the MM merging part)
-        print(f"Device input {mm_input['frame'].device}")
         hidden_modalities = []
+        
         for mod, obs in mm_input.items():
             print(f"Computing {mod}")
-            hidden_modalities.append(self.submodels[mod].encode(obs))
+            hidden_modalities.append(self.encoders[mod](obs))
         
         
         # Notice how the hidden representations of each individual modality is
@@ -48,8 +49,8 @@ class DMBN(nn.Module):
             hidden_mm_repr = self.hidden(hidden_modalities, tt)
 
             output_modalities = {}
-            for mod, model in self.submodels.items():
-                output_modalities[mod] = model.decode(hidden_mm_repr)
+            for mod, model in self.decoders.items():
+                output_modalities[mod] = model(hidden_mm_repr)
 
             yield output_modalities
     
@@ -72,7 +73,7 @@ def main():
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     print("############### MODEL PARAMETERS ###############")
-    for param_group in list(model.hidden.parameters()):
+    for param_group in list(model.parameters()):
         print(param_group.size())
     print("############### //////////////// ###############")
 

@@ -80,7 +80,6 @@ class FrameEncoder(Encoder):
             input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
             conv_channels[-1]
         
-        print(f"Input size {input_size}, len conv_channels {len(conv_channels)}, final conv {conv_channels[-1]}, conv_size {hid_conv_size}")
         super().__init__(name, input_size, hid_conv_size, hidden_size)
 
         conv_layers = ((nn.Conv2d(
@@ -247,7 +246,7 @@ class HiddenMerger(nn.Module, abc.ABC):
 
 ##### //////// #####
 
-class SingleModalityNet(abc.ABC):
+class SingleModalityFabricator(abc.ABC):
     def __init__(self, name, input_size, embedding_size, merged_size):
         """
         input_size: the size of a single observation, not of the whole set.
@@ -260,14 +259,11 @@ class SingleModalityNet(abc.ABC):
         self.output_size = self.input_size.detach().clone()
         self.output_size[0].sub_(1).mul_(2) # do not reconstruct time, but double original channels (for mean and std)
 
-        self.encoder = None
-        self.decoder = None
+        self.encoder = nn.Identity()
+        self.decoder = nn.Identity()
     
-    def encode(self, x):
-        return self.encoder(x)
-
-    def decode(self, R):
-        return self.decoder(R)
+    def __call__(self) -> List[nn.Module]:
+        return self.encoder, self.decoder
 
 ##### //////// #####
 #####  HIDDEN  #####
@@ -351,8 +347,6 @@ class TargetTimeConcatenator(TargetTimeJoiner):
 
     def forward(self, x, t):
         t = torch.atleast_2d(torch.as_tensor(self.time_encoder(t))).expand((x.shape[0], -1))
-        print(f"Time concatenator x {x.shape} t {t.shape} {t}")
-        print(f"Devices x {x.device} t {t.device}")
         return torch.concat((x, t), dim=1)
 
 ##### //////// #####
