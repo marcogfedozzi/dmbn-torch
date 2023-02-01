@@ -58,6 +58,7 @@ class DMBN(nn.Module):
 def main():
     from torchviz import make_dot
     from dataset import get_original_dataloaders
+    import os
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -73,10 +74,11 @@ def main():
     train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
-    print("############### MODEL PARAMETERS ###############")
-    for param_group in list(model.parameters()):
-        print(param_group.size())
-    print("############### //////////////// ###############")
+    # print("############### MODEL PARAMETERS ###############")
+    # print(list(model.named_parameters()))
+    # for param_group in list(model.parameters()):
+    #     print(param_group.size())
+    # print("############### //////////////// ###############")
 
 
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
@@ -91,7 +93,9 @@ def main():
 
     y_hat = next(iter(model(observation, torch.tensor((0,1), dtype=torch.float32, device=device))))
     
-    make_dot(y_hat, params=dict(list(model.named_parameters()))).render("rnn_torchviz", format="png")
+    os.makedirs("graph_renders", exist_ok=True)
+    make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
+    make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
 
 
 if __name__=="__main__":

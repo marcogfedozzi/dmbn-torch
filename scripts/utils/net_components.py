@@ -192,8 +192,6 @@ class FrameDecoder(Decoder):
             nn.Sigmoid(),
         )
 
-
-
 class JointDecoder(Decoder):
     def __init__(
         self,
