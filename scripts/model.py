@@ -37,7 +37,7 @@ class DMBN(nn.Module):
         hidden_modalities = []
         
         for mod, obs in mm_input.items():
-            print(f"Computing {mod}")
+            print(f"ENCODING {mod}")
             hidden_modalities.append(self.encoders[mod](obs))
         
         
@@ -50,6 +50,7 @@ class DMBN(nn.Module):
 
             output_modalities = {}
             for mod, model in self.decoders.items():
+                print(f"DECODING {mod}")
                 output_modalities[mod] = model(hidden_mm_repr)
 
             yield output_modalities

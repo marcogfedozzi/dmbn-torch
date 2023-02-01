@@ -166,6 +166,7 @@ class FrameDecoder(Decoder):
                     nn.Upsample(scale_factor=upsample_scale, mode=upsample_mode)
                 ) for in_c, out_c in zip(upsample_conv_channels[:-1], upsample_conv_channels[1:]))
 
+        conv_channels = (upsample_conv_channels[-1], *conv_channels) # Connect the two Convolutional blocks
         conv_layers = ((
                     nn.Conv2d(
                         in_channels=in_c,
@@ -178,7 +179,7 @@ class FrameDecoder(Decoder):
                 ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
 
         self.layers = nn.Sequential(
-            nn.Unflatten(0, hidden_size),
+            nn.Unflatten(1, hidden_size), # [batch, flattened-dim] -> [batch, C, W, H] 
             *list(l_ for cell in upsample_conv_layers for l_ in cell),
             *list(l_ for cell in conv_layers for l_ in cell),
             nn.Conv2d(
@@ -200,6 +201,8 @@ class JointDecoder(Decoder):
         n_features
     ):
         super().__init__(name, hidden_size, output_size)
+
+        n_features = (hidden_size, *n_features) # Input is the merged projection
 
         linear_layers = ((nn.Linear(
                         in_features=in_f,
