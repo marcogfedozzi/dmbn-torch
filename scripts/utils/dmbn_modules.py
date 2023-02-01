@@ -29,7 +29,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size
             ),
             npf_type = CNP,
-            batch_first=True
+            batch_first=True,
         )
 
         dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)

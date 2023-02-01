@@ -22,12 +22,14 @@ class DMBN(nn.Module):
         
         self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
 
-    def forward(self, mm_input: Dict[str, torch.tensor], target_times):
+    def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times):
         """
         Expects to have as many input tensors as the networks here present,
         placed in a dict with the same modality name as key. Available names:
         - frame
         - joint
+
+        `input_time_lens` represents the number of instants in time used as observation (true cardinality of each batch)
 
         `target_times` has to  be a list with the time isntants in which the modalities
         have to be reconstructed.
@@ -38,7 +40,7 @@ class DMBN(nn.Module):
         
         for mod, obs in mm_input.items():
             print(f"ENCODING {mod}")
-            hidden_modalities.append(self.encoders[mod](obs))
+            hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
         
         
         # Notice how the hidden representations of each individual modality is

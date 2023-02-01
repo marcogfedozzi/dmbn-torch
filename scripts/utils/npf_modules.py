@@ -17,7 +17,7 @@ class NPF(nn.Module, abc.ABC):
         self.time_dim = 1 if batch_first else 0
 
     @abc.abstractmethod
-    def forward(self, x):
+    def forward(self, x, batch_len):
         pass 
 
 class CNP(NPF):
@@ -26,11 +26,13 @@ class CNP(NPF):
     of a Set is found as the center of mass of all the known elements of said set.
     """
 
-    def forward(self, x):
+    def forward(self, x, batch_len):
         # TODO: take the input in the shape of
         # [Batch, Time, *(dimensions)], where Dimensions can be 1 (joints) or 3 (frames) dimensional
         # and generate an output in the shape
         # [Batch, *(dimensions)]
         # where the input has been averaged element-wise over the time dimension
-
+        mask = torch.zeros_like(x, requires_grad=False)
+        mask
+        torch.masked.as_masked_tensor(x, )
         return torch.as_tensor(x).mean(dim=self.time_dim)

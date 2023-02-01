@@ -21,23 +21,32 @@ class TimeDistributed(nn.Module):
         self.module = module
         self.batch_first = batch_first
 
-    def forward(self, x):
+    def forward(self, x, batch_len):
 
         if len(x.size()) <= 2:
             return self.module(x)
 
         # Squash samples and timesteps into a single axis
-        x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
+        # x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
 
+        batch_size      = x.size(0) if self.batch_first else x.size(1)
+        pad_time_len    = x.size(1) if self.batch_first else x.size(0)
+
+        exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+batch_size*i]).requires_grad_(False)
+        x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+
+        # We now need to re-pad the output
         y = self.module(x_reshape)
+        y_pad = torch.zeros((pad_time_len, *list(y.shape[1:])))
+        y_pad[exp_indices] = y[:]
 
         # We have to reshape Y
         if self.batch_first:
-            y = y.contiguous().view(x.size(0), -1, *list(y.shape[1:]))  # (samples, timesteps, output_size)
+            y_pad = y_pad.contiguous().view(x.size(0), -1, *list(y.shape[1:]))  # (samples, timesteps, output_size)
         else:
-            y = y.view(-1, x.size(1), *list(y.shape[1:]))  # (timesteps, samples, output_size)
+            y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y.shape[1:]))  # (timesteps, samples, output_size)
 
-        return y
+        return y_pad
 
 ##### EMBEDDER #####
 
@@ -286,9 +295,9 @@ class SetRepresenter(nn.Module):
         self.npf = npf_type(batch_first, **kwargs)
         self.batch_first = batch_first
     
-    def forward(self, x):
+    def forward(self, x, batch_len):
 
-        return self.npf(self.module(x))
+        return self.npf(self.module(x, batch_len), batch_len)
 
 ##### //////// #####
 ##### MULTIMOD #####
