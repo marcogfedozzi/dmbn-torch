@@ -33,6 +33,7 @@ class CNP(NPF):
         # [Batch, *(dimensions)]
         # where the input has been averaged element-wise over the time dimension
         mask = torch.zeros_like(x, requires_grad=False)
-        mask
-        torch.masked.as_masked_tensor(x, )
-        return torch.as_tensor(x).mean(dim=self.time_dim)
+
+        mask = torch.arange(x.shape[self.time_dim]).unsqueeze(0).expand_as(x1) < lens.unsqueeze(1).expand_as(x1)
+        
+        return torch.masked.as_masked_tensor(x, mask).mean(dim=self.time_dim).to_dense()

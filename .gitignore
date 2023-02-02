@@ -13,3 +13,7 @@ data/
 ## Torchviz Renders
 
 graph_renders/
+
+## Tests
+
+**/*_ignr.*

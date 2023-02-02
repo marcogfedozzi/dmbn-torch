@@ -32,6 +32,9 @@ class TimeDistributed(nn.Module):
         batch_size      = x.size(0) if self.batch_first else x.size(1)
         pad_time_len    = x.size(1) if self.batch_first else x.size(0)
 
+        # NOTE: while MaskedTensors would be the simplest implementation for this problem, their
+        # propagation through a Module seems to not be supported yet.
+
         exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+batch_size*i]).requires_grad_(False)
         x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
 
