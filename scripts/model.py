@@ -73,12 +73,12 @@ def main():
     joint_size = torch.Size((8,))
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device)
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=4)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    criterion = torch.nn.GaussianNLLLoss()
+    criterion = torch.nn.GaussianNLLLoss(reduction="mean")
 
     # print("############### MODEL PARAMETERS ###############")
     # print(list(model.named_parameters()))
@@ -90,6 +90,10 @@ def main():
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
     observation = {k: v.to(device) for k, v in observation.items()}
     target = {k: v.to(device) for k, v in target.items()}
+    print(target["frame"].shape)
+    query_times = target["frame"][:,:,-1,0,0]
+
+    print(query_times)
 
     print(observation["frame"].type())
     print(observation["frame"].shape)
@@ -98,7 +102,7 @@ def main():
     
     print("##############################")
 
-    y_hat = next(iter(model(observation, observation_lens, torch.tensor((0,1), dtype=torch.float32, device=device))))
+    y_hat = next(iter(model(observation, observation_lens, torch.as_tensor(query_times, dtype=torch.float32, device=device))))
     
     os.makedirs("graph_renders", exist_ok=True)
     make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
@@ -114,6 +118,8 @@ def main():
 
     print(f"Loss: {loss}")
     ####
+
+    # TODO: plot target and generated images and joints
 
 if __name__=="__main__":
     main()

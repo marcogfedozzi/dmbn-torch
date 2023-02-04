@@ -355,9 +355,7 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu"):
-
-    BATCH_SIZE = 4
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
@@ -421,7 +419,7 @@ def get_original_dataloaders(mod_names=None, device="cpu"):
         observation_target_splitter=observation_target_splitter
         )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
 
     return train_dl, test_dl
