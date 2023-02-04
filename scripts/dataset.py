@@ -27,6 +27,7 @@ from math import floor, ceil
 # SEE https://pytorch.org/vision/stable/datasets.html for possible datasets for pretraining
 
 
+# TODO: Normalization and TimeAddition should not be added to Target Frames/Joints
 
 class DMBNDataset(Dataset):
 

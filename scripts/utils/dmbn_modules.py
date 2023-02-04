@@ -74,3 +74,4 @@ DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     mm_joiner=MMAdder(),
                                     time_encoder=IdentityTimeEncoder(),
                                     )
+

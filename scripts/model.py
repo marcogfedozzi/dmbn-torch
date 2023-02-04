@@ -76,6 +76,10 @@ def main():
     train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
+    
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    criterion = torch.nn.GaussianNLLLoss()
+
     # print("############### MODEL PARAMETERS ###############")
     # print(list(model.named_parameters()))
     # for param_group in list(model.parameters()):
@@ -85,6 +89,7 @@ def main():
 
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
     observation = {k: v.to(device) for k, v in observation.items()}
+    target = {k: v.to(device) for k, v in target.items()}
 
     print(observation["frame"].type())
     print(observation["frame"].shape)
@@ -93,12 +98,22 @@ def main():
     
     print("##############################")
 
-    y_hat = next(iter(model(observation, torch.tensor((0,1), dtype=torch.float32, device=device))))
+    y_hat = next(iter(model(observation, observation_lens, torch.tensor((0,1), dtype=torch.float32, device=device))))
     
     os.makedirs("graph_renders", exist_ok=True)
     make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
     make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
 
+    print(y_hat["frame"].shape)
+    print(y_hat["joint"].shape)
+    ####
+    optimizer.zero_grad()
+    loss = criterion(y_hat["frame"][:,:3,:,:], target["frame"][:,0,:3,:,:], torch.exp(y_hat["frame"][:,3:,:,:])) # NOTE: couldn't I use directly the logvar?
+    loss.backward()
+    optimizer.step()
+
+    print(f"Loss: {loss}")
+    ####
 
 if __name__=="__main__":
     main()

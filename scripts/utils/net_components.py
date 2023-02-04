@@ -21,7 +21,7 @@ class TimeDistributed(nn.Module):
         self.module = module
         self.batch_first = batch_first
 
-    def forward(self, x, batch_len):
+    def forward(self, x: torch.Tensor, batch_len):
 
         if len(x.size()) <= 2:
             return self.module(x)
@@ -35,19 +35,20 @@ class TimeDistributed(nn.Module):
         # NOTE: while MaskedTensors would be the simplest implementation for this problem, their
         # propagation through a Module seems to not be supported yet.
 
-        exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+batch_size*i]).requires_grad_(False)
+        exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
         x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
 
         # We now need to re-pad the output
+
         y = self.module(x_reshape)
-        y_pad = torch.zeros((pad_time_len, *list(y.shape[1:])))
-        y_pad[exp_indices] = y[:]
+        y_pad = torch.zeros((batch_size*pad_time_len, *list(y.shape[1:])), device=x.device)
+        y_pad[exp_indices] = y # grads are passed through the "IndexPut" block
 
         # We have to reshape Y
         if self.batch_first:
-            y_pad = y_pad.contiguous().view(x.size(0), -1, *list(y.shape[1:]))  # (samples, timesteps, output_size)
+            y_pad = y_pad.contiguous().view(x.size(0), -1, *list(y_pad.shape[1:]))  # (samples, timesteps, output_size)
         else:
-            y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y.shape[1:]))  # (timesteps, samples, output_size)
+            y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y_pad.shape[1:]))  # (timesteps, samples, output_size)
 
         return y_pad
 
@@ -166,6 +167,7 @@ class FrameDecoder(Decoder):
         # TODO: enforce correct output dimensions looking at the number of upsampling steps
         # and usample scale
 
+        upsample_conv_channels = (hidden_size[0], *upsample_conv_channels)
         upsample_conv_layers = ((
                     nn.Conv2d(
                         in_channels=in_c,
@@ -196,12 +198,12 @@ class FrameDecoder(Decoder):
             *list(l_ for cell in conv_layers for l_ in cell),
             nn.Conv2d(
                         in_channels=conv_channels[-1],
-                        out_channels=output_size[1], # channel first
+                        out_channels=output_size[0], # channel first
                         kernel_size=conv_kernel_size,
                         padding="same",
                         dtype=DATA_TYPE_
                     ),
-            nn.Sigmoid(),
+            nn.Sigmoid()
         )
 
 class JointDecoder(Decoder):
