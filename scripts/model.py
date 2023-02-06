@@ -73,12 +73,12 @@ def main():
     joint_size = torch.Size((8,))
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=4)
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=1)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    criterion = torch.nn.GaussianNLLLoss(reduction="mean")
+    criterion = torch.nn.GaussianNLLLoss(reduction="none")
 
     # print("############### MODEL PARAMETERS ###############")
     # print(list(model.named_parameters()))
@@ -113,13 +113,57 @@ def main():
     ####
     optimizer.zero_grad()
     loss = criterion(y_hat["frame"][:,:3,:,:], target["frame"][:,0,:3,:,:], torch.exp(y_hat["frame"][:,3:,:,:])) # NOTE: couldn't I use directly the logvar?
+    print(f"Loss: {loss} [{loss.shape}]")
     loss.backward()
     optimizer.step()
 
-    print(f"Loss: {loss}")
     ####
 
-    # TODO: plot target and generated images and joints
+    ### Observation and Target distribution ###
+    # print("Checking the data distributions")
+    # obs = torch.flatten(observation['frame'].detach().clone()[:,:,:3].permute(0,1,3,4,2), 0, 3)
+    # tgt = torch.flatten(target['frame'].detach().clone()[:,:,:3].permute(0,1,3,4,2), 0, 3)
+    # print(f"Observation [{obs.mean(dim=0)} {obs.std(dim=0)}]")
+    # print(f"Target [{tgt.mean(dim=0)} {tgt.std(dim=0)}]")
+
+    # print("################# FRAME #################")
+    # print(y_hat["frame"][0].detach())
+    # print(target["frame"][0].detach())
+    # print("################# FRAME #################")
+ 
+    # print("################# JOINT #################")
+    # print(y_hat["joint"][0].detach())
+    # print(target["joint"][0].detach())
+    # print("################# JOINT #################")
+    _plot_target_generated_(y_hat["frame"], target["frame"], query_times)
+
+
+def  _plot_target_generated_(generated_frames, target_frames, times):
+    import matplotlib.pyplot as plt
+
+
+    target_frames = target_frames.squeeze(dim=1)
+    assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
+    assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
+
+    n_rows = 2
+    n_cols = target_frames.shape[0]
+    fig, axes = plt.subplots(n_rows, n_cols)
+    axes = np.asarray(axes).reshape((n_rows, n_cols))
+
+    def plot_frames(axs, frames, frame_name=""):
+        for ax, frame, t in zip(axs, frames, times):
+            frame = frame[:3].to(device="cpu").detach().permute((1,2,0))
+            ax.set_title(f"{frame_name}_{t.item():.2f}")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.imshow(frame)
+    
+    for axs, frames, frame_name in zip(axes, (target_frames, generated_frames), ("Target", "Generated")):
+        plot_frames(axs, frames, frame_name)
+
+    plt.show()
+
 
 if __name__=="__main__":
     main()

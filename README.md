@@ -24,9 +24,16 @@ dmbn-torch$ conda env create -f environment.yml
 dmbn-torch$ source activate DMBN-env
 ```
 
+> OPTIONAL: if you intend to modify the net and/or want to check its structure you have to install `pygraphviz` following these steps
+
+```bash
+dmbn-torch$ sudo apt-get install graphviz graphviz-dev
+dmbn-torch$ pip install pygraphviz
+```
+
+
 # Future Steps
 
-- When applying TimeDistributed only pack together the appropiate sequence lengths, discarding the padded values insterted for batching. Revert the operation when computing CNP (only average certain slices).
 - Add multiplicative weights for representation merging (modify `MM_Add`)
 - Embed time to same dimension as hidden multimodal representation and add it
 - Handle missing observations in one modality
