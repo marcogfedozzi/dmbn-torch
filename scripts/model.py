@@ -78,7 +78,7 @@ def main():
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    criterion = torch.nn.GaussianNLLLoss(reduction="none")
+    criterion = torch.nn.GaussianNLLLoss(reduction="mean")
 
     # print("############### MODEL PARAMETERS ###############")
     # print(list(model.named_parameters()))
@@ -113,6 +113,7 @@ def main():
     ####
     optimizer.zero_grad()
     loss = criterion(y_hat["frame"][:,:3,:,:], target["frame"][:,0,:3,:,:], torch.exp(y_hat["frame"][:,3:,:,:])) # NOTE: couldn't I use directly the logvar?
+
     print(f"Loss: {loss} [{loss.shape}]")
     loss.backward()
     optimizer.step()
