@@ -115,5 +115,29 @@ def main():
     print(f"Loss: {loss}")
     ####
 
+    # TODO: plot target and generated image
+    _plot_target_generated_(y_hat["frame"], target["frame"], None)
+
+
+def  _plot_target_generated_(generated_frames, target_frames, times):
+    import matplotlib.pyplot as plt
+
+    assert generated_frames.shape == target_frames.shape, f"Generated and Target frames should have the same dimensions\nGot {generated_frames.shape} {target_frames.shape}"
+
+    fig, axes = plt.subplots(2, target_frames.shape[0])
+
+    def plot_frames(frames, axs, frame_name=""):
+        for ax, frame, t in zip(axs, frames, times):
+            frame = frame[:3].to(device="cpu").detach().permute((1,2,0))
+            ax.set_title(f"{frame_name}_{t}")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.imshow(frame)
+    
+    for axs, frames, frame_name in zip(axes, (target_frames, generated_frames), ("Target", "Generated")):
+        plot_frames(axs, frames, frame_name)
+
+
+
 if __name__=="__main__":
     main()
