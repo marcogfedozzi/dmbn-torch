@@ -1,3 +1,4 @@
+import torch
 import torch.nn as nn
 
 from functools import partial
@@ -11,6 +12,8 @@ from .net_components import (
 )
 
 from .npf_modules import CNP
+
+from typing import Dict
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
@@ -75,3 +78,68 @@ DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     time_encoder=IdentityTimeEncoder(),
                                     )
 
+class DMBNLoss():
+    def __init__(self, weights = {}):
+        """
+        GaussianNLLLoss with weights for each modality and custom reduction
+        """
+
+        self.criterion = nn.GaussianNLLLoss(reduction="none")
+        self.weights = weights
+        self.over_channel_op_       = torch.mean
+        self.over_batch_time_op_    = torch.mean
+
+    
+    def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor]) -> torch.Tensor:
+        """
+        This function can work on sequences of targets/ outputs in case
+        of multiple reconstructions
+        """
+
+        loss = torch.zeros((1,), device=next(iter(output.values())).device)
+        tot_w = 0
+
+        for mod in output.keys():
+            out = output[mod]
+            tgt = target[mod]
+            w   = self.weights.get(mod, 1.0)
+            tot_w += w
+            # w   = torch.as_tensor(self.weights.get(mod, 1.0), device=out.device)
+
+            # if target has the temporal dimension whilst
+            # output does not add back in the time dimension
+            print(out.shape, tgt.shape)
+
+            # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
+            if out.dim() < tgt.dim():
+                out = out.unsqueeze(1)
+
+            ch_size = out.shape[2]//2
+
+            # size [b,t,c//2,(w,h)]
+            mean_       = out[:,:,:ch_size]
+            log_std_    = out[:,:,ch_size:]
+
+            # size [b,t,c-1,(w,h)], remove time channel
+            tgt_        = tgt[:,:,:ch_size]
+
+            l_ = self.criterion(mean_, tgt_, torch.exp(log_std_))
+
+            # Reduce
+            l_ = self._reduce_loss_(l_)
+
+            loss.add_(l_.mul(w))
+        
+        return loss.div_(tot_w)
+    
+    def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:
+        """
+        Sum across channels and support, average across batch and time.
+        """
+        return self.over_batch_time_op_(
+            self.over_channel_op_(
+                loss, dim=list(range(2,loss.dim()))
+                )
+            )
+        # return loss.sum(dim=list(range(2,loss.dim()))).mean()
+    

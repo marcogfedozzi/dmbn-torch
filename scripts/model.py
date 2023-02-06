@@ -58,9 +58,10 @@ class DMBN(nn.Module):
             yield output_modalities
     
 def main():
+    import os
     from torchviz import make_dot
     from dataset import get_original_dataloaders
-    import os
+    from utils import DMBNLoss
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -78,7 +79,8 @@ def main():
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
     optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
-    criterion = torch.nn.GaussianNLLLoss(reduction="mean")
+    # criterion = torch.nn.GaussianNLLLoss(reduction="mean")
+    criterion = DMBNLoss()
 
     # print("############### MODEL PARAMETERS ###############")
     # print(list(model.named_parameters()))
@@ -111,10 +113,13 @@ def main():
     print(y_hat["frame"].shape)
     print(y_hat["joint"].shape)
     ####
+    
     optimizer.zero_grad()
-    loss = criterion(y_hat["frame"][:,:3,:,:], target["frame"][:,0,:3,:,:], torch.exp(y_hat["frame"][:,3:,:,:])) # NOTE: couldn't I use directly the logvar?
+    loss = criterion(y_hat, target)
 
     print(f"Loss: {loss} [{loss.shape}]")
+    make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
+
     loss.backward()
     optimizer.step()
 
@@ -143,7 +148,12 @@ def  _plot_target_generated_(generated_frames, target_frames, times):
     import matplotlib.pyplot as plt
 
 
-    target_frames = target_frames.squeeze(dim=1)
+    if target_frames.dim() > 4:
+        target_frames = target_frames.squeeze(dim=1)
+
+    if generated_frames.dim() > 4:
+        generated_frames = generated_frames.squeeze(dim=1)
+
     assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
@@ -154,7 +164,7 @@ def  _plot_target_generated_(generated_frames, target_frames, times):
 
     def plot_frames(axs, frames, frame_name=""):
         for ax, frame, t in zip(axs, frames, times):
-            frame = frame[:3].to(device="cpu").detach().permute((1,2,0))
+            frame = frame[:3].detach().clone().to(device="cpu").permute((1,2,0))
             ax.set_title(f"{frame_name}_{t.item():.2f}")
             ax.set_xticks([])
             ax.set_yticks([])
