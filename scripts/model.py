@@ -9,6 +9,7 @@ from typing import Dict, List
 
 # Model structure:
 from modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenModel
+from modules import TimeDistributed
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
@@ -21,6 +22,7 @@ class DMBN(nn.Module):
         self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size)()
         
         self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
+        self.hidden.projector   = TimeDistributed(self.hidden.projector) # NOTE: truly terrible way of handling it
 
     def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times):
         """

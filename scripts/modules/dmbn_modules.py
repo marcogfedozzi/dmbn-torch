@@ -9,7 +9,7 @@ from .net_components import (
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
     MMWeightedAdder, ConstantWeightGenerator,
-    HiddenMerger,
+    HiddenMerger, TimeDistributed,
     TimeConcat, IdentityTimeEncoder,
 )
 
@@ -45,12 +45,15 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
     
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
 
-        self.decoder = FrameDecoder(
-            f"{name}-decoder",
-            unflattened_merged_shape, self.output_size,
-            dec_usample_conv_channels, dec_conv_kernel_size,
-            dec_upsample_scale, dec_upsample_mode,
-            dec_conv_channels
+        self.decoder = TimeDistributed(
+            FrameDecoder(
+                f"{name}-decoder",
+                unflattened_merged_shape, self.output_size,
+                dec_usample_conv_channels, dec_conv_kernel_size,
+                dec_upsample_scale, dec_upsample_mode,
+                dec_conv_channels
+            ),
+            batch_first=True
         )
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
@@ -69,15 +72,18 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             npf_type = CNP,
             batch_first=True
         )     
-        self.decoder = JointDecoder(
-            f"{name}-decoder",
-            self.merged_size, self.output_size,
-            dec_fcn_features
+        self.decoder = TimeDistributed(
+            JointDecoder(
+                f"{name}-decoder",
+                self.merged_size, self.output_size,
+                dec_fcn_features
+            ),
+            batch_first=True
         )
 
 DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     mm_joiner=MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1))),
-                                    time_joiner=TimeConcat(),
+                                    time_joiner=TimeDistributed(TimeConcat()),
                                     time_encoder=IdentityTimeEncoder(),
                                     )
 
