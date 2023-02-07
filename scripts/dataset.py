@@ -40,7 +40,8 @@ class DMBNDataset(Dataset):
                 joint_transform=None,
                 observation_target_splitter=None,
                 frame_w=128, 
-                frame_h=128
+                frame_h=128,
+                target_includes_obs: bool = False
                 ) -> None:
         super().__init__()
 
@@ -53,6 +54,7 @@ class DMBNDataset(Dataset):
         self.frame_transform = frame_transform
         self.joint_sequence_transform = joint_transform
         self.observation_target_splitter = observation_target_splitter
+        self.target_includes_obs = target_includes_obs or (observation_target_splitter is None)
 
         # Images
         
@@ -109,9 +111,15 @@ class DMBNDataset(Dataset):
             joints = self.joint_sequence_transform["all"](joints)
 
         if self.observation_target_splitter:
-            observation, target = self.observation_target_splitter((frames, joints))
+            observation, target, idx_o, idx_t = self.observation_target_splitter((frames, joints))
+            if self.target_includes_obs:
+                idx_o_to_add = torch.as_tensor(list(set(idx_o.numpy()) - set(idx_t.numpy())), dtype=torch.long)
+                for i, mod in enumerate((frames, joints)):
+                    target[i] = torch.cat((target[i], mod[idx_o_to_add].detach().clone()), dim=0)            
+
         else:
             target = observation = (frames, joints)
+
 
         # Observation transform
         
@@ -295,7 +303,7 @@ class RandomSetSample():
 
             self.sample_limits[minmax] = self.NumSamplesDefiner(val_, is_perc_, minmax=="min")
 
-    def __call__(self, sequence: List[torch.Tensor]):
+    def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor], torch.Tensor]:
         """
         Get the full sequence of images and joints, from that select a random number
         of samples to be the observation set and another one to be the target set.
@@ -312,7 +320,7 @@ class RandomSetSample():
     
         # For each tensor in the list return a view to only selected indexes
 
-        return list(mod_seq[idxs_] for mod_seq in sequence)
+        return list(mod_seq[idxs_].detach().clone() for mod_seq in sequence), idxs_
 
     class NumSamplesDefiner():
         """
@@ -344,11 +352,11 @@ class UncorrelatedObsTgtSampler():
         self.observation_sampler    = RandomSetSample(**obs_kwargs)
         self.target_sampler         = RandomSetSample(**tgt_kwargs)
     
-    def __call__(self, sequence: List[torch.Tensor]):
-        observation = self.observation_sampler(sequence)
-        target      = self.target_sampler(sequence)
+    def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
+        observation, idxs_o = self.observation_sampler(sequence)
+        target     , idxs_t = self.target_sampler(sequence)
 
-        return observation, target
+        return observation, target, idxs_o, idxs_t
     
     def _clean_key_(self, key):
         return "_".join(key.split("_")[1:])
@@ -409,14 +417,16 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter
+        observation_target_splitter=observation_target_splitter,
+        target_includes_obs=True
         )
     test_db = DMBNDataset(
         rel_data_path="data/test",
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter
+        observation_target_splitter=observation_target_splitter,
+        target_includes_obs=True
         )
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)

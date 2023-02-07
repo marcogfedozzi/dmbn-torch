@@ -47,7 +47,9 @@ class DMBN(nn.Module):
         # computed only once, despite multiple target points
         # the decoding however is computed once for each target time, as the
         # queried time instant is necessary to decode the hidden representation
+        print(f"target times {target_times}")
         for tt in target_times:
+            print(f"HIDDEN time-{tt:.2f}")
             hidden_mm_repr = self.hidden(hidden_modalities, tt)
 
             output_modalities = {}
@@ -93,7 +95,7 @@ def main():
     observation = {k: v.to(device) for k, v in observation.items()}
     target = {k: v.to(device) for k, v in target.items()}
     print(target["frame"].shape)
-    query_times = target["frame"][:,:,-1,0,0]
+    query_times = target["frame"][:,:,-1,0,0].squeeze()
 
     print(query_times)
 
@@ -124,6 +126,7 @@ def main():
     optimizer.step()
 
     ####
+    _plot_target_generated_(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
 
     ### Observation and Target distribution ###
     # print("Checking the data distributions")
@@ -141,21 +144,21 @@ def main():
     # print(y_hat["joint"][0].detach())
     # print(target["joint"][0].detach())
     # print("################# JOINT #################")
-    _plot_target_generated_(y_hat["frame"], target["frame"], query_times)
 
 
 def  _plot_target_generated_(generated_frames, target_frames, times):
     import matplotlib.pyplot as plt
 
-
     if target_frames.dim() > 4:
-        target_frames = target_frames.squeeze(dim=1)
+        target_frames = target_frames.squeeze(dim=0)
 
     if generated_frames.dim() > 4:
-        generated_frames = generated_frames.squeeze(dim=1)
+        generated_frames = generated_frames.squeeze(dim=0)
 
-    assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
+    target_frames = target_frames[:generated_frames.shape[0]]
+    #assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
+
 
     n_rows = 2
     n_cols = target_frames.shape[0]
@@ -164,7 +167,7 @@ def  _plot_target_generated_(generated_frames, target_frames, times):
 
     def plot_frames(axs, frames, frame_name=""):
         for ax, frame, t in zip(axs, frames, times):
-            frame = frame[:3].detach().clone().to(device="cpu").permute((1,2,0))
+            frame = frame[:3].to(device="cpu").permute((1,2,0))
             ax.set_title(f"{frame_name}_{t.item():.2f}")
             ax.set_xticks([])
             ax.set_yticks([])

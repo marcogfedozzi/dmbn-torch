@@ -82,7 +82,7 @@ DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     )
 
 class DMBNLoss():
-    def __init__(self, weights = {}):
+    def __init__(self, weights = {}, enforce_same_time_len: bool = False):
         """
         GaussianNLLLoss with weights for each modality and custom reduction
         """
@@ -91,6 +91,7 @@ class DMBNLoss():
         self.weights = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
+        self.enforc_t_len           = enforce_same_time_len
 
     
     def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -116,6 +117,11 @@ class DMBNLoss():
             # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
             if out.dim() < tgt.dim():
                 out = out.unsqueeze(1)
+            
+            if self.enforc_t_len:
+                assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
+            else:
+                tgt = tgt[:,:out.shape[1]] # only consider the predicted target
 
             ch_size = out.shape[2]//2
 
