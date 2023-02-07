@@ -9,3 +9,11 @@ data/
 ## Python
 
 **/__pycache__
+
+## Torchviz Renders
+
+graph_renders/
+
+## Tests
+
+**/*_ignr.*

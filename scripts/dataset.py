@@ -26,6 +26,9 @@ from math import floor, ceil
 
 # SEE https://pytorch.org/vision/stable/datasets.html for possible datasets for pretraining
 
+
+# TODO: Normalization and TimeAddition should not be added to Target Frames/Joints
+
 class DMBNDataset(Dataset):
 
 
@@ -92,26 +95,51 @@ class DMBNDataset(Dataset):
             )
         )
 
-        if self.frame_transform:
-            frames = torch.stack([self.frame_transform(f) for f in frames])
-
-        if self.sequence_transform:
-            frames = self.sequence_transform(frames)
-
-        # NOTE: pad _after_ transformation to not modify the distribution of video features
+        if self.frame_transform.get("all", None):
+            frames = torch.stack([self.frame_transform["all"](f) for f in frames])
 
         joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
-
-        if self.joint_sequence_transform:
-            joints = self.joint_sequence_transform(joints)
-
-        target = observation = (frames, joints)
+        
+        if self.sequence_transform.get("all", None):
+            frames = self.sequence_transform["all"](frames)
+        
+        if self.joint_sequence_transform.get("all", None):
+            joints = self.joint_sequence_transform["all"](joints)
 
         if self.observation_target_splitter:
             observation, target = self.observation_target_splitter((frames, joints))
+        else:
+            target = observation = (frames, joints)
+
+        # Observation transform
         
+        if self.frame_transform.get("observation", None):
+            for i in range(observation[0].shape[0]):
+                observation[0][i] = self.frame_transform["observation"](observation[0][i])
+
+        if self.sequence_transform.get("observation", None):
+            observation[0] = self.sequence_transform["observation"](observation[0])
+        
+        if self.joint_sequence_transform.get("observation", None):
+            observation[1] = self.joint_sequence_transform["observation"](observation[1])
+
+        
+        # Observation transform
+        
+        if self.frame_transform.get("target", None):
+            for i in range(target[0].shape[0]):
+                target[0][i] = self.frame_transform["target"](target[0][i])
+
+        if self.sequence_transform.get("target", None):
+            target[0] = self.sequence_transform["target"](target[0])
+        
+        if self.joint_sequence_transform.get("target", None):
+            target[1] = self.joint_sequence_transform["target"](target[1])
+
+        # NOTE: pad _after_ transformation to not modify the distribution of video features
+
         return observation, target, label
     
     def __len__(self) -> float:
@@ -160,6 +188,11 @@ class PerBatchTimePadding():
     Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
     '''
 
+    def __init__(self, dict_labels=None, device="cpu"):
+        self.d_l_ = dict_labels
+        self.prep_ = self._prepare_dict_ if dict_labels else self._prepare_lists_
+        self.device = device
+
     def __call__(self, batch):
         o_f = [item[0][0]   for item in batch]  # observed frames
         o_j = [item[0][1]   for item in batch]  # observed joints
@@ -170,13 +203,19 @@ class PerBatchTimePadding():
         o_lens = torch.as_tensor(list(len(x) for x in o_f)) # original length of each observation sequence before time-padding
         t_lens = torch.as_tensor(list(len(x) for x in t_f)) # original length of each target sequence before time-padding
 
-        o_f = pad_sequence(o_f, batch_first=True)
-        o_j = pad_sequence(o_j, batch_first=True)
-        t_f = pad_sequence(t_f, batch_first=True)
-        t_j = pad_sequence(t_j, batch_first=True)
+        o_f = pad_sequence(o_f, batch_first=True).to(self.device)
+        o_j = pad_sequence(o_j, batch_first=True).to(self.device)
+        t_f = pad_sequence(t_f, batch_first=True).to(self.device)
+        t_j = pad_sequence(t_j, batch_first=True).to(self.device)
 
-        y = torch.tensor(y, dtype=torch.float32)
-        return (o_f, o_j), (t_f, t_j), y, o_lens, t_lens
+        y = torch.as_tensor(y, dtype=torch.float32)
+        return self.prep_((o_f, o_j), (t_f, t_j), y, o_lens, t_lens)
+
+    def _prepare_lists_(self, o_, t_, y, o_lens, t_lens):
+        return o_, t_, y, o_lens, t_lens
+    
+    def _prepare_dict_(self, o_, t_, y, o_lens, t_lens):
+        return {k: v for k, v in zip(self.d_l_, o_)}, {k: v for k, v in zip(self.d_l_, t_)}, y, o_lens, t_lens
 
 ## Transforms ##
 
@@ -196,7 +235,6 @@ class Normalize1D():
 
 
 class TimeAsChannelTransform():
-    
     def __call__(self, frame_sequence):
         """
         Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
@@ -221,6 +259,13 @@ class TimeAsChannelTransform():
         )
 
         return frame_sequence
+
+class DTypeTransform():
+    def __init__(self, dtype, device="cpu"):
+        self.dtype = dtype
+        self.device = device
+    def __call__(self, data):
+        return torch.as_tensor(data, dtype=self.dtype, device=self.device)
 
 class RandomSetSample():
     def __init__(
@@ -308,35 +353,49 @@ class UncorrelatedObsTgtSampler():
     def _clean_key_(self, key):
         return "_".join(key.split("_")[1:])
 
-
 ####################
 
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
 
-
-def main():
-    torch.manual_seed(42) # reproducibility
-
-    BATCH_SIZE = 4
-
-    IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645)
-    IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173)
+    IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
+    IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
 
     JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
-         8.8437e-04, -1.0152e-02)
-    JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267)
+         8.8437e-04, -1.0152e-02, 0)
+    JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267, 1)
 
-    frame_transform = transforms.Compose([
+    ########
+
+    frame_transform = {}
+
+    frame_transform['all'] = transforms.Compose([
         transforms.ToTensor(),
-        transforms.Normalize(IMG_TRAIN_MEAN, IMG_TRAIN_STD),
         transforms.ConvertImageDtype(torch.float32)
     ])
+    
+    frame_transform['observation'] = transforms.Normalize(IMG_TRAIN_MEAN, IMG_TRAIN_STD)
+    
+    frame_transform['target'] = None
 
-    sequence_transform = TimeAsChannelTransform()
+    ########
 
-    joint_sequence_transform = transforms.Compose([
-        Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD),
-        TimeAsChannelTransform()
+    sequence_transform = {}
+
+    sequence_transform["all"] = transforms.Compose([
+        TimeAsChannelTransform(),
+        DTypeTransform(torch.float32)
     ])
+
+    ########
+
+    joint_sequence_transform = {}
+
+    joint_sequence_transform["all"] = transforms.Compose([
+        TimeAsChannelTransform(),
+        DTypeTransform(torch.float32)
+    ])
+
+    joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
 
     observation_target_splitter = UncorrelatedObsTgtSampler(
         obs_min_samples=1, obs_max_samples=5,
@@ -352,10 +411,23 @@ def main():
         joint_transform=joint_sequence_transform,
         observation_target_splitter=observation_target_splitter
         )
-    #test_db = DMBNDataset(rel_data_path="data/test", frame_transform=frame_transform)
+    test_db = DMBNDataset(
+        rel_data_path="data/test",
+        frame_transform=frame_transform,
+        sequence_transform=sequence_transform,
+        joint_transform=joint_sequence_transform,
+        observation_target_splitter=observation_target_splitter
+        )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
-    #test_dl     = DataLoader(test_db, shuffle=True, batch_size=BATCH_SIZE, collate_fn=PerBatchTimePadding())
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)
+    test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+
+    return train_dl, test_dl
+
+def main():
+    torch.manual_seed(42) # reproducibility
+
+    train_dl, test_dl = get_original_dataloaders()
 
     #_compute_distributions_(train_dl)
 
