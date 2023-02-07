@@ -231,18 +231,18 @@ class JointDecoder(Decoder):
 
 class HiddenMerger(nn.Module, abc.ABC):
     # Call modality merger and time embedder, then forward to 1-layer FCN
-    def __init__(self, name, hidden_size, output_size, mm_joiner, time_encoder, projector=None):
+    def __init__(self, name, hidden_size, output_size, mm_joiner, time_joiner, time_encoder, projector=None):
         super().__init__()
         self.name           = name
         self.hidden_size    = hidden_size # trust it's coherent with other operations
         self.output_size    = output_size
         self.mm_joiner      = MultimodalJoiner(mm_joiner)
-        self.time_joiner    = TargetTimeConcatenator(time_encoder)
+        self.time_joiner    = TargetTimeJoiner(time_joiner, time_encoder)
         if projector:
             self.projector  = projector
         else:
             self.projector = nn.Sequential(
-                                nn.Linear(in_features=hidden_size+time_encoder.get_output_size(), out_features=output_size), 
+                                nn.Linear(in_features=hidden_size+self.time_joiner.get_output_size(), out_features=output_size), 
                                 nn.ReLU()
                             )
     
@@ -286,8 +286,8 @@ class SingleModalityFabricator(abc.ABC):
 # Needed:
 # [x] One Interface to represent the process to obtain a single element out of the Set (SetRepresenter, the true NPF part)
 # [x] To subclass that to obtain the actual CNP used here
-# [ ] The multimodal part that takes care of concatenating items
-# [ ] Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
+# [x] The multimodal part that takes care of concatenating items
+# [x] Another module that adds the time to the (concatenated) hidden repr and then projects it to higher dimension
 
 class SetRepresenter(nn.Module):
     """
@@ -315,7 +315,52 @@ class MM_Op(abc.ABC):
 class MMAdder(MM_Op):
     def __call__(self, modalities: List[torch.Tensor]):
         return torch.sum(torch.stack(modalities), dim=0)
-    
+        
+class MMWeightedAdder(MM_Op):
+    def __init__(self, weight_generator):
+        super().__init__()
+        self.weight_generator = weight_generator
+
+    def __call__(self, modalities: List[torch.Tensor]):
+        weights = self.weight_generator(device=modalities[0].device, dtype=modalities[0].dtype)
+        return torch.sum(torch.stack(modalities).mul(weights.view(-1, *(1,)*modalities[0].dim())), dim=0)
+
+class WeightGenerator(abc.ABC):
+    """
+    Class to generate the weights to be used in weighted addition of hidden representations.
+    This abstract class can be instantiated to generate weigths that are constant, random,
+    or dependent on external factors (e.g. the observation themselves).
+    """
+
+    def __init__(self, w_size, normalized: bool = False, **kwargs):
+        self.w_size = w_size # number of modalities
+        # self.normalized = normalized
+        self.op = (lambda w : w.div(w.sum())) if normalized else (lambda w: w)
+
+    def __call__(self, **gen_kwargs):
+        return self.op(self._gen_weights_(**gen_kwargs))
+        
+    @abc.abstractmethod
+    def _gen_weights_(self):
+        pass
+
+
+class ConstantWeightGenerator(WeightGenerator):
+    """
+    Class to generate constant weights for the weighted addition of hidden representations.
+    """
+
+    def __init__(self, w_size, normalized: bool = False, **kwargs):
+        super().__init__(w_size, normalized, **kwargs)
+
+        self.weights = kwargs.pop("weights", (1.0,)*self.w_size)
+        assert len(self.weights) == self.w_size
+
+    def _gen_weights_(self, **kwargs):
+        return torch.tensor(self.weights, **kwargs)
+
+#############
+
 class MMConcatenator(MM_Op):
     def __call__(self, modalities: List[torch.Tensor]):
         return torch.cat(modalities, dim=0)
@@ -329,7 +374,7 @@ class MultimodalJoiner(nn.Module):
         self.joiner_module = joiner_module
         self.modality_modifiers = modality_modifiers
 
-    def forward(self, modalities: List[torch.Tensor]):
+    def forward(self, modalities: List[torch.Tensor], **kwargs):
         """
         `modalities` is assumed to bo a list of encodings.
         The `N` tensors are assumed to have the same dimension
@@ -338,31 +383,30 @@ class MultimodalJoiner(nn.Module):
         if self.modality_modifiers:
             modalities = list(foo(modality) for foo, modality in zip(self.modality_modifiers, modalities))
 
-        return self.joiner_module(modalities)
+        return self.joiner_module(modalities, **kwargs)
 
 
 ##### //////// #####
 #####   TIME   #####
 
-class TargetTimeJoiner(nn.Module, abc.ABC):
-    """
-    Class inserts target time information into the Observed Set's representation
-    to then be decoded
-    """
 
-    def __init__(self, time_encoder):
-        super().__init__()
-        self.time_encoder = time_encoder
 
+class Time_Op(nn.Module, abc.ABC):
     @abc.abstractmethod
     def forward(self, x, t):
         pass
+    
+    @abc.abstractmethod
+    def get_output_size(self, encoded_t_size):
+        pass
 
-class TargetTimeConcatenator(TargetTimeJoiner):
-
+class TimeConcat(Time_Op):
     def forward(self, x, t):
-        t = torch.atleast_2d(torch.as_tensor(self.time_encoder(t))).expand((x.shape[0], -1))
+        t = torch.atleast_2d(torch.as_tensor(t)).expand((x.shape[0], -1))
         return torch.concat((x, t), dim=1)
+    
+    def get_output_size(self, encoded_t_size):
+        return encoded_t_size
 
 class TimeEncoder(nn.Module, abc.ABC):
     @abc.abstractmethod
@@ -377,5 +421,22 @@ class IdentityTimeEncoder(TimeEncoder):
         return t
     def get_output_size(self):
         return 1
+
+class TargetTimeJoiner(nn.Module):
+    """
+    Class inserts target time information into the Observed Set's representation
+    to then be decoded
+    """
+
+    def __init__(self, time_joiner: Time_Op, time_encoder: TimeEncoder):
+        super().__init__()
+        self.time_joiner = time_joiner
+        self.time_encoder = time_encoder
+
+    def forward(self, x, t):
+        return self.time_joiner(x, self.time_encoder(t))
+
+    def get_output_size(self):
+        return self.time_joiner.get_output_size(self.time_encoder.get_output_size())
 
 ##### //////// #####
