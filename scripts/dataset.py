@@ -547,6 +547,9 @@ def _plot_images_(dl):
 
     plt.show()
 
+def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
+    return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
+
 
 if __name__ == "__main__":
     main()

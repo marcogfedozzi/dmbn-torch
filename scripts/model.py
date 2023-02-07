@@ -8,7 +8,7 @@ import numpy as np
 from typing import Dict, List
 
 # Model structure:
-from utils import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenModel
+from modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenModel
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
@@ -63,7 +63,7 @@ def main():
     import os
     from torchviz import make_dot
     from dataset import get_original_dataloaders
-    from utils import DMBNLoss
+    from modules import DMBNLoss
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
