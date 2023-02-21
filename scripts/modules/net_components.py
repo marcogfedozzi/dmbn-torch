@@ -18,13 +18,25 @@ DATA_TYPE_ = torch.float32
 class TimeDistributed(nn.Module):
     def __init__(self, module, batch_first=False):
         super().__init__()
-        self.module = module
+        self.inner = module
         self.batch_first = batch_first
 
-    def forward(self, x: torch.Tensor, batch_len):
+    def forward(self, x: torch.Tensor, batch_len, t: torch.Tensor = None):
+
+        # Split de-batching and rebatching into foos to be reused for subclassed instance
+
+        if t is not None:
+            # reshape into [b,t,c=1]
+            # if t is 1d, each means that t there is 1 time frame per batch
+            # t: shape [b,t,c] -> the time might be encoded to higher dim (d)
+            t = torch.atleast_2d(t).unsqueeze(2)
+            print(f"[TD] t shape {t.shape}")
+            print(f"[TD] x shape {x.shape}")
+            # x: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
+            x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
 
         if len(x.size()) <= 2:
-            return self.module(x)
+            return self.inner(x)
 
         # Squash samples and timesteps into a single axis
         # x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
@@ -35,12 +47,17 @@ class TimeDistributed(nn.Module):
         # NOTE: while MaskedTensors would be the simplest implementation for this problem, their
         # propagation through a Module seems to not be supported yet.
 
-        exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
-        x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        exp_indices = torch.as_tensor([j for i, k in enumerate(batch_len) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
+
+        x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        if t is not None:
+            t_reshape   = torch.index_select(t.contiguous().view((-1, *list(t.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+            y = self.inner(x_reshape, t_reshape)
+        else:
+            y = self.inner(x_reshape)
 
         # We now need to re-pad the output
 
-        y = self.module(x_reshape)
         y_pad = torch.zeros((batch_size*pad_time_len, *list(y.shape[1:])), device=x.device)
         y_pad[exp_indices] = y # grads are passed through the "IndexPut" block
 
@@ -51,6 +68,17 @@ class TimeDistributed(nn.Module):
             y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y_pad.shape[1:]))  # (timesteps, samples, output_size)
 
         return y_pad
+    
+    # def __getattr__(self, *args):
+        # return self.inner.__
+        
+    def get_output_size(self, *args):
+        # TODO: this in not robust, should use "__getattr__" but there appears to be some underlying magic
+        # that causes recursion
+        if hasattr(self.inner, 'get_output_size'):
+            return self.inner.get_output_size(*args)
+        else:
+            return None
 
 ##### EMBEDDER #####
 
@@ -229,14 +257,12 @@ class JointDecoder(Decoder):
                 nn.Linear(n_features[-1], output_size)
             )
 
-class HiddenMerger(nn.Module, abc.ABC):
+class HiddenTargetRepresenter(nn.Module):
     # Call modality merger and time embedder, then forward to 1-layer FCN
-    def __init__(self, name, hidden_size, output_size, mm_joiner, time_joiner, time_encoder, projector=None):
+    def __init__(self, hidden_size, output_size, time_joiner, time_encoder, projector=None):
         super().__init__()
-        self.name           = name
         self.hidden_size    = hidden_size # trust it's coherent with other operations
         self.output_size    = output_size
-        self.mm_joiner      = MultimodalJoiner(mm_joiner)
         self.time_joiner    = TargetTimeJoiner(time_joiner, time_encoder)
         if projector:
             self.projector  = projector
@@ -246,18 +272,39 @@ class HiddenMerger(nn.Module, abc.ABC):
                                 nn.ReLU()
                             )
     
-    def forward(self, modalities, t):
+    def forward(self, h, t):
         """
         The list of modalities' set representation is first merged,
         then time is added (possibly itself embedded somehow), 
         and the resulting hidden representation is projected
         through a linear layer.
+        `time_lens` represents the actual length in time of each batch
+
         """
 
-        h = self.mm_joiner(modalities)
+        # TODO: TimeDistributed Subclass with parallel time encoding for this module
+
+        # TODO: join the time_joiner and projector in one single module, to which TimeDistributed is applied
+        # in order to remove redundant double pass from padded->unpadded->padded
+
+        # h = self.mm_joiner(modalities)
         h = self.time_joiner(h, t)
         h = self.projector(h)
         return h
+
+
+# What should the TDHiddenmerger do:
+# get modalities (dict(str, tensor)), where each modality is in the shape
+# [b,t,c,(w,h)]
+# get a tensor of times with len = t dimension in the modalities
+# the only difference emerges in the time concatenation:
+# if t is a tensor, then h will expand to accomodate also the time dimension
+# (while h will not have it, as it's been shrinked in the joining process)
+# then the projector must be TimeDistributed, but that can be accomplished by passing
+# it from the outside. Therefore, the changes needed are simply:
+# - make time joiner able to deal with a tensor of times
+# - make the projector TD
+
 
 ##### //////// #####
 
@@ -308,13 +355,17 @@ class SetRepresenter(nn.Module):
 ##### MULTIMOD #####
 
 class MM_Op(abc.ABC):
+    def __init__(self, name=""):
+        self.name = name
     @abc.abstractmethod
     def __call__(self, modalities: List[torch.Tensor]):
         pass
 
 class MMAdder(MM_Op):
     def __call__(self, modalities: List[torch.Tensor]):
-        return torch.sum(torch.stack(modalities), dim=0)
+        # NOTE: the summation would return a tensor [b,*(dim)], but we need to add a fictious
+        # dimension in order for TimeDistributed to handle it correctly
+        return torch.sum(torch.stack(modalities), dim=0, keepdim=False).unsqueeze(1)
         
 class MMWeightedAdder(MM_Op):
     def __init__(self, weight_generator):
@@ -323,7 +374,7 @@ class MMWeightedAdder(MM_Op):
 
     def __call__(self, modalities: List[torch.Tensor]):
         weights = self.weight_generator(device=modalities[0].device, dtype=modalities[0].dtype)
-        return torch.sum(torch.stack(modalities).mul(weights.view(-1, *(1,)*modalities[0].dim())), dim=0)
+        return torch.sum(torch.stack(modalities).mul(weights.view(-1, *(1,)*modalities[0].dim())), dim=0, keepdim=False).unsqueeze(1)
 
 class WeightGenerator(abc.ABC):
     """
@@ -389,8 +440,6 @@ class MultimodalJoiner(nn.Module):
 ##### //////// #####
 #####   TIME   #####
 
-
-
 class Time_Op(nn.Module, abc.ABC):
     @abc.abstractmethod
     def forward(self, x, t):
@@ -401,10 +450,9 @@ class Time_Op(nn.Module, abc.ABC):
         pass
 
 class TimeConcat(Time_Op):
-    def forward(self, x, t):
-        t = torch.atleast_2d(torch.as_tensor(t)).expand((x.shape[0], -1))
+    def forward(self, x: torch.Tensor, t: torch.Tensor):
         return torch.concat((x, t), dim=1)
-    
+
     def get_output_size(self, encoded_t_size):
         return encoded_t_size
 
@@ -412,13 +460,15 @@ class TimeEncoder(nn.Module, abc.ABC):
     @abc.abstractmethod
     def forward(self, t):
         pass
+
     @abc.abstractmethod
     def get_output_size(self):
         pass
 
 class IdentityTimeEncoder(TimeEncoder):
-    def forward(self, t):
+    def forward(self, t: torch.Tensor):
         return t
+
     def get_output_size(self):
         return 1
 
@@ -434,7 +484,9 @@ class TargetTimeJoiner(nn.Module):
         self.time_encoder = time_encoder
 
     def forward(self, x, t):
-        return self.time_joiner(x, self.time_encoder(t))
+        t = self.time_encoder(t)
+
+        return self.time_joiner(x, t)
 
     def get_output_size(self):
         return self.time_joiner.get_output_size(self.time_encoder.get_output_size())

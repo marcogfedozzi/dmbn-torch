@@ -8,8 +8,8 @@ from .net_components import (
     SingleModalityFabricator,
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
-    MMWeightedAdder, ConstantWeightGenerator,
-    HiddenMerger,
+    MMWeightedAdder, ConstantWeightGenerator, MMAdder,
+    HiddenTargetRepresenter, TimeDistributed,
     TimeConcat, IdentityTimeEncoder,
 )
 
@@ -45,12 +45,15 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
     
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
 
-        self.decoder = FrameDecoder(
-            f"{name}-decoder",
-            unflattened_merged_shape, self.output_size,
-            dec_usample_conv_channels, dec_conv_kernel_size,
-            dec_upsample_scale, dec_upsample_mode,
-            dec_conv_channels
+        self.decoder = TimeDistributed(
+            FrameDecoder(
+                f"{name}-decoder",
+                unflattened_merged_shape, self.output_size,
+                dec_usample_conv_channels, dec_conv_kernel_size,
+                dec_upsample_scale, dec_upsample_mode,
+                dec_conv_channels
+            ),
+            batch_first=True
         )
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
@@ -69,20 +72,33 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             npf_type = CNP,
             batch_first=True
         )     
-        self.decoder = JointDecoder(
-            f"{name}-decoder",
-            self.merged_size, self.output_size,
-            dec_fcn_features
+        self.decoder = TimeDistributed(
+            JointDecoder(
+                f"{name}-decoder",
+                self.merged_size, self.output_size,
+                dec_fcn_features
+            ),
+            batch_first=True
         )
 
-DMBNOriginalHiddenModel = partial(HiddenMerger,
-                                    mm_joiner=MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1))),
-                                    time_joiner=TimeConcat(),
-                                    time_encoder=IdentityTimeEncoder(),
-                                    )
+class DMBNOriginalHiddenFabricator():
+    def __init__(self, name, hidden_size, output_size):
+        self.name = name
+        self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
+        self.hidden_repr = TimeDistributed(
+            HiddenTargetRepresenter(
+                hidden_size, output_size,
+                time_joiner=TimeConcat(),
+                time_encoder=IdentityTimeEncoder()),
+            batch_first=True
+            )
+    
+    def __call__(self):
+        return self.mm_merger, self.hidden_repr
+    
 
 class DMBNLoss():
-    def __init__(self, weights = {}):
+    def __init__(self, weights = {}, enforce_same_time_len: bool = False):
         """
         GaussianNLLLoss with weights for each modality and custom reduction
         """
@@ -91,6 +107,7 @@ class DMBNLoss():
         self.weights = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
+        self.enforc_t_len           = enforce_same_time_len
 
     
     def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor]) -> torch.Tensor:
@@ -116,6 +133,11 @@ class DMBNLoss():
             # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
             if out.dim() < tgt.dim():
                 out = out.unsqueeze(1)
+            
+            if self.enforc_t_len:
+                assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
+            else:
+                tgt = tgt[:,:out.shape[1]] # only consider the predicted target
 
             ch_size = out.shape[2]//2
 
