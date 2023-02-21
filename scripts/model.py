@@ -8,7 +8,7 @@ import numpy as np
 from typing import Dict, List
 
 # Model structure:
-from modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenModel
+from modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
 from modules import TimeDistributed
 
 class DMBN(nn.Module):
@@ -21,8 +21,7 @@ class DMBN(nn.Module):
         self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size)()
         self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size)()
         
-        self.hidden             = DMBNOriginalHiddenModel("hidden-submodel", hidden_size=embedding_size, output_size=merged_size)
-        self.hidden.projector   = TimeDistributed(self.hidden.projector) # NOTE: truly terrible way of handling it
+        self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
 
     def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
         """
@@ -41,28 +40,34 @@ class DMBN(nn.Module):
         """
 
         # TODO: think about a handling unimodal information (should simply skip the MM merging part)
+        
+        ##### UNIMODAL ENCODING #####
+        # Encode each modality independently of the others
         hidden_modalities = []
-
-
         
         for mod, obs in mm_input.items():
             print(f"ENCODING {mod}")
             hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
-        
-        
+
+        ##### UNI to MULTI MODAL #####
+        # From multiple unimodal repr to a single multimodal repr
+        hidden_mm_repr = self.mm_merger(hidden_modalities)
+
         # Notice how the hidden representations of each individual modality is
         # computed only once, despite multiple target points
         # the decoding however is computed once for each target time, as the
         # queried time instant is necessary to decode the hidden representation
-        print(f"target times {target_times}")
-        # for tt in target_times:
-        #     print(f"HIDDEN time-{tt}")
-        hidden_mm_repr = self.hidden(hidden_modalities, target_time_lens, target_times)
 
+        ##### TARGET TIMES INSERTION #####
+        # Add the information regarding the target times to the multimodal representation
+        hidden_target_repr = self.hidden(hidden_mm_repr, target_time_lens, target_times)
+
+        ##### TARGET DECODING #####
+        # Decode targets for each time instant queried in each batch
         output_modalities = {}
         for mod, model in self.decoders.items():
             print(f"DECODING {mod}")
-            output_modalities[mod] = model(hidden_mm_repr, target_time_lens)
+            output_modalities[mod] = model(hidden_target_repr, target_time_lens)
 
         yield output_modalities
     

@@ -9,7 +9,7 @@ from .net_components import (
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
     MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-    HiddenMerger, TimeDistributed,
+    HiddenTargetRepresenter, TimeDistributed,
     TimeConcat, IdentityTimeEncoder,
 )
 
@@ -81,11 +81,21 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             batch_first=True
         )
 
-DMBNOriginalHiddenModel = partial(HiddenMerger,
-                                    mm_joiner=MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1))),
-                                    time_joiner=TimeDistributed(TimeConcat(), batch_first=True),
-                                    time_encoder=IdentityTimeEncoder(),
-                                    )
+class DMBNOriginalHiddenFabricator():
+    def __init__(self, name, hidden_size, output_size):
+        self.name = name
+        self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
+        self.hidden_repr = TimeDistributed(
+            HiddenTargetRepresenter(
+                hidden_size, output_size,
+                time_joiner=TimeConcat(),
+                time_encoder=IdentityTimeEncoder()),
+            batch_first=True
+            )
+    
+    def __call__(self):
+        return self.mm_merger, self.hidden_repr
+    
 
 class DMBNLoss():
     def __init__(self, weights = {}, enforce_same_time_len: bool = False):
