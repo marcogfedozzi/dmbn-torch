@@ -52,11 +52,6 @@ class CNP(NPF):
     """
 
     def forward(self, x: torch.Tensor, batch_len):
-        # TODO: take the input in the shape of
-        # [Batch, Time, *(dimensions)], where Dimensions can be 1 (joints) or 3 (frames) dimensional
-        # and generate an output in the shape
-        # [Batch, *(dimensions)]
-        # where the input has been averaged element-wise over the time dimension
         
         mask = self._get_masked_len_(x, batch_len).to(device=x.device)
 

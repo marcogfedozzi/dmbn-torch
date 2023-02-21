@@ -18,7 +18,7 @@ DATA_TYPE_ = torch.float32
 class TimeDistributed(nn.Module):
     def __init__(self, module, batch_first=False):
         super().__init__()
-        self.module = module
+        self.inner = module
         self.batch_first = batch_first
 
     def forward(self, x: torch.Tensor, batch_len, t: torch.Tensor = None):
@@ -26,7 +26,7 @@ class TimeDistributed(nn.Module):
         # Split de-batching and rebatching into foos to be reused for subclassed instance
 
         if len(x.size()) <= 2:
-            return self.module(x)
+            return self.inner(x)
 
         # Squash samples and timesteps into a single axis
         # x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
@@ -41,9 +41,9 @@ class TimeDistributed(nn.Module):
         x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
         if t:
             t_reshape   = torch.index_select(t.view((-1, *list(t.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
-            y = self.module(x_reshape, t_reshape)
+            y = self.inner(x_reshape, t_reshape)
         else:
-            y = self.module(x_reshape)
+            y = self.inner(x_reshape)
 
         # We now need to re-pad the output
 
@@ -58,6 +58,16 @@ class TimeDistributed(nn.Module):
 
         return y_pad
     
+    # def __getattr__(self, *args):
+        # return self.inner.__
+        
+    def get_output_size(self, *args):
+        # TODO: this in not robust, should use "__getattr__" but there appears to be some underlying magic
+        # that causes recursion
+        if hasattr(self.inner, 'get_output_size'):
+            return self.inner.get_output_size(*args)
+        else:
+            return None
 
 ##### EMBEDDER #####
 
@@ -410,8 +420,6 @@ class MultimodalJoiner(nn.Module):
 
 ##### //////// #####
 #####   TIME   #####
-
-
 
 class Time_Op(nn.Module, abc.ABC):
     @abc.abstractmethod
