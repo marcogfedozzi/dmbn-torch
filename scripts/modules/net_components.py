@@ -37,10 +37,11 @@ class TimeDistributed(nn.Module):
         # NOTE: while MaskedTensors would be the simplest implementation for this problem, their
         # propagation through a Module seems to not be supported yet.
 
-        exp_indices = torch.as_tensor([j for i, x in enumerate(batch_len) for j in np.arange(x)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
-        x_reshape   = torch.index_select(x.view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
-        if t:
-            t_reshape   = torch.index_select(t.view((-1, *list(t.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        exp_indices = torch.as_tensor([j for i, k in enumerate(batch_len) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
+
+        x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        if t is not None:
+            t_reshape   = torch.index_select(t.contiguous().view((-1, *list(t.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
             y = self.inner(x_reshape, t_reshape)
         else:
             y = self.inner(x_reshape)
@@ -263,19 +264,24 @@ class HiddenMerger(nn.Module, abc.ABC):
                                 nn.ReLU()
                             )
     
-    def forward(self, modalities, t):
+    def forward(self, modalities, time_lens, t):
         """
         The list of modalities' set representation is first merged,
         then time is added (possibly itself embedded somehow), 
         and the resulting hidden representation is projected
         through a linear layer.
+        `time_lens` represents the actual length in time of each batch
+
         """
 
         # TODO: TimeDistributed Subclass with parallel time encoding for this module
 
+        # TODO: join the time_joiner and projector in one single module, to which TimeDistributed is applied
+        # in order to remove redundant double pass from padded->unpadded->padded
+
         h = self.mm_joiner(modalities)
-        h = self.time_joiner(h, t)
-        h = self.projector(h)
+        h = self.time_joiner(h, time_lens, t)
+        h = self.projector(h, time_lens)
         return h
 
 # What should the TDHiddenmerger do:
@@ -346,7 +352,9 @@ class MM_Op(abc.ABC):
 
 class MMAdder(MM_Op):
     def __call__(self, modalities: List[torch.Tensor]):
-        return torch.sum(torch.stack(modalities), dim=0, keepdim=True)
+        # NOTE: the summation would return a tensor [b,*(dim)], but we need to add a fictious
+        # dimension in order for TimeDistributed to handle it correctly
+        return torch.sum(torch.stack(modalities), dim=0, keepdim=False)
         
 class MMWeightedAdder(MM_Op):
     def __init__(self, weight_generator):
@@ -355,7 +363,7 @@ class MMWeightedAdder(MM_Op):
 
     def __call__(self, modalities: List[torch.Tensor]):
         weights = self.weight_generator(device=modalities[0].device, dtype=modalities[0].dtype)
-        return torch.sum(torch.stack(modalities).mul(weights.view(-1, *(1,)*modalities[0].dim())), dim=0, keepdim=True)
+        return torch.sum(torch.stack(modalities).mul(weights.view(-1, *(1,)*modalities[0].dim())), dim=0, keepdim=False)
 
 class WeightGenerator(abc.ABC):
     """
@@ -435,7 +443,6 @@ class TimeConcat(Time_Op):
         # x: shape [b,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
         # t: shape [b,t,c] -> the time might be encoded to higher dim (d)
         #t = t.view(-1, t.shape[-1]) 
-        #x = x.unsqueeze(1).expand(x.shape[0], t.shape[1])
         return torch.concat((x, t), dim=1)
     
     def get_output_size(self, encoded_t_size):
@@ -453,7 +460,8 @@ class IdentityTimeEncoder(TimeEncoder):
     def forward(self, t: torch.Tensor):
         # reshape into [b,t,c=1]
         # if t is 1d, each means that t there is 1 time frame per batch
-        return torch.atleast_2d(t).expand(t.shape[0],-1).view(t.shape[0],-1,1)
+        return torch.atleast_2d(t).unsqueeze(2)
+        # return torch.atleast_2d(t).expand(t.shape[0],-1).view(t.shape[0],-1,1)
     def get_output_size(self):
         return 1
 
@@ -468,8 +476,13 @@ class TargetTimeJoiner(nn.Module):
         self.time_joiner = time_joiner
         self.time_encoder = time_encoder
 
-    def forward(self, x, t):
-        return self.time_joiner(x, self.time_encoder(t))
+    def forward(self, x, time_lens, t):
+        t = self.time_encoder(t)
+        x = x.unsqueeze(1).expand(x.shape[0], t.shape[1], *list(x.shape[1:]))
+        print(f"x shape {x.shape}")
+        print(f"t shape {t.shape}")
+
+        return self.time_joiner(x, time_lens, t)
 
     def get_output_size(self):
         return self.time_joiner.get_output_size(self.time_encoder.get_output_size())

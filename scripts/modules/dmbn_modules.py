@@ -8,7 +8,7 @@ from .net_components import (
     SingleModalityFabricator,
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
-    MMWeightedAdder, ConstantWeightGenerator,
+    MMWeightedAdder, ConstantWeightGenerator, MMAdder,
     HiddenMerger, TimeDistributed,
     TimeConcat, IdentityTimeEncoder,
 )
@@ -83,7 +83,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 
 DMBNOriginalHiddenModel = partial(HiddenMerger,
                                     mm_joiner=MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1))),
-                                    time_joiner=TimeDistributed(TimeConcat()),
+                                    time_joiner=TimeDistributed(TimeConcat(), batch_first=True),
                                     time_encoder=IdentityTimeEncoder(),
                                     )
 
