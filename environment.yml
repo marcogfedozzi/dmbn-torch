@@ -1,4 +1,4 @@
-name: DMBN-env
+name: dmbn-env
 channels:
   - pytorch
   - nvidia
@@ -528,5 +528,6 @@ dependencies:
   - zstandard=0.18.0
   - zstd=1.5.2
   - pip:
-    - python-graphviz==0.20.1
+    - pygraphviz==1.10
     - torchviz==0.0.2
+    - -e dmbn_root

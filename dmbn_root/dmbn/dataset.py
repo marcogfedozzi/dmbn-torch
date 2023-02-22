@@ -370,7 +370,7 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, datapath=""):
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
@@ -420,7 +420,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
     train_db = DMBNDataset(
-        rel_data_path="data/train",
+        rel_data_path=os.path.join(datapath, "train"),
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,
@@ -428,7 +428,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
         target_includes_obs=True
         )
     test_db = DMBNDataset(
-        rel_data_path="data/test",
+        rel_data_path=os.path.join(datapath, "test"),
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,

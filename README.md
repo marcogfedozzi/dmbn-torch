@@ -21,7 +21,7 @@ To create and activate the provided environment refer to the following steps:
 
 ```bash
 dmbn-torch$ conda env create -f environment.yml
-dmbn-torch$ source activate DMBN-env
+dmbn-torch$ source activate dmbn-env
 ```
 
 > OPTIONAL: if you intend to modify the net and/or want to check its structure you have to install `pygraphviz` following these steps
