@@ -1,8 +1,19 @@
+__all__ = [
+    "SetRepresenter",
+    "SingleModalityFabricator",
+    "FrameDecoder", "FrameEncoder",
+    "JointDecoder", "JointEncoder",
+    "MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
+    "HiddenTargetRepresenter", "TimeDistributed",
+    "TimeConcat", "IdentityTimeEncoder"
+    ]
+
+def __dir__():
+    return __all__
+
 import torch
-import torchvision
 import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
 import numpy as np
 import abc
 

@@ -1,9 +1,17 @@
+__all__ = [
+    "DMBNOriginalFrameFabricator", 
+    "DMBNOriginalJointFabricator", 
+    "DMBNOriginalHiddenFabricator",
+    "DMBNLoss"
+    ]
+
+def __dir__():
+    return __all__
+
 import torch
 import torch.nn as nn
 
-from functools import partial
-
-from .net_components import (
+from dmbn.modules.net_components import (
     SetRepresenter,
     SingleModalityFabricator,
     FrameDecoder, FrameEncoder,
@@ -13,7 +21,7 @@ from .net_components import (
     TimeConcat, IdentityTimeEncoder,
 )
 
-from .npf_modules import CNP
+from dmbn.modules.npf_modules import CNP
 
 from typing import Dict
 

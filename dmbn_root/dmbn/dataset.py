@@ -1,5 +1,9 @@
+__all__ = ["DMBNDataset", "get_original_dataloaders"]
+
+def __dir__():
+    return __all__
+
 import torch
-import torchvision
 from torchvision import transforms
 from torchvision.datasets.folder import is_image_file
 from torch.utils.data import Dataset, DataLoader
@@ -8,7 +12,6 @@ from torch.nn.utils.rnn import pad_sequence
 from typing import List, Tuple, Dict
 
 import numpy as np
-from numpy.typing import NDArray
 
 import pandas as pd
 
@@ -186,6 +189,10 @@ class DMBNDataset(Dataset):
 
     def _get_frame_number_from_path_(self, frame_path):
         return int(frame_path.name.split(".")[0])
+    
+    @classmethod
+    def get_time_instants(cls, t):
+        return t["frame"][:,:,-1,0,0].squeeze()
 
 ####################
 

@@ -1,15 +1,16 @@
+__all__ = ["DMBN"]
+
+def __dir__():
+    return __all__
+
 import torch
-import torchvision
 import torch.nn as nn
-import torch.nn.functional as F
-import torch.optim as optim
 import numpy as np
 
 from typing import Dict, List
 
 # Model structure:
-from modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-from modules import TimeDistributed
+from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
@@ -69,13 +70,51 @@ class DMBN(nn.Module):
             print(f"DECODING {mod}")
             output_modalities[mod] = model(hidden_target_repr, target_time_lens)
 
-        yield output_modalities
+        return output_modalities
+
+def  plot_target_generated(generated_frames, target_frames, times, title_prefix="test"):
+    """
+    One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
+    """
+
+    import matplotlib.pyplot as plt
+
+    # if target_frames.dim() > 4:
+    #     target_frames = target_frames.squeeze(dim=0)
+    # if generated_frames.dim() > 4:
+    #     generated_frames = generated_frames.squeeze(dim=0)
+
+    target_frames = target_frames[:generated_frames.shape[0]]
+    #assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
+    assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
+
+
+    n_rows = 2
+    n_cols = target_frames.shape[1]
+
+    def plot_frames(axs, frames, time, frame_name=""):
+        for ax, frame, t in zip(axs, frames, time):
+            frame = frame[:3].to(device="cpu").permute((1,2,0))
+            ax.set_title(f"{frame_name}_{t.item():.2f}")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            ax.imshow(frame)
+
+    for b, (target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(target_frames, generated_frames, times)):
+
+        fig, axes = plt.subplots(n_rows, n_cols)
+        fig.suptitle(f"{title_prefix} - batch {b}")
+        axes = np.asarray(axes).reshape((n_rows, n_cols))
+        for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq), ("Target", "Generated")):
+            plot_frames(axs, frames, time_seq, frame_name)
+
+    plt.show(block=False)
     
 def main():
     import os
     from torchviz import make_dot
-    from dataset import get_original_dataloaders
-    from modules import DMBNLoss
+    from dmbn.dataset import get_original_dataloaders
+    from dmbn.modules import DMBNLoss
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -118,7 +157,7 @@ def main():
     
     print("##############################")
 
-    y_hat = next(iter(model(observation, observation_lens, torch.as_tensor(query_times, dtype=torch.float32, device=device), target_lens)))
+    y_hat = model(observation, observation_lens, torch.as_tensor(query_times, dtype=torch.float32, device=device), target_lens)
     
     os.makedirs("graph_renders", exist_ok=True)
     make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
@@ -158,43 +197,7 @@ def main():
     # print("################# JOINT #################")
 
 
-def  _plot_target_generated_(generated_frames, target_frames, times):
-    """
-    One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
-    """
 
-    import matplotlib.pyplot as plt
-
-    # if target_frames.dim() > 4:
-    #     target_frames = target_frames.squeeze(dim=0)
-    # if generated_frames.dim() > 4:
-    #     generated_frames = generated_frames.squeeze(dim=0)
-
-    target_frames = target_frames[:generated_frames.shape[0]]
-    #assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
-    assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
-
-
-    n_rows = 2
-    n_cols = target_frames.shape[1]
-
-    def plot_frames(axs, frames, time, frame_name=""):
-        for ax, frame, t in zip(axs, frames, time):
-            frame = frame[:3].to(device="cpu").permute((1,2,0))
-            ax.set_title(f"{frame_name}_{t.item():.2f}")
-            ax.set_xticks([])
-            ax.set_yticks([])
-            ax.imshow(frame)
-
-    for b, (target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(target_frames, generated_frames, times)):
-
-        fig, axes = plt.subplots(n_rows, n_cols)
-        fig.suptitle(f"Batch {b}")
-        axes = np.asarray(axes).reshape((n_rows, n_cols))
-        for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq), ("Target", "Generated")):
-            plot_frames(axs, frames, time_seq, frame_name)
-
-    plt.show()
 
 
 if __name__=="__main__":
