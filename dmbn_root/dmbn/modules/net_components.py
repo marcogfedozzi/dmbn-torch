@@ -41,8 +41,6 @@ class TimeDistributed(nn.Module):
             # if t is 1d, each means that t there is 1 time frame per batch
             # t: shape [b,t,c] -> the time might be encoded to higher dim (d)
             t = torch.atleast_2d(t).unsqueeze(2)
-            print(f"[TD] t shape {t.shape}")
-            print(f"[TD] x shape {x.shape}")
             # x: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
             x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
 

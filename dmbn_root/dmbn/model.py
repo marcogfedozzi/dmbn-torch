@@ -1,4 +1,4 @@
-__all__ = ["DMBN"]
+__all__ = ["DMBN", "plot_target_generated", "save_joints_target_generated"]
 
 def __dir__():
     return __all__
@@ -9,11 +9,15 @@ import numpy as np
 
 from typing import Dict, List
 
+import matplotlib.pyplot as plt
+import os
+plt.ion()
+
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
 
 class DMBN(nn.Module):
-    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024):
+    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False):
         super().__init__()
         # Submodels
        
@@ -21,6 +25,7 @@ class DMBN(nn.Module):
         self.decoders = nn.ModuleDict()
         self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size)()
         self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size)()
+        self.verbose = verbose
         
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
 
@@ -47,7 +52,8 @@ class DMBN(nn.Module):
         hidden_modalities = []
         
         for mod, obs in mm_input.items():
-            print(f"ENCODING {mod}")
+            if self.verbose:
+                print(f"ENCODING {mod}")
             hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
 
         ##### UNI to MULTI MODAL #####
@@ -67,27 +73,19 @@ class DMBN(nn.Module):
         # Decode targets for each time instant queried in each batch
         output_modalities = {}
         for mod, model in self.decoders.items():
-            print(f"DECODING {mod}")
+            if self.verbose:
+                print(f"DECODING {mod}")
             output_modalities[mod] = model(hidden_target_repr, target_time_lens)
 
         return output_modalities
 
-def  plot_target_generated(generated_frames, target_frames, times, title_prefix="test"):
+def  plot_target_generated(generated_frames, target_frames, times, title_prefix="test", savepath=None):
     """
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
 
-    import matplotlib.pyplot as plt
-
-    # if target_frames.dim() > 4:
-    #     target_frames = target_frames.squeeze(dim=0)
-    # if generated_frames.dim() > 4:
-    #     generated_frames = generated_frames.squeeze(dim=0)
-
     target_frames = target_frames[:generated_frames.shape[0]]
-    #assert generated_frames.shape[0] == target_frames.shape[0], f"Generated and Target images should be the same number\nGot {generated_frames.shape[0]} {target_frames.shape[0]}"
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
-
 
     n_rows = 2
     n_cols = target_frames.shape[1]
@@ -108,12 +106,36 @@ def  plot_target_generated(generated_frames, target_frames, times, title_prefix=
         for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq), ("Target", "Generated")):
             plot_frames(axs, frames, time_seq, frame_name)
 
-    plt.show(block=False)
+        if savepath:
+            os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
+            fig.savefig(os.path.join(savepath,title_prefix,str(b)))
+            fig.close()
+
+    #plt.show(block=True) # <- not needed as we set interactive mode
+
+def save_joints_target_generated(generated_joints, target_joints, times, savepath, dirname="tmp"):
+    import csv
+
+    target_joints = target_joints[:generated_joints.shape[0]]
+    target_joints = target_joints[:,:,:7]
+    generated_joints = generated_joints[:,:,:7]
+    mat = torch.cat((times.unsqueeze(2), target_joints, generated_joints), dim=2).cpu().numpy()
+
+    header = ["time", *[f"tgt_j_{i}" for i in range(7)], *[f"gen_j_{i}" for i in range(7)]]
+
+    target_joints = target_joints[:generated_joints.shape[0]]
+    assert generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
+    with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
+        wrtr = csv.writer(f)
+        wrtr.writerow(header)
+        for b, jnt_seq in enumerate(mat):
+            wrtr.writerows(jnt_seq)
+
     
 def main():
     import os
     from torchviz import make_dot
-    from dmbn.dataset import get_original_dataloaders
+    from dmbn.dataset import get_original_dataloaders, obs_tgt_dict_to
     from dmbn.modules import DMBNLoss
 
     torch.set_default_dtype(torch.float32)
@@ -127,7 +149,7 @@ def main():
     joint_size = torch.Size((8,))
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=4)
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=1)
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
@@ -143,10 +165,14 @@ def main():
 
 
     observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
-    observation = {k: v.to(device) for k, v in observation.items()}
-    target = {k: v.to(device) for k, v in target.items()}
+    #observation = {k: v.to(device) for k, v in observation.items()}
+    #target = {k: v.to(device) for k, v in target.items()}
+
+    observation, target = obs_tgt_dict_to(observation, target, device)
     print(target["frame"].shape)
-    query_times = target["frame"][:,:,-1,0,0].squeeze()
+    #query_times = target["frame"][:,:,-1,0,0].squeeze()
+    query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+
 
     print(query_times)
 
@@ -157,7 +183,7 @@ def main():
     
     print("##############################")
 
-    y_hat = model(observation, observation_lens, torch.as_tensor(query_times, dtype=torch.float32, device=device), target_lens)
+    y_hat = model(observation, observation_lens, query_times, target_lens)
     
     os.makedirs("graph_renders", exist_ok=True)
     make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
@@ -177,7 +203,9 @@ def main():
     optimizer.step()
 
     ####
-    _plot_target_generated_(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
+    plot_target_generated(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
+
+    input("Press a key to exit: ")
 
     ### Observation and Target distribution ###
     # print("Checking the data distributions")

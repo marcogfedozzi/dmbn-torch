@@ -192,7 +192,7 @@ class DMBNDataset(Dataset):
     
     @classmethod
     def get_time_instants(cls, t):
-        return t["frame"][:,:,-1,0,0].squeeze()
+        return t["frame"][:,:,-1,0,0].view(t["frame"].shape[0:2])
 
 ####################
 
@@ -370,7 +370,7 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, datapath=""):
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, datapath="data"):
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)

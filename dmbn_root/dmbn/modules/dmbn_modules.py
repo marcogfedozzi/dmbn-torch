@@ -136,7 +136,7 @@ class DMBNLoss():
 
             # if target has the temporal dimension whilst
             # output does not add back in the time dimension
-            print(out.shape, tgt.shape)
+            # print(out.shape, tgt.shape)
 
             # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
             if out.dim() < tgt.dim():
