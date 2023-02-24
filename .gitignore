@@ -25,3 +25,7 @@ graph_renders/
 # Train Images
 
 **/images
+
+## Trained Models
+
+**/models

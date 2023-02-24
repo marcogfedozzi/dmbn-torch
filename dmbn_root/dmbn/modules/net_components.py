@@ -5,7 +5,8 @@ __all__ = [
     "JointDecoder", "JointEncoder",
     "MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
     "HiddenTargetRepresenter", "TimeDistributed",
-    "TimeConcat", "IdentityTimeEncoder"
+    "TimeConcat", "IdentityTimeEncoder",
+    "reshape_padded_td", "expand_time_indexes"
     ]
 
 def __dir__():
@@ -28,7 +29,7 @@ DATA_TYPE_ = torch.float32
 # without propagating them in parallel until the end.
 
 def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
-    return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=device)
+    return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i], device=device, dtype=torch.long).requires_grad_(False)
     
 def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
     return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones

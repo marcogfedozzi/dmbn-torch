@@ -155,16 +155,16 @@ class DMBNLoss():
             # WARN: the reshaped tensors lost the first dimension
             # [bt, c, (w, h)]
 
-            ch_size = out.shape[1]//2
+            ch_size = td_out.shape[1]//2
 
             # size [bt,c//2,(w,h)]
-            mean_       = out[:,:ch_size]
-            log_std_    = out[:,ch_size:]
+            mean_       = td_out[:,:ch_size]
+            log_var_    = td_out[:,ch_size:]
 
             # size [bt,c-1,(w,h)], remove time channel
-            tgt_        = tgt[:,:ch_size]
+            tgt_        = td_tgt[:,:ch_size]
 
-            l_ = self.criterion(mean_, tgt_, torch.exp(log_std_))
+            l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
 
             # Reduce
             l_ = self._reduce_loss_(l_)

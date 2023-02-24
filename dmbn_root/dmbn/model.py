@@ -17,10 +17,10 @@ plt.ion()
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
 
 class DMBN(nn.Module):
-    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False):
+    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name=""):
         super().__init__()
         # Submodels
-       
+        self.name = name
         self.encoders = nn.ModuleDict()
         self.decoders = nn.ModuleDict()
         self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size)()
@@ -109,7 +109,7 @@ def  plot_target_generated(generated_frames, target_frames, times, title_prefix=
         if savepath:
             os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
             fig.savefig(os.path.join(savepath,title_prefix,str(b)))
-            fig.close()
+            plt.close('all')
 
     #plt.show(block=True) # <- not needed as we set interactive mode
 
@@ -153,7 +153,7 @@ def main():
 
     model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
     
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
     # criterion = torch.nn.GaussianNLLLoss(reduction="mean")
     criterion = DMBNLoss()
 
@@ -182,28 +182,40 @@ def main():
     print(observation["joint"].shape)
     
     print("##############################")
+    model.train()
+    with torch.autograd.profiler.profile() as prof:
+        with torch.autograd.detect_anomaly():
 
-    y_hat = model(observation, observation_lens, query_times, target_lens)
-    
-    os.makedirs("graph_renders", exist_ok=True)
-    make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
-    make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
+            y_hat = model(observation, observation_lens, query_times, target_lens)
+            
+            os.makedirs("graph_renders", exist_ok=True)
+            make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
+            make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
 
-    print(y_hat["frame"].shape)
-    print(y_hat["joint"].shape)
-    ####
-    
-    optimizer.zero_grad()
-    loss = criterion(y_hat, target)
+            print(y_hat["frame"].shape)
+            print(y_hat["joint"].shape)
+            ####
+            
+            optimizer.zero_grad()
+            loss = criterion(y_hat, target)
 
-    print(f"Loss: {loss} [{loss.shape}]")
-    make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
+            print(f"Loss: {loss} [{loss.shape}]")
+            make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
 
-    loss.backward()
-    optimizer.step()
+            loss.backward()
+            optimizer.step()
+
+    print(prof.key_averages().table(sort_by="self_cpu_time_total"))
 
     ####
     plot_target_generated(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
+
+    print(f"[DEBUG] mean value in frames: " + \
+            f"TGT[{target['frame'].detach().clone().mean().item():.2f}] vs " + \
+            f"GEN[{y_hat['frame'].detach().clone().mean().item():.2f}]"
+        )
+    print(f"[DEBUG] difference in joints {torch.dist(target['joint'].detach().clone()[:,:,:7], y_hat['joint'].detach().clone()[:,:,:7], p=1):.2f}")
+
 
     input("Press a key to exit: ")
 
