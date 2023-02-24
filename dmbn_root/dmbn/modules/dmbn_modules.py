@@ -19,6 +19,7 @@ from dmbn.modules.net_components import (
     MMWeightedAdder, ConstantWeightGenerator, MMAdder,
     HiddenTargetRepresenter, TimeDistributed,
     TimeConcat, IdentityTimeEncoder,
+    reshape_padded_td, expand_time_indexes
 )
 
 from dmbn.modules.npf_modules import CNP
@@ -118,7 +119,7 @@ class DMBNLoss():
         self.enforc_t_len           = enforce_same_time_len
 
     
-    def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor]) -> torch.Tensor:
+    def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
         """
         This function can work on sequences of targets/ outputs in case
         of multiple reconstructions
@@ -142,19 +143,26 @@ class DMBNLoss():
             if out.dim() < tgt.dim():
                 out = out.unsqueeze(1)
             
-            if self.enforc_t_len:
-                assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
-            else:
-                tgt = tgt[:,:out.shape[1]] # only consider the predicted target
+            # if self.enforc_t_len:
+            #     assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
+            # else:
+            #     tgt = tgt[:,:out.shape[1]] # only consider the predicted target
 
-            ch_size = out.shape[2]//2
+            # TimeDistribution of the generated and target tensors, removing time-padding
+            idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
+            td_tgt = reshape_padded_td(tgt, idx)
+            td_out = reshape_padded_td(out, idx)
+            # WARN: the reshaped tensors lost the first dimension
+            # [bt, c, (w, h)]
 
-            # size [b,t,c//2,(w,h)]
-            mean_       = out[:,:,:ch_size]
-            log_std_    = out[:,:,ch_size:]
+            ch_size = out.shape[1]//2
 
-            # size [b,t,c-1,(w,h)], remove time channel
-            tgt_        = tgt[:,:,:ch_size]
+            # size [bt,c//2,(w,h)]
+            mean_       = out[:,:ch_size]
+            log_std_    = out[:,ch_size:]
+
+            # size [bt,c-1,(w,h)], remove time channel
+            tgt_        = tgt[:,:ch_size]
 
             l_ = self.criterion(mean_, tgt_, torch.exp(log_std_))
 
@@ -171,7 +179,7 @@ class DMBNLoss():
         """
         return self.over_batch_time_op_(
             self.over_channel_op_(
-                loss, dim=list(range(2,loss.dim()))
+                loss, dim=list(range(1,loss.dim()))
                 )
             )
         # return loss.sum(dim=list(range(2,loss.dim()))).mean()
