@@ -30,11 +30,3 @@ dmbn-torch$ source activate dmbn-env
 dmbn-torch$ sudo apt-get install graphviz graphviz-dev
 dmbn-torch$ pip install pygraphviz
 ```
-
-
-# Future Steps
-
-- Add multiplicative weights for representation merging (modify `MM_Add`)
-- Embed time to same dimension as hidden multimodal representation and add it
-- Handle missing observations in one modality
-- Add transformations to image dataset
