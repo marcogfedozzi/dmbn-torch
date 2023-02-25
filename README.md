@@ -21,7 +21,7 @@ To create and activate the provided environment refer to the following steps:
 
 ```bash
 dmbn-torch$ conda env create -f environment.yml
-dmbn-torch$ source activate DMBN-env
+dmbn-torch$ source activate dmbn-env
 ```
 
 > OPTIONAL: if you intend to modify the net and/or want to check its structure you have to install `pygraphviz` following these steps
@@ -30,11 +30,3 @@ dmbn-torch$ source activate DMBN-env
 dmbn-torch$ sudo apt-get install graphviz graphviz-dev
 dmbn-torch$ pip install pygraphviz
 ```
-
-
-# Future Steps
-
-- Add multiplicative weights for representation merging (modify `MM_Add`)
-- Embed time to same dimension as hidden multimodal representation and add it
-- Handle missing observations in one modality
-- Add transformations to image dataset

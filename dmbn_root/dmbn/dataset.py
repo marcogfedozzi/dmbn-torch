@@ -1,5 +1,9 @@
+__all__ = ["DMBNDataset", "get_original_dataloaders"]
+
+def __dir__():
+    return __all__
+
 import torch
-import torchvision
 from torchvision import transforms
 from torchvision.datasets.folder import is_image_file
 from torch.utils.data import Dataset, DataLoader
@@ -8,7 +12,6 @@ from torch.nn.utils.rnn import pad_sequence
 from typing import List, Tuple, Dict
 
 import numpy as np
-from numpy.typing import NDArray
 
 import pandas as pd
 
@@ -186,6 +189,10 @@ class DMBNDataset(Dataset):
 
     def _get_frame_number_from_path_(self, frame_path):
         return int(frame_path.name.split(".")[0])
+    
+    @classmethod
+    def get_time_instants(cls, t):
+        return t["frame"][:,:,-1,0,0].view(t["frame"].shape[0:2])
 
 ####################
 
@@ -363,7 +370,7 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data"):
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
@@ -413,7 +420,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
     train_db = DMBNDataset(
-        rel_data_path="data/train",
+        rel_data_path=os.path.join(datapath, "train"),
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,
@@ -421,7 +428,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
         target_includes_obs=True
         )
     test_db = DMBNDataset(
-        rel_data_path="data/test",
+        rel_data_path=os.path.join(datapath, "test"),
         frame_transform=frame_transform,
         sequence_transform=sequence_transform,
         joint_transform=joint_sequence_transform,
@@ -429,7 +436,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1):
         target_includes_obs=True
         )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True)
+    train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
 
     return train_dl, test_dl

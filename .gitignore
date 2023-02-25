@@ -17,3 +17,15 @@ graph_renders/
 ## Tests
 
 **/*_ignr.*
+
+## Packages
+
+**/*.egg-info
+
+# Train Images
+
+**/images
+
+## Trained Models
+
+**/models

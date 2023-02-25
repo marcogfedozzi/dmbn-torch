@@ -1,8 +1,20 @@
+__all__ = [
+    "SetRepresenter",
+    "SingleModalityFabricator",
+    "FrameDecoder", "FrameEncoder",
+    "JointDecoder", "JointEncoder",
+    "MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
+    "HiddenTargetRepresenter", "TimeDistributed",
+    "TimeConcat", "IdentityTimeEncoder",
+    "reshape_padded_td", "expand_time_indexes"
+    ]
+
+def __dir__():
+    return __all__
+
 import torch
-import torchvision
 import torch.nn as nn
 import torch.nn.functional as F
-import torch.optim as optim
 import numpy as np
 import abc
 
@@ -15,13 +27,21 @@ DATA_TYPE_ = torch.float32
 # components are shared across batches the same way they would be shared across samples in a set
 # Here the NPF implementation will then operate differently downstream, by merging the "samples as batches"
 # without propagating them in parallel until the end.
+
+def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
+    return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i], device=device, dtype=torch.long).requires_grad_(False)
+    
+def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
+    return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+     
+
 class TimeDistributed(nn.Module):
     def __init__(self, module, batch_first=False):
         super().__init__()
         self.inner = module
         self.batch_first = batch_first
 
-    def forward(self, x: torch.Tensor, batch_len, t: torch.Tensor = None):
+    def forward(self, x: torch.Tensor, time_per_batch, t: torch.Tensor = None):
 
         # Split de-batching and rebatching into foos to be reused for subclassed instance
 
@@ -30,8 +50,6 @@ class TimeDistributed(nn.Module):
             # if t is 1d, each means that t there is 1 time frame per batch
             # t: shape [b,t,c] -> the time might be encoded to higher dim (d)
             t = torch.atleast_2d(t).unsqueeze(2)
-            print(f"[TD] t shape {t.shape}")
-            print(f"[TD] x shape {x.shape}")
             # x: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
             x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
 
@@ -47,11 +65,14 @@ class TimeDistributed(nn.Module):
         # NOTE: while MaskedTensors would be the simplest implementation for this problem, their
         # propagation through a Module seems to not be supported yet.
 
-        exp_indices = torch.as_tensor([j for i, k in enumerate(batch_len) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
+        # exp_indices = torch.as_tensor([j for i, k in enumerate(batch_len) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
+        exp_indices = expand_time_indexes(time_per_batch, pad_time_len, x.device)
 
-        x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        # x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+        x_reshape   = reshape_padded_td(x, exp_indices)
+        
         if t is not None:
-            t_reshape   = torch.index_select(t.contiguous().view((-1, *list(t.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+            t_reshape   = reshape_padded_td(t, exp_indices)
             y = self.inner(x_reshape, t_reshape)
         else:
             y = self.inner(x_reshape)
