@@ -370,7 +370,7 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data"):
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data", obs_max_samples=5, tgt_max_samples=1):
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
@@ -413,8 +413,8 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
     joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
 
     observation_target_splitter = UncorrelatedObsTgtSampler(
-        obs_min_samples=1, obs_max_samples=5,
-        tgt_min_samples=1, tgt_max_samples=1,
+        obs_min_samples=1, obs_max_samples=obs_max_samples,
+        tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
     )
 
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
