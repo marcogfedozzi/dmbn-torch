@@ -34,3 +34,7 @@ graph_renders/
 
 **/log
 **/runs
+
+# Training results
+
+**/results

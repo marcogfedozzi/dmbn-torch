@@ -371,6 +371,9 @@ class UncorrelatedObsTgtSampler():
 ####################
 
 def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data", obs_max_samples=5, tgt_max_samples=1):
+    """
+    Return train, validation, and test dataloaders
+    """
 
     IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
     IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
@@ -419,32 +422,37 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
 
     # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
 
+    dataset_params = { 
+        "frame_transform": frame_transform,
+        "sequence_transform": sequence_transform,
+        "joint_transform": joint_sequence_transform,
+        "observation_target_splitter": observation_target_splitter,
+        "target_includes_obs": True
+        }
+
     train_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "train"),
-        frame_transform=frame_transform,
-        sequence_transform=sequence_transform,
-        joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter,
-        target_includes_obs=True
+        **dataset_params
+        )
+    valid_db = DMBNDataset(
+        rel_data_path=os.path.join(datapath, "valid"),
+        **dataset_params
         )
     test_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "test"),
-        frame_transform=frame_transform,
-        sequence_transform=sequence_transform,
-        joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter,
-        target_includes_obs=True
+        **dataset_params
         )
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+    valid_dl    = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
 
-    return train_dl, test_dl
+    return train_dl, valid_dl, test_dl
 
 def main():
     torch.manual_seed(42) # reproducibility
 
-    train_dl, test_dl = get_original_dataloaders()
+    train_dl, _, _ = get_original_dataloaders()
 
     #_compute_distributions_(train_dl)
 
