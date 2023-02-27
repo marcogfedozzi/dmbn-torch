@@ -398,7 +398,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
 
     sequence_transform["all"] = transforms.Compose([
         TimeAsChannelTransform(),
-        DTypeTransform(torch.float32)
+        DTypeTransform(torch.float32, device=device)
     ])
 
     ########
@@ -407,7 +407,7 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
 
     joint_sequence_transform["all"] = transforms.Compose([
         TimeAsChannelTransform(),
-        DTypeTransform(torch.float32)
+        DTypeTransform(torch.float32, device=device)
     ])
 
     joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
@@ -555,7 +555,11 @@ def _plot_images_(dl):
     plt.show()
 
 def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-    return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
+    # return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
+    for k in observation:
+        observation[k]  = observation[k].to(device)
+        target[k]       = target[k].to(device)
+    return observation, target
 
 
 if __name__ == "__main__":

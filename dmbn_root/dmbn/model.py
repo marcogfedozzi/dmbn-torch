@@ -7,6 +7,7 @@ import torch
 import torch.nn as nn
 import numpy as np
 
+
 from typing import Dict, List
 
 import matplotlib.pyplot as plt
@@ -145,67 +146,75 @@ def main():
 
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
+    from torch.profiler import profile, record_function, ProfilerActivity
+
+
     frame_size = torch.Size((4, 128, 128))
     joint_size = torch.Size((8,))
 
-    # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), device=device, batch_size=1)
+    print(device)
 
-    model = DMBN(frame_size, joint_size).to(device, dtype=torch.float32)
+    # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
+    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
+
+    model = DMBN(frame_size, joint_size, name='dmbn_vnll').to(device, dtype=torch.float32)
     
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.1)
-    # criterion = torch.nn.GaussianNLLLoss(reduction="mean")
+    # optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
+    optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
+
     criterion = DMBNLoss()
 
-    # print("############### MODEL PARAMETERS ###############")
-    # print(list(model.named_parameters()))
-    # for param_group in list(model.parameters()):
-    #     print(param_group.size())
-    # print("############### //////////////// ###############")
+    # with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
+    # print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
+    
+    # Run one Epoch
+    os.makedirs('log', exist_ok=True)
 
+    with torch.profiler.profile(
+        activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+        schedule=torch.profiler.schedule(wait=1, warmup=1, active=3),
+        on_trace_ready=torch.profiler.tensorboard_trace_handler(f'./log/{model.name}'),
+        record_shapes=True,
+        profile_memory=True,
+        with_stack=True
+    ) as prof:
+        for observation, target, train_labels, observation_lens, target_lens in train_dl:
 
-    observation, target, train_labels, observation_lens, target_lens = next(iter(train_dl))
-    #observation = {k: v.to(device) for k, v in observation.items()}
-    #target = {k: v.to(device) for k, v in target.items()}
+            observation, target = obs_tgt_dict_to(observation, target, device)
+            query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
 
-    observation, target = obs_tgt_dict_to(observation, target, device)
-    print(target["frame"].shape)
-    #query_times = target["frame"][:,:,-1,0,0].squeeze()
-    query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+            model.train()
 
-
+            y_hat = model(observation, observation_lens, query_times, target_lens)
+    
+            optimizer.zero_grad()
+            loss = criterion(y_hat, target, target_lens)
+            
+            loss.backward()
+            optimizer.step()
+            prof.step()
+    
     print(query_times)
-
+    
     print(observation["frame"].type())
     print(observation["frame"].shape)
     print(observation["joint"].type())
     print(observation["joint"].shape)
     
     print("##############################")
-    model.train()
-    with torch.autograd.profiler.profile() as prof:
-        with torch.autograd.detect_anomaly():
+        
+    os.makedirs("graph_renders", exist_ok=True)
+    make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
+    make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
 
-            y_hat = model(observation, observation_lens, query_times, target_lens)
-            
-            os.makedirs("graph_renders", exist_ok=True)
-            make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
-            make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
+    print(y_hat["frame"].shape)
+    print(y_hat["joint"].shape)
+    ####
+    
+    
 
-            print(y_hat["frame"].shape)
-            print(y_hat["joint"].shape)
-            ####
-            
-            optimizer.zero_grad()
-            loss = criterion(y_hat, target)
-
-            print(f"Loss: {loss} [{loss.shape}]")
-            make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
-
-            loss.backward()
-            optimizer.step()
-
-    print(prof.key_averages().table(sort_by="self_cpu_time_total"))
+    print(f"Loss: {loss} [{loss.shape}]")
+    make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
 
     ####
     plot_target_generated(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
@@ -216,28 +225,7 @@ def main():
         )
     print(f"[DEBUG] difference in joints {torch.dist(target['joint'].detach().clone()[:,:,:7], y_hat['joint'].detach().clone()[:,:,:7], p=1):.2f}")
 
-
     input("Press a key to exit: ")
-
-    ### Observation and Target distribution ###
-    # print("Checking the data distributions")
-    # obs = torch.flatten(observation['frame'].detach().clone()[:,:,:3].permute(0,1,3,4,2), 0, 3)
-    # tgt = torch.flatten(target['frame'].detach().clone()[:,:,:3].permute(0,1,3,4,2), 0, 3)
-    # print(f"Observation [{obs.mean(dim=0)} {obs.std(dim=0)}]")
-    # print(f"Target [{tgt.mean(dim=0)} {tgt.std(dim=0)}]")
-
-    # print("################# FRAME #################")
-    # print(y_hat["frame"][0].detach())
-    # print(target["frame"][0].detach())
-    # print("################# FRAME #################")
- 
-    # print("################# JOINT #################")
-    # print(y_hat["joint"][0].detach())
-    # print(target["joint"][0].detach())
-    # print("################# JOINT #################")
-
-
-
 
 
 if __name__=="__main__":

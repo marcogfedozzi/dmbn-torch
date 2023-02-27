@@ -29,3 +29,8 @@ graph_renders/
 ## Trained Models
 
 **/models
+
+## Tensorboard logs
+
+**/log
+**/runs
