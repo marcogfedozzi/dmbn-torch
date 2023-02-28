@@ -191,8 +191,14 @@ class DMBNDataset(Dataset):
         return int(frame_path.name.split(".")[0])
     
     @classmethod
-    def get_time_instants(cls, t):
-        return t["frame"][:,:,-1,0,0].view(t["frame"].shape[0:2])
+    def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
+        """
+        Return the time instants of the observation or target. Default modality is `frame`,
+        and in general the other one(s) shoulfd have the same value, unless pruposefully
+        tampered with.
+        """
+
+        return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0] 
 
 ####################
 
