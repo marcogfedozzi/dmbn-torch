@@ -39,7 +39,7 @@ class DMBN(nn.Module):
 
         `input_time_lens` represents the number of instants in time used as observation (true cardinality of each batch)
 
-        `target_times` has to  be a list with the time isntants in which the modalities
+        `target_times` has to  be a list with the time instants in which the modalities
         have to be reconstructed.
 
         `target_time_lens` represents the number of instants in time used for targets (true cardinality of each batch)

@@ -41,3 +41,7 @@ graph_renders/
 #!results/**/models/*
 **/models/*
 !results/**/models/*_best*
+
+# Animations
+
+**/*.gif
