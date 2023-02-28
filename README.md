@@ -30,3 +30,12 @@ dmbn-torch$ source activate dmbn-env
 dmbn-torch$ sudo apt-get install graphviz graphviz-dev
 dmbn-torch$ pip install pygraphviz
 ```
+
+# Notes
+
+### ffmpeg pytorchvision issue
+
+You might encounter the following error message  
+`ffmpeg: error while loading shared libraries: libopenh264.so.5: cannot open shared object file: No such file or directory`
+
+Some functionalities of `ffmpeg` are missing in the version shipped with `pytorchvision` (mostly due to licenses) and therefore make it impossible to save animation/video (used here in [sequence_generation.ipynb](notebook/sequence_generation.ipynb)). If this happens you can follow the workaround presented in this [gist](https://gist.github.com/Wilann/a187a3aebc19914605bc6a7bd90b7986).
