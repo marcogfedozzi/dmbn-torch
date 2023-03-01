@@ -26,6 +26,10 @@ from dmbn.modules.npf_modules import CNP
 
 from typing import Dict
 
+from torch.distributions import Independent, Normal
+
+from functools import partial
+
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
     def __init__(self, name, frame_size, embedding_size, merged_size):
@@ -105,6 +109,16 @@ class DMBNOriginalHiddenFabricator():
     def __call__(self):
         return self.mm_merger, self.hidden_repr
     
+class MVND():
+    """
+    See https://github.com/pytorch/pytorch/issues/73582
+    """
+
+    def __init__(self):
+        # self.criterion = Independent(Normal)
+        pass
+    def __call__(self, mean, target, var):
+        return -Independent(Normal(mean, var.sqrt()), 1).log_prob(target)
 
 class DMBNLoss():
     def __init__(self, weights = {}, enforce_same_time_len: bool = False):
@@ -112,8 +126,9 @@ class DMBNLoss():
         GaussianNLLLoss with weights for each modality and custom reduction
         """
 
-        self.criterion = nn.GaussianNLLLoss(reduction="none")
-        self.weights = weights
+        # self.criterion_old = nn.GaussianNLLLoss(reduction="none")
+        self.criterion              = MVND()
+        self.weights                = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
         self.enforc_t_len           = enforce_same_time_len
@@ -133,7 +148,6 @@ class DMBNLoss():
             tgt = target[mod]
             w   = self.weights.get(mod, 1.0)
             tot_w += w
-            # w   = torch.as_tensor(self.weights.get(mod, 1.0), device=out.device)
 
             # if target has the temporal dimension whilst
             # output does not add back in the time dimension
@@ -165,6 +179,9 @@ class DMBNLoss():
             tgt_        = td_tgt[:,:ch_size]
 
             l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
+            #l_old_ = self.criterion_old(mean_, tgt_, torch.exp(log_var_))
+
+            #print(f"[DEBUG]: MVND {l_} GaussianNLLLoss {l_old_}")
 
             # Reduce
             l_ = self._reduce_loss_(l_)
@@ -181,6 +198,4 @@ class DMBNLoss():
             self.over_channel_op_(
                 loss, dim=list(range(1,loss.dim()))
                 )
-            )
-        # return loss.sum(dim=list(range(2,loss.dim()))).mean()
-    
+            )    
