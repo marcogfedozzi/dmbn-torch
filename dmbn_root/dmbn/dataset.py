@@ -431,6 +431,8 @@ class DMBNDatasetOriginalTransforms():
             )
         else:
             self.observation_target_splitter = kwargs["observation_target_splitter"]
+        
+        self.target_includes_obs = True
 
 
 def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data", obs_max_samples=5, tgt_max_samples=1):
@@ -441,15 +443,8 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
                 obs_min_samples=1, obs_max_samples=obs_max_samples,
                 tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
             )
+    
     dataset_params = vars(DMBNDatasetOriginalTransforms(observation_target_splitter=ots))
-
-    # dataset_params = { 
-    #     "frame_transform": frame_transform,
-    #     "sequence_transform": sequence_transform,
-    #     "joint_transform": joint_sequence_transform,
-    #     "observation_target_splitter": observation_target_splitter,
-    #     "target_includes_obs": True
-    #     }
 
     train_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "train"),
