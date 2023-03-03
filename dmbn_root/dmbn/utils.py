@@ -25,7 +25,7 @@ class EarlyStopper():
 		if self.reference > kwargs[self.metric]:
 			self.counter	= 0
 			for k, v in kwargs.items():
-				self.best[k] 	= copy.deepcopy(v)
+				self._update_best_(k, v)
 		else:
 			self.counter 				+= 1
 		
@@ -50,6 +50,12 @@ class EarlyStopper():
 
 	def state_dict(self):
 		return vars(self)
+	
+	def _update_best_(self, k, v):
+		try:
+			self.best[k] = v.state_dict()
+		except AttributeError:
+			self.best[k] = v
 		
 
 class EMAEarlyStopper(EarlyStopper):
@@ -77,10 +83,13 @@ class EMAEarlyStopper(EarlyStopper):
 		### Use first iterations  to compute first ema value
 		if self.iter <= self.burn_in:
 			self.ema +=  (kwargs[self.metric] - self.ema) / self.iter
+			
+			for k, v in kwargs.items():
+				self._update_best_(k, v)
+				
 			return False
 		
 		self.ema = self.alpha*kwargs[self.metric] + self.inv_alpha*self.ema
-
 		return super().__call__(**kwargs)
 	
 	@property
