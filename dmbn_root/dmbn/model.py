@@ -88,7 +88,7 @@ def  plot_target_generated(generated_frames, target_frames, times, title_prefix=
     target_frames = target_frames[:generated_frames.shape[0]]
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
-    n_rows = 2
+    n_rows = 3
     n_cols = target_frames.shape[1]
 
     def plot_frames(axs, frames, time, frame_name=""):
@@ -104,7 +104,8 @@ def  plot_target_generated(generated_frames, target_frames, times, title_prefix=
         fig, axes = plt.subplots(n_rows, n_cols)
         fig.suptitle(f"{title_prefix} - batch {b}")
         axes = np.asarray(axes).reshape((n_rows, n_cols))
-        for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq), ("Target", "Generated")):
+        generated_var_seq = torch.nn.functional.normalize(torch.exp(generated_frame_seq[:,3:]), p=0, dim=1)
+        for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq, generated_var_seq), ("Target", "Generated[mean]", "Generated[var]")):
             plot_frames(axs, frames, time_seq, frame_name)
 
         if savepath:
