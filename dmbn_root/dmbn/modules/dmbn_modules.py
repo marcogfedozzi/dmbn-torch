@@ -114,11 +114,19 @@ class MVND():
     See https://github.com/pytorch/pytorch/issues/73582
     """
 
-    def __init__(self):
-        # self.criterion = Independent(Normal)
-        pass
+    def __init__(self, dim_to_keep=2):
+        """
+        dim_to_keep = 1: consider only batch and time as independent (teoretically correct, numerically less stable)
+        """
+
+        self.d2k = dim_to_keep
+        
     def __call__(self, mean, target, var):
-        return -Independent(Normal(mean, var.sqrt()), 1).log_prob(target)
+        c_ = torch.as_tensor(mean.shape[self.d2k:]).prod() # normalizing factor taking into account the dimension of the generated value
+        return -Independent(Normal(mean, var.sqrt()), mean.dim()-self.d2k).log_prob(target).div(c_)
+    
+        # mean.dim()-1 is used to consider the generated elements independent 
+        # on the first dimension (combination of batch and time)
 
 class DMBNLoss():
     def __init__(self, weights = {}, enforce_same_time_len: bool = False):
@@ -127,7 +135,7 @@ class DMBNLoss():
         """
 
         # self.criterion_old = nn.GaussianNLLLoss(reduction="none")
-        self.criterion              = MVND()
+        self.criterion              = MVND(1)
         self.weights                = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
@@ -178,10 +186,9 @@ class DMBNLoss():
             # size [bt,c-1,(w,h)], remove time channel
             tgt_        = td_tgt[:,:ch_size]
 
-            l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
             #l_old_ = self.criterion_old(mean_, tgt_, torch.exp(log_var_))
 
-            #print(f"[DEBUG]: MVND {l_} GaussianNLLLoss {l_old_}")
+            l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
 
             # Reduce
             l_ = self._reduce_loss_(l_)
