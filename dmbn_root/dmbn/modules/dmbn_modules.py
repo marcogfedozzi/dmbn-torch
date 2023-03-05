@@ -140,6 +140,8 @@ class DMBNLoss():
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
         self.enforc_t_len           = enforce_same_time_len
+        self.variance_processer     = torch.nn.functional.softplus
+        # self.variance_processer     = torch.exp
 
     
     def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
@@ -188,7 +190,7 @@ class DMBNLoss():
 
             #l_old_ = self.criterion_old(mean_, tgt_, torch.exp(log_var_))
 
-            l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
+            l_ = self.criterion(mean_, tgt_, self.variance_processer(log_var_))
 
             # Reduce
             l_ = self._reduce_loss_(l_)
