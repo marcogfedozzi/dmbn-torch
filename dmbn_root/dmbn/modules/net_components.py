@@ -20,6 +20,8 @@ import abc
 
 from typing import List
 
+from functools import partial
+
 DATA_TYPE_ = torch.float32
 
 # SEE: https://discuss.pytorch.org/t/any-pytorch-function-can-work-as-keras-timedistributed/1346/4
@@ -116,18 +118,67 @@ class Embedder(nn.Module):
         return x
 
 ##### //////// #####
+##### GENERATOR #####
+
+class LayerChainGenerator(nn.Module, abc.ABC):
+    def __init__(self):
+        super().__init__()
+
+        self.layer_list = []
+        self.layers = None
+    
+    def add_chain_link(self, module: type[nn.Module]):
+        self.layer_list.append((module(),))
+    
+    def add_chain_segment(self,
+                layer: type[nn.Module],
+                activation: type[nn.Module],
+                channel_list,
+                pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
+                pre_activation=(nn.Identity,),
+                post_activation=(nn.Identity,)):
+        
+        self.layer_list += self._construct_layer_list_(layer, activation, pre_linear, pre_activation, post_activation, channel_list)
+    
+    def close_chain(self, final_transform):
+        self.layers =  nn.Sequential(
+            *[l_ for cell in self.layer_list for l_ in cell],
+            *[pe() for pe in final_transform]
+        )
+        return self.layers
+
+    @classmethod
+    def _construct_layer_list_(cls, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
+        return ((
+                *(pl() for pl in pre_linear),
+                layer(
+                    in_c,
+                    out_c,
+                    dtype=DATA_TYPE_
+                ),
+                *(pa() for pa in pre_activation),
+                activation(), 
+                *(po() for po in post_activation),
+                ) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
+    
+
+##### //////// #####
 ##### ENCODERS #####
 
 class Encoder(nn.Module, abc.ABC):
-    def __init__(self, name, input_size, projected_size, hidden_size):
+    def __init__(self, 
+                name,
+                input_size, projected_size, hidden_size):
+        
         super().__init__()
         self.name = name
         self.input_size = input_size
-        self.embedder = Embedder(projected_size, hidden_size)
-        self.layers = []
+        self.embedder_t = partial(Embedder, projected_size, hidden_size)
+        self.lc_generator = LayerChainGenerator()
+
+        self.layers = nn.Identity()
     
     def forward(self, x):
-
         return self.layers(x)
 
 class FrameEncoder(Encoder):
@@ -135,8 +186,14 @@ class FrameEncoder(Encoder):
         self,
         name,
         input_size, hidden_size,
-        conv_channels, conv_kernel_size, pool_kernel_size
+        conv_channels, conv_kernel_size, pool_kernel_size,
+        conv_layer_params = {},
+        activation=nn.ReLU,
+        pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
+        pre_activation=(nn.Identity,),
+        post_activation=(nn.Identity,)
         ):
+
         hid_conv_size = \
             input_size[-2]//(pool_kernel_size[-2]**(len(conv_channels)-1)) * \
             input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
@@ -144,46 +201,32 @@ class FrameEncoder(Encoder):
         
         super().__init__(name, input_size, hid_conv_size, hidden_size)
 
-        conv_layers = ((nn.Conv2d(
-                    in_channels=in_c,
-                    out_channels=out_c,
-                    kernel_size=conv_kernel_size,
-                    padding="same",
-                    dtype=DATA_TYPE_
-                ),
-                nn.MaxPool2d(kernel_size=pool_kernel_size),
-                nn.ReLU()
-                ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
-        
-        
+        layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
+        pre_activation=(*pre_activation, partial(nn.MaxPool2d, kernel_size=pool_kernel_size))
 
-        self.layers = nn.Sequential(
-            *list(l_ for cell in conv_layers for l_ in cell),
-            nn.Flatten(),
-            self.embedder
-        )
-
+        self.lc_generator.add_chain_segment(layer, activation, conv_channels, pre_linear, pre_activation, post_activation)
+        self.layers = self.lc_generator.close_chain((nn.Flatten, self.embedder_t))
+        
 
 class JointEncoder(Encoder):
     def __init__(
         self,
         name, input_size, hidden_size,
-        n_features
+        n_features,
+        linear_layer_params = {},
+        activation=nn.ReLU,
+        pre_linear=(nn.Identity,),
+        pre_activation=(nn.Identity,),
+        post_activation=(nn.Identity,)
     ):
+        
         super().__init__(name, input_size, n_features[-1], hidden_size)
+        
+        layer = partial(nn.Linear, **linear_layer_params)
+        
+        self.lc_generator.add_chain_segment(layer, activation, n_features, pre_linear, pre_activation, post_activation)
+        self.layers = self.lc_generator.close_chain((self.embedder_t,))
 
-        linear_layers = ((nn.Linear(
-                    in_features=in_f,
-                    out_features=out_f, 
-                    dtype=DATA_TYPE_
-                ),
-                nn.ReLU()
-                ) for in_f, out_f in zip(n_features[:-1], n_features[1:]))
-
-        self.layers = nn.Sequential(
-            *list(l_ for cell in linear_layers for l_ in cell),
-            self.embedder
-        )
 
 ##### //////// #####
 ##### DECODERS #####
@@ -198,8 +241,11 @@ class Decoder(nn.Module, abc.ABC):
         self.name = name
         self.hidden_size = hidden_size
         self.output_size = output_size
-        self.layers = None
-    
+
+        self.lc_generator = LayerChainGenerator()
+
+        self.layers = nn.Identity()
+
     def forward(self, x):
         return self.layers(x)
 
@@ -210,73 +256,73 @@ class FrameDecoder(Decoder):
         name,
         hidden_size, output_size,
         upsample_conv_channels, conv_kernel_size, upsample_scale, upsample_mode,
-        conv_channels
+        conv_channels,
+        activation=nn.ReLU,
+        pre_linear=(nn.Identity,), 
+        pre_activation=(nn.Identity,),
+        post_activation=(nn.Identity,),
+        conv_layer_params = {},
+        upsample_activation=nn.ReLU,
+        upsample_pre_linear=(nn.Identity,), 
+        upsample_pre_activation=(nn.Identity,),
+        upsample_post_activation=(nn.Identity,),
+        upsample_conv_layer_params = {},
+        out_activation=nn.Sigmoid
     ):
         super().__init__(name, hidden_size, output_size)
         # TODO: enforce correct output dimensions looking at the number of upsampling steps
         # and usample scale
 
+        ## Unflattener
+
+        self.lc_generator.add_chain_link(partial(nn.Unflatten, 1, hidden_size))
+
+        ## Upsampling convolutional chain
+        
         upsample_conv_channels = (hidden_size[0], *upsample_conv_channels)
-        upsample_conv_layers = ((
-                    nn.Conv2d(
-                        in_channels=in_c,
-                        out_channels=out_c,
-                        kernel_size=conv_kernel_size,
-                        padding="same",
-                        dtype=DATA_TYPE_
-                    ),
-                    nn.ReLU(),
-                    nn.Upsample(scale_factor=upsample_scale, mode=upsample_mode)
-                ) for in_c, out_c in zip(upsample_conv_channels[:-1], upsample_conv_channels[1:]))
+        upsample_layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **upsample_conv_layer_params)
+        upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
+        self.lc_generator.add_chain_segment(upsample_layer, upsample_activation, upsample_conv_channels, upsample_pre_linear, upsample_pre_activation, upsample_post_activation)
 
+        ## Convolutional chain
+        
         conv_channels = (upsample_conv_channels[-1], *conv_channels) # Connect the two Convolutional blocks
-        conv_layers = ((
-                    nn.Conv2d(
-                        in_channels=in_c,
-                        out_channels=out_c,
-                        kernel_size=conv_kernel_size,
-                        padding="same",
-                        dtype=DATA_TYPE_
-                    ),
-                    nn.ReLU(),
-                ) for in_c, out_c in zip(conv_channels[:-1], conv_channels[1:]))
+        conv_layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
+        self.lc_generator.add_chain_segment(conv_layer, activation, conv_channels, pre_linear, pre_activation, post_activation)
 
-        self.layers = nn.Sequential(
-            nn.Unflatten(1, hidden_size), # [batch, flattened-dim] -> [batch, C, W, H] 
-            *list(l_ for cell in upsample_conv_layers for l_ in cell),
-            *list(l_ for cell in conv_layers for l_ in cell),
-            nn.Conv2d(
+        ## Close
+
+        final_conv = partial(nn.Conv2d,
                         in_channels=conv_channels[-1],
                         out_channels=output_size[0], # channel first
                         kernel_size=conv_kernel_size,
                         padding="same",
-                        dtype=DATA_TYPE_
-                    ),
-            nn.Sigmoid()
-        )
+                        dtype=DATA_TYPE_)
+
+        self.layers = self.lc_generator.close_chain((final_conv, out_activation))
 
 class JointDecoder(Decoder):
     def __init__(
         self,
         name, hidden_size, output_size,
-        n_features
+        n_features,
+        activation=nn.ReLU,
+        pre_linear=(nn.Identity,), 
+        pre_activation=(nn.Identity,),
+        post_activation=(nn.Identity,),
+        linear_layer_params = {},
+        out_activation=nn.Tanh
     ):
         super().__init__(name, hidden_size, output_size)
 
         n_features = (hidden_size, *n_features) # Input is the merged projection
 
-        linear_layers = ((nn.Linear(
-                        in_features=in_f,
-                        out_features=out_f,
-                        dtype=DATA_TYPE_
-                    ),
-                    nn.ReLU()
-                    ) for in_f, out_f in zip(n_features[:-1], n_features[1:]))
+        layer = partial(nn.Linear, **linear_layer_params)
 
-        self.layers = nn.Sequential(
-                *list(l_ for cell in linear_layers for l_ in cell),
-                nn.Linear(n_features[-1], output_size)
-            )
+        self.lc_generator.add_chain_segment(layer, activation, n_features, pre_linear, pre_activation, post_activation)
+
+        final_linear = partial(nn.Linear, n_features[-1], output_size)
+        self.layers = self.lc_generator.close_chain((final_linear, out_activation))
 
 class HiddenTargetRepresenter(nn.Module):
     # Call modality merger and time embedder, then forward to 1-layer FCN
