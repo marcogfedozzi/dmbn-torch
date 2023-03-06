@@ -26,6 +26,10 @@ from dmbn.modules.npf_modules import CNP
 
 from typing import Dict
 
+from torch.distributions import Independent, Normal
+
+from functools import partial
+
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
     def __init__(self, name, frame_size, embedding_size, merged_size):
@@ -105,18 +109,36 @@ class DMBNOriginalHiddenFabricator():
     def __call__(self):
         return self.mm_merger, self.hidden_repr
     
+class MVND():
+    """
+    See https://github.com/pytorch/pytorch/issues/73582
+    """
+
+    def __init__(self, dim_to_keep=2):
+        """
+        dim_to_keep = 1: consider only batch and time as independent (teoretically correct, numerically less stable)
+        """
+
+        self.d2k = dim_to_keep
+        
+    def __call__(self, mean, target, var):
+        c_ = torch.as_tensor(mean.shape[self.d2k:]).prod() # normalizing factor taking into account the dimension of the generated value
+        return -Independent(Normal(mean, var.sqrt()), mean.dim()-self.d2k).log_prob(target).div(c_)
+    
+        # mean.dim()-1 is used to consider the generated elements independent 
+        # on the first dimension (combination of batch and time)
 
 class DMBNLoss():
-    def __init__(self, weights = {}, enforce_same_time_len: bool = False):
+    def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log"):
         """
         GaussianNLLLoss with weights for each modality and custom reduction
         """
 
-        self.criterion = nn.GaussianNLLLoss(reduction="none")
-        self.weights = weights
+        self.criterion              = MVND(1) if criterion_type=="mvnd" else nn.GaussianNLLLoss(reduction="none")
+        self.weights                = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
-        self.enforc_t_len           = enforce_same_time_len
+        self.variance_processer     = torch.exp if variance_type=="log" else torch.nn.functional.softplus
 
     
     def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
@@ -133,21 +155,14 @@ class DMBNLoss():
             tgt = target[mod]
             w   = self.weights.get(mod, 1.0)
             tot_w += w
-            # w   = torch.as_tensor(self.weights.get(mod, 1.0), device=out.device)
 
             # if target has the temporal dimension whilst
             # output does not add back in the time dimension
             # print(out.shape, tgt.shape)
 
-            # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
             if out.dim() < tgt.dim():
                 out = out.unsqueeze(1)
             
-            # if self.enforc_t_len:
-            #     assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
-            # else:
-            #     tgt = tgt[:,:out.shape[1]] # only consider the predicted target
-
             # TimeDistribution of the generated and target tensors, removing time-padding
             idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
             td_tgt = reshape_padded_td(tgt, idx)
@@ -159,12 +174,12 @@ class DMBNLoss():
 
             # size [bt,c//2,(w,h)]
             mean_       = td_out[:,:ch_size]
-            log_var_    = td_out[:,ch_size:]
+            pseudo_var_    = td_out[:,ch_size:]
 
             # size [bt,c-1,(w,h)], remove time channel
             tgt_        = td_tgt[:,:ch_size]
 
-            l_ = self.criterion(mean_, tgt_, torch.exp(log_var_))
+            l_ = self.criterion(mean_, tgt_, self.variance_processer(pseudo_var_))
 
             # Reduce
             l_ = self._reduce_loss_(l_)
@@ -181,6 +196,4 @@ class DMBNLoss():
             self.over_channel_op_(
                 loss, dim=list(range(1,loss.dim()))
                 )
-            )
-        # return loss.sum(dim=list(range(2,loss.dim()))).mean()
-    
+            )    

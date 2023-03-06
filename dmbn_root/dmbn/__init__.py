@@ -1,4 +1,4 @@
-__all__ = ["dataset", "model", "modules"]
+__all__ = ["dataset", "model", "modules", "utils"]
 
 def __dir__():
     return __all__
@@ -6,3 +6,4 @@ def __dir__():
 from .dataset import *
 from .model import *
 from .modules import *
+from .utils import *

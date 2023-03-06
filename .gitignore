@@ -26,6 +26,22 @@ graph_renders/
 
 **/images
 
-## Trained Models
+## Tensorboard logs
 
-**/models
+**/log
+**/runs
+
+# Training results
+
+#**/results
+
+# Un-ignore best results
+
+#!results/*
+#!results/**/models/*
+**/models/*
+!results/**/models/*_best*
+
+# Animations
+
+**/*.gif

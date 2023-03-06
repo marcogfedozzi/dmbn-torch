@@ -1,4 +1,4 @@
-__all__ = ["DMBNDataset", "get_original_dataloaders"]
+__all__ = ["DMBNDataset", "DMBNDatasetOriginalTransforms", "get_original_dataloaders"]
 
 def __dir__():
     return __all__
@@ -40,7 +40,7 @@ class DMBNDataset(Dataset):
                 rel_data_path="../data/data2020", 
                 sequence_transform=None, 
                 frame_transform=None,
-                joint_transform=None,
+                joint_sequence_transform=None,
                 observation_target_splitter=None,
                 frame_w=128, 
                 frame_h=128,
@@ -55,7 +55,7 @@ class DMBNDataset(Dataset):
         self.FRAME_C = 4 # RGB + Time
         self.sequence_transform = sequence_transform
         self.frame_transform = frame_transform
-        self.joint_sequence_transform = joint_transform
+        self.joint_sequence_transform = joint_sequence_transform
         self.observation_target_splitter = observation_target_splitter
         self.target_includes_obs = target_includes_obs or (observation_target_splitter is None)
 
@@ -121,8 +121,8 @@ class DMBNDataset(Dataset):
                     target[i] = torch.cat((target[i], mod[idx_o_to_add].detach().clone()), dim=0)            
 
         else:
-            target = observation = (frames, joints)
-
+            observation = [frames, joints]
+            target = [frames.detach().clone(), joints.detach().clone()]
 
         # Observation transform
         
@@ -191,8 +191,14 @@ class DMBNDataset(Dataset):
         return int(frame_path.name.split(".")[0])
     
     @classmethod
-    def get_time_instants(cls, t):
-        return t["frame"][:,:,-1,0,0].view(t["frame"].shape[0:2])
+    def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
+        """
+        Return the time instants of the observation or target. Default modality is `frame`,
+        and in general the other one(s) shoulfd have the same value, unless pruposefully
+        tampered with.
+        """
+
+        return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0] 
 
 ####################
 
@@ -370,81 +376,99 @@ class UncorrelatedObsTgtSampler():
 
 ####################
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data"):
-
-    IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
-    IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
-
-    JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
-         8.8437e-04, -1.0152e-02, 0)
-    JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267, 1)
-
-    ########
-
-    frame_transform = {}
-
-    frame_transform['all'] = transforms.Compose([
-        transforms.ToTensor(),
-        transforms.ConvertImageDtype(torch.float32)
-    ])
+class DMBNDatasetOriginalTransforms():
+    def __init__(self, **kwargs):
     
-    frame_transform['observation'] = transforms.Normalize(IMG_TRAIN_MEAN, IMG_TRAIN_STD)
+        IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
+        IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
+
+        JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
+            8.8437e-04, -1.0152e-02, 0)
+        JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267, 1)
+
+        ########
+
+        if "frame_transform" not in kwargs:
+            self.frame_transform = {}
+            self.frame_transform['all'] = transforms.Compose([
+                transforms.ToTensor(),
+                transforms.ConvertImageDtype(torch.float32)
+            ])
+            self.frame_transform['observation'] = transforms.Normalize(IMG_TRAIN_MEAN, IMG_TRAIN_STD)
+            self.frame_transform['target'] = None
+        else:
+            self.frame_transform = kwargs["frame_transform"]
+
+        ########
+
+        if "sequence_transform" not in kwargs:
+            self.sequence_transform = {}
+            self.sequence_transform["all"] = transforms.Compose([
+                TimeAsChannelTransform(),
+                DTypeTransform(torch.float32)
+            ])
+        else:
+            self.sequence_transform = kwargs["sequence_transform"]
+
+        ########
+        
+        if "joint_sequence_transform" not in kwargs:
+            self.joint_sequence_transform = {}
+            self.joint_sequence_transform["all"] = transforms.Compose([
+                TimeAsChannelTransform(),
+                DTypeTransform(torch.float32)
+            ])
+            self.joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
+        else:
+            self.joint_sequence_transform = kwargs["joint_sequence_transform"]
+
+        ########
+        
+        if "observation_target_splitter" not in kwargs:
+            self.observation_target_splitter = UncorrelatedObsTgtSampler(
+                obs_min_samples=1, obs_max_samples=5,
+                tgt_min_samples=1, tgt_max_samples=1,
+            )
+        else:
+            self.observation_target_splitter = kwargs["observation_target_splitter"]
+        
+        self.target_includes_obs = True
+
+
+def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data", obs_max_samples=5, tgt_max_samples=1):
+    """
+    Return train, validation, and test dataloaders
+    """
+    ots = UncorrelatedObsTgtSampler(
+                obs_min_samples=1, obs_max_samples=obs_max_samples,
+                tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
+            )
     
-    frame_transform['target'] = None
-
-    ########
-
-    sequence_transform = {}
-
-    sequence_transform["all"] = transforms.Compose([
-        TimeAsChannelTransform(),
-        DTypeTransform(torch.float32)
-    ])
-
-    ########
-
-    joint_sequence_transform = {}
-
-    joint_sequence_transform["all"] = transforms.Compose([
-        TimeAsChannelTransform(),
-        DTypeTransform(torch.float32)
-    ])
-
-    joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
-
-    observation_target_splitter = UncorrelatedObsTgtSampler(
-        obs_min_samples=1, obs_max_samples=5,
-        tgt_min_samples=1, tgt_max_samples=1,
-    )
-
-    # sequence_transform = transforms.Compose([]) # TODO: add time as channel here
+    dataset_params = vars(DMBNDatasetOriginalTransforms(observation_target_splitter=ots))
 
     train_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "train"),
-        frame_transform=frame_transform,
-        sequence_transform=sequence_transform,
-        joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter,
-        target_includes_obs=True
+        **dataset_params
+        )
+    valid_db = DMBNDataset(
+        rel_data_path=os.path.join(datapath, "valid"),
+        **dataset_params
         )
     test_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "test"),
-        frame_transform=frame_transform,
-        sequence_transform=sequence_transform,
-        joint_transform=joint_sequence_transform,
-        observation_target_splitter=observation_target_splitter,
-        target_includes_obs=True
+        **dataset_params
         )
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+    valid_dl    = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
 
-    return train_dl, test_dl
+    return train_dl, valid_dl, test_dl
 
 def main():
     torch.manual_seed(42) # reproducibility
 
-    train_dl, test_dl = get_original_dataloaders()
+    train_dl, _, _ = get_original_dataloaders()
 
     #_compute_distributions_(train_dl)
 
@@ -555,7 +579,11 @@ def _plot_images_(dl):
     plt.show()
 
 def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-    return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
+    # return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
+    for k in observation:
+        observation[k]  = observation[k].to(device)
+        target[k]       = target[k].to(device)
+    return observation, target
 
 
 if __name__ == "__main__":
