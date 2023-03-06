@@ -1,7 +1,174 @@
+import torch
 import torch.nn as nn
 from functools import partial
+import abc
 
-__all__ = ["BatchNormSequenceGenerator"]
+import numpy as np
+
+__all__ = ["TimeDistributed",
+					"LayerChainGenerator",
+					"BatchNormSequenceGenerator",
+					"expand_time_indexes",
+					"reshape_padded_td"]
+
+DATA_TYPE_ = torch.float32
+
+
+# SEE: https://discuss.pytorch.org/t/any-pytorch-function-can-work-as-keras-timedistributed/1346/4
+# NOTE: working on batch is identical to working on a set of data as weights of the 
+# components are shared across batches the same way they would be shared across samples in a set
+# Here the NPF implementation will then operate differently downstream, by merging the "samples as batches"
+# without propagating them in parallel until the end.
+
+def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
+		return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i], device=device, dtype=torch.long).requires_grad_(False)
+		
+def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
+		return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+		 
+##### TIMEDISTRIBUTED #####
+
+class TimeDistributed(nn.Module):
+		def __init__(self, module, batch_first=False):
+				super().__init__()
+				self.inner = module
+				self.batch_first = batch_first
+
+		def forward(self, x: torch.Tensor, time_per_batch, t: torch.Tensor = None):
+
+				# Split de-batching and rebatching into foos to be reused for subclassed instance
+
+				if t is not None:
+						# reshape into [b,t,c=1]
+						# if t is 1d, each means that t there is 1 time frame per batch
+						# t: shape [b,t,c] -> the time might be encoded to higher dim (d)
+						t = torch.atleast_2d(t).unsqueeze(2)
+						# x: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
+						x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
+
+				if len(x.size()) <= 2:
+						return self.inner(x)
+
+				# Squash samples and timesteps into a single axis
+				# x_reshape = x.contiguous().view(-1, *list(x.shape[2:]))  # (samples * timesteps, input_size)
+
+				batch_size      = x.size(0) if self.batch_first else x.size(1)
+				pad_time_len    = x.size(1) if self.batch_first else x.size(0)
+
+				# NOTE: while MaskedTensors would be the simplest implementation for this problem, their
+				# propagation through a Module seems to not be supported yet.
+
+				# exp_indices = torch.as_tensor([j for i, k in enumerate(batch_len) for j in np.arange(k)+pad_time_len*i]).requires_grad_(False).to(device=x.device)
+				exp_indices = expand_time_indexes(time_per_batch, pad_time_len, x.device)
+
+				# x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
+				x_reshape   = reshape_padded_td(x, exp_indices)
+				
+				if t is not None:
+						t_reshape   = reshape_padded_td(t, exp_indices)
+						y = self.inner(x_reshape, t_reshape)
+				else:
+						y = self.inner(x_reshape)
+
+				# We now need to re-pad the output
+
+				y_pad = torch.zeros((batch_size*pad_time_len, *list(y.shape[1:])), device=x.device)
+				y_pad[exp_indices] = y # grads are passed through the "IndexPut" block
+
+				# We have to reshape Y
+				if self.batch_first:
+						y_pad = y_pad.contiguous().view(x.size(0), -1, *list(y_pad.shape[1:]))  # (samples, timesteps, output_size)
+				else:
+						y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y_pad.shape[1:]))  # (timesteps, samples, output_size)
+
+				return y_pad
+		
+		# def __getattr__(self, *args):
+				# return self.inner.__
+				
+		def get_output_size(self, *args):
+				# TODO: this in not robust, should use "__getattr__" but there appears to be some underlying magic
+				# that causes recursion
+				if hasattr(self.inner, 'get_output_size'):
+						return self.inner.get_output_size(*args)
+				else:
+						return None
+
+
+##### //////// #####
+##### GENERATOR #####
+
+class LayerChainGenerator(nn.Module, abc.ABC):
+		"""
+		Class to generate chains of modules in a general way. Can be used for decoder and encoder modules
+		alike, with high flexibility. Each call acts on the same chain, therefore the order of
+		operations is important!
+		"""
+
+		def __init__(self):
+				super().__init__()
+
+				self.layer_list = []
+				self.layers = None
+		
+		def add_chain_link(self, module: type[nn.Module]):
+				"""
+				Add a single module to the chain in the current last position.
+
+				`module`: the **type** of the module to add (*class*, not *instance*)
+				"""
+
+				self.layer_list.append((module(),))
+		
+		def add_chain_segment(self,
+								layer: type[nn.Module],
+								activation: type[nn.Module],
+								channel_list,
+								pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
+								pre_activation=(nn.Identity,),
+								post_activation=(nn.Identity,)):
+				"""
+				Add a sequence of "cells" to the chain in the current last position.
+				Each cell is composed of different phases:
+				1. pre_linear
+				2. linear
+				3. pre_activation
+				4. activation
+				5. post_activation
+
+				`layer`: the **type** of each single layer to add (e.g. `torch.nn.Conv2d`)
+				`activation`: the **type** of each non-linear function (e.g. `torch.nn.Relu`)
+				`channel_list`: the list of features/channel dimensions, 
+						assuming that two sequential elements will be the input and output sieze of a layer, respectively.
+				`pre_linear`: the list of **types** of modules to insert before the linear layer
+				`pre_activation`: the list of **types** of modules to insert before the non-linear layer
+				`post_activation`: the list of **types** of modules to insert after the non-linear layer
+				"""
+				
+				self.layer_list += self._construct_layer_list_(layer, activation, pre_linear, pre_activation, post_activation, channel_list)
+		
+		def close_chain(self, final_transform):
+				self.layers =  nn.Sequential(
+						*[l_ for cell in self.layer_list for l_ in cell],
+						*[pe() for pe in final_transform]
+				)
+				return self.layers
+
+		@classmethod
+		def _construct_layer_list_(cls, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
+				return ((
+								*(pl() for pl in pre_linear),
+								layer(
+										in_c,
+										out_c,
+										dtype=DATA_TYPE_
+								),
+								*(pa() for pa in pre_activation),
+								activation(), 
+								*(po() for po in post_activation),
+								) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
+	
+###########
 
 class BatchNormSequenceGenerator():
 	def __init__(self, dim, n_features_sequence, batchnorm_kwargs={}):

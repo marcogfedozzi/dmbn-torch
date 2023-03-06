@@ -17,20 +17,21 @@ from dmbn.modules.net_components import (
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
     MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-    HiddenTargetRepresenter, TimeDistributed,
-    TimeConcat, IdentityTimeEncoder,
-    reshape_padded_td, expand_time_indexes
+    HiddenTargetRepresenter,
+    TimeConcat, IdentityTimeEncoder
 )
+    
+from dmbn.modules.utils import reshape_padded_td, expand_time_indexes, TimeDistributed, BatchNormSequenceGenerator
 
 from dmbn.modules.npf_modules import CNP
-
-from dmbn.modules.utils import BatchNormSequenceGenerator
 
 from typing import Dict
 
 from torch.distributions import Independent, Normal
 
 from functools import partial
+
+
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
