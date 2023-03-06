@@ -129,19 +129,16 @@ class MVND():
         # on the first dimension (combination of batch and time)
 
 class DMBNLoss():
-    def __init__(self, weights = {}, enforce_same_time_len: bool = False):
+    def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log"):
         """
         GaussianNLLLoss with weights for each modality and custom reduction
         """
 
-        # self.criterion_old = nn.GaussianNLLLoss(reduction="none")
-        self.criterion              = MVND(1)
+        self.criterion              = MVND(1) if criterion_type=="mvnd" else nn.GaussianNLLLoss(reduction="none")
         self.weights                = weights
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
-        self.enforc_t_len           = enforce_same_time_len
-        self.variance_processer     = torch.nn.functional.softplus
-        # self.variance_processer     = torch.exp
+        self.variance_processer     = torch.exp if variance_type=="log" else torch.nn.functional.softplus
 
     
     def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
@@ -163,15 +160,9 @@ class DMBNLoss():
             # output does not add back in the time dimension
             # print(out.shape, tgt.shape)
 
-            # out.view(list(tgt.shape[:2]), -1, list(tgt.shape[3]))
             if out.dim() < tgt.dim():
                 out = out.unsqueeze(1)
             
-            # if self.enforc_t_len:
-            #     assert out.shape[1] == tgt.shape[1], "`output` and `target` must have the same time length"
-            # else:
-            #     tgt = tgt[:,:out.shape[1]] # only consider the predicted target
-
             # TimeDistribution of the generated and target tensors, removing time-padding
             idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
             td_tgt = reshape_padded_td(tgt, idx)
@@ -183,14 +174,12 @@ class DMBNLoss():
 
             # size [bt,c//2,(w,h)]
             mean_       = td_out[:,:ch_size]
-            log_var_    = td_out[:,ch_size:]
+            pseudo_var_    = td_out[:,ch_size:]
 
             # size [bt,c-1,(w,h)], remove time channel
             tgt_        = td_tgt[:,:ch_size]
 
-            #l_old_ = self.criterion_old(mean_, tgt_, torch.exp(log_var_))
-
-            l_ = self.criterion(mean_, tgt_, self.variance_processer(log_var_))
+            l_ = self.criterion(mean_, tgt_, self.variance_processer(pseudo_var_))
 
             # Reduce
             l_ = self._reduce_loss_(l_)
