@@ -17,10 +17,11 @@ from dmbn.modules.net_components import (
     FrameDecoder, FrameEncoder,
     JointDecoder, JointEncoder,
     MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-    HiddenTargetRepresenter, TimeDistributed,
-    TimeConcat, IdentityTimeEncoder,
-    reshape_padded_td, expand_time_indexes
+    HiddenTargetRepresenter,
+    TimeConcat, IdentityTimeEncoder
 )
+    
+from dmbn.modules.utils import reshape_padded_td, expand_time_indexes, TimeDistributed, BatchNormSequenceGenerator
 
 from dmbn.modules.npf_modules import CNP
 
@@ -29,6 +30,8 @@ from typing import Dict
 from torch.distributions import Independent, Normal
 
 from functools import partial
+
+
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
@@ -41,14 +44,22 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         enc_pool_kernel_size = (2,2)
         
         self.encoder = SetRepresenter(
+
             FrameEncoder(
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
-                enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size
+                enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
+                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, enc_conv_channels[1:]),)
             ),
             npf_type = CNP,
             batch_first=True,
         )
+
+        # NOTE: can't directly use batchnorm, as it needs to have information on the
+        # input dimensionality, but the parameter is not passed in the generator function.
+        # This means that, instead of passing the batchnorm, I need to pass a generator
+        # object that, each time it will be called, will generate a batchnorm with correct size
+
 
         dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
         dec_conv_channels           = (16, 8)
@@ -64,7 +75,10 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 unflattened_merged_shape, self.output_size,
                 dec_usample_conv_channels, dec_conv_kernel_size,
                 dec_upsample_scale, dec_upsample_mode,
-                dec_conv_channels
+                dec_conv_channels,
+                upsample_conv_layer_params={"bias":False}, upsample_pre_activation=(BatchNormSequenceGenerator(2, dec_usample_conv_channels),),
+                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, dec_conv_channels),),
+                
             ),
             batch_first=True
         )
@@ -80,7 +94,8 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             module=JointEncoder(
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
-                enc_fcn_features
+                enc_fcn_features, 
+                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
             ),
             npf_type = CNP,
             batch_first=True
@@ -89,7 +104,8 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             JointDecoder(
                 f"{name}-decoder",
                 self.merged_size, self.output_size,
-                dec_fcn_features
+                dec_fcn_features,
+                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, dec_fcn_features),)
             ),
             batch_first=True
         )

@@ -1,6 +1,7 @@
 __all__ = ["EarlyStopper"]
 import copy
 
+
 class EarlyStopper():
 	"""
 	Class that checks for the need to stop early by monitoring the monotonic decrease of a metric.
@@ -95,3 +96,6 @@ class EMAEarlyStopper(EarlyStopper):
 	@property
 	def reference(self):
 		return self.ema
+
+##########
+

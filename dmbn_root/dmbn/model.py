@@ -156,7 +156,7 @@ def main():
     print(device)
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
+    train_dl, _, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
 
     model = DMBN(frame_size, joint_size, name='dmbn_vnll').to(device, dtype=torch.float32)
     
