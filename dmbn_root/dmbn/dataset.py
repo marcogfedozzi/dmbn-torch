@@ -21,6 +21,13 @@ from skimage.io import imread_collection
 
 from math import floor, ceil
 
+IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645)
+IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173)
+
+JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
+    8.8437e-04, -1.0152e-02)
+JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267)
+
 # NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
 #   Is the first, the last, or another frame's values those missing?
 #   Take care that the starting frame is not exactly identical across different
@@ -34,7 +41,6 @@ from math import floor, ceil
 
 class DMBNDataset(Dataset):
 
-
     def __init__(self, 
                 max_seq_len=100,
                 rel_data_path="../data/data2020", 
@@ -42,6 +48,7 @@ class DMBNDataset(Dataset):
                 frame_transform=None,
                 joint_sequence_transform=None,
                 observation_target_splitter=None,
+                time_inserter=None,
                 frame_w=128, 
                 frame_h=128,
                 target_includes_obs: bool = False
@@ -57,6 +64,7 @@ class DMBNDataset(Dataset):
         self.frame_transform = frame_transform
         self.joint_sequence_transform = joint_sequence_transform
         self.observation_target_splitter = observation_target_splitter
+        self.time_inserter = time_inserter
         self.target_includes_obs = target_includes_obs or (observation_target_splitter is None)
 
         # Images
@@ -106,6 +114,7 @@ class DMBNDataset(Dataset):
         joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
+        sequence_len = joints.shape[0]
         
         if self.sequence_transform.get("all", None):
             frames = self.sequence_transform["all"](frames)
@@ -113,10 +122,12 @@ class DMBNDataset(Dataset):
         if self.joint_sequence_transform.get("all", None):
             joints = self.joint_sequence_transform["all"](joints)
 
+        idx_o, idx_t = [], []
         if self.observation_target_splitter:
             observation, target, idx_o, idx_t = self.observation_target_splitter((frames, joints))
             if self.target_includes_obs:
                 idx_o_to_add = torch.as_tensor(list(set(idx_o.numpy()) - set(idx_t.numpy())), dtype=torch.long)
+                idx_t        = torch.cat((idx_t, idx_o_to_add), dim=0)
                 for i, mod in enumerate((frames, joints)):
                     target[i] = torch.cat((target[i], mod[idx_o_to_add].detach().clone()), dim=0)            
 
@@ -135,7 +146,6 @@ class DMBNDataset(Dataset):
         
         if self.joint_sequence_transform.get("observation", None):
             observation[1] = self.joint_sequence_transform["observation"](observation[1])
-
         
         # Observation transform
         
@@ -148,6 +158,13 @@ class DMBNDataset(Dataset):
         
         if self.joint_sequence_transform.get("target", None):
             target[1] = self.joint_sequence_transform["target"](target[1])
+        
+        # Time Insertion
+
+        if self.time_inserter:
+            for i_set, idxs in zip((observation, target), (idx_o, idx_t)):
+                for i in range(len(i_set)):
+                    i_set[i] = self.time_inserter(i_set[i], idxs, sequence_len)
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
@@ -254,16 +271,34 @@ class Normalize1D():
 
         return sample.sub(self.mean).divide(self.std)
 
+class GaussNoise1D():
+    def __init__(self, mean_, std_):
+        self.mean = torch.as_tensor(mean_)
+        self.std = torch.as_tensor(std_)
+
+        assert self.mean.shape[0] == self.std.shape[0], "Mean and Std must have the same size"
+
+    def __call__(self, sample):
+        return torch.as_tensor(sample).add(torch.randn_like(sample).mul(self.std).add(self.mean))
+
 
 class TimeAsChannelTransform():
-    def __call__(self, frame_sequence):
+    def __call__(self, frame_sequence, indexes=None, max_len=-1):
         """
         Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
         """
 
         frame_sequence = torch.as_tensor(frame_sequence)
-        num_frames = frame_sequence.shape[0]
-        normalized_time_steps = torch.as_tensor(np.linspace(0,1,num_frames))
+
+        if max_len <= 0:
+            max_len = frame_sequence.shape[0]
+
+        if indexes is not None:
+            normalized_time_steps = torch.as_tensor(indexes).div(max_len)
+            assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
+        else:
+            normalized_time_steps = torch.linspace(0,1,max_len)
+
 
         # frame_sequence shape: [T,C,W,H]
         
@@ -281,12 +316,12 @@ class TimeAsChannelTransform():
 
         return frame_sequence
 
-class DTypeTransform():
-    def __init__(self, dtype, device="cpu"):
-        self.dtype = dtype
-        self.device = device
-    def __call__(self, data):
-        return torch.as_tensor(data, dtype=self.dtype, device=self.device)
+# class DTypeTransform():
+#     def __init__(self, dtype, device="cpu"):
+#         self.dtype = dtype
+#         self.device = device
+#     def __call__(self, data):
+#         return torch.as_tensor(data, dtype=self.dtype, device=self.device)
 
 class RandomSetSample():
     def __init__(
@@ -379,12 +414,7 @@ class UncorrelatedObsTgtSampler():
 class DMBNDatasetOriginalTransforms():
     def __init__(self, **kwargs):
     
-        IMG_TRAIN_MEAN  = (0.1618, 0.1679, 0.1645, 0)
-        IMG_TRAIN_STD   = (0.2066, 0.2188, 0.2173, 1)
-
-        JOINT_TRAIN_MEAN  = (-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
-            8.8437e-04, -1.0152e-02, 0)
-        JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267, 1)
+        
 
         ########
 
@@ -403,10 +433,11 @@ class DMBNDatasetOriginalTransforms():
 
         if "sequence_transform" not in kwargs:
             self.sequence_transform = {}
-            self.sequence_transform["all"] = transforms.Compose([
-                TimeAsChannelTransform(),
-                DTypeTransform(torch.float32)
-            ])
+            self.sequence_transform["all"] = None
+            # transforms.Compose([
+            #     #TimeAsChannelTransform(),
+            #     #transforms.ConvertImageDtype(torch.float32)
+            # ])
         else:
             self.sequence_transform = kwargs["sequence_transform"]
 
@@ -415,8 +446,8 @@ class DMBNDatasetOriginalTransforms():
         if "joint_sequence_transform" not in kwargs:
             self.joint_sequence_transform = {}
             self.joint_sequence_transform["all"] = transforms.Compose([
-                TimeAsChannelTransform(),
-                DTypeTransform(torch.float32)
+                #TimeAsChannelTransform(),
+                transforms.ConvertImageDtype(torch.float32)
             ])
             self.joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
         else:
@@ -434,8 +465,17 @@ class DMBNDatasetOriginalTransforms():
         
         self.target_includes_obs = True
 
+        self.time_inserter = kwargs.get("time_inserter", TimeAsChannelTransform())
+        
 
-def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_workers=1, datapath="data", obs_max_samples=5, tgt_max_samples=1):
+
+def get_original_dataloaders(
+        mod_names=None, device="cpu", 
+        batch_size=1, num_workers=1, 
+        datapath="data", 
+        obs_max_samples=5, tgt_max_samples=1, 
+        image_transforms="",
+        add_noise_to_joints=False):
     """
     Return train, validation, and test dataloaders
     """
@@ -444,7 +484,59 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
                 tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
             )
     
-    dataset_params = vars(DMBNDatasetOriginalTransforms(observation_target_splitter=ots))
+    kwargs = {"observation_target_splitter": ots}
+
+    if image_transforms not in ("", "augmix", "random"): raise ValueError("image_transform should be one of ('', 'augmix', 'random')")
+
+    elif image_transforms == "augmix":
+        # NOTE: augmix requirse images to be in uint8, need to convert them
+        # no more normalization of frames, as the distribution is shifted due
+        # to data augmentation, and batchnorm can be used in the net to
+        # normalize each batch
+        kwargs["frame_transform"] = {"all": transforms.Compose([
+                                            transforms.ToTensor(),
+                                            transforms.ConvertImageDtype(torch.float32),
+                                        ]),
+                                    #"observation": transforms.ColorJitter(0.1, 0.1, 0.1, 0.0)
+                                    }
+        kwargs["sequence_transform"] = {"observation": transforms.Compose([
+                                            transforms.ConvertImageDtype(torch.uint8),
+                                            transforms.AugMix(severity=3),
+                                            transforms.ConvertImageDtype(torch.float32),
+                                            transforms.ColorJitter(0.2, 0.2, 0.2, 0.5)
+                                        ])
+                                    }
+    elif image_transforms == "random":
+        
+        kwargs["frame_transform"] = {"all": transforms.Compose([
+                                            transforms.ToTensor(),
+                                            transforms.ConvertImageDtype(torch.float32)
+                                        ]),
+                                    "observation": transforms.ColorJitter(0.1, 0.1, 0.1, 0.0) # different light condition across frames
+                                    }
+        kwargs["sequence_transform"] = {"observation": transforms.RandomChoice(
+                                    [
+                                        transforms.GaussianBlur(3),
+                                        transforms.RandomPerspective(p=1.0),
+                                        transforms.Compose([
+                                            transforms.ConvertImageDtype(torch.uint8),
+                                            transforms.AugMix(severity=3),
+                                            transforms.ConvertImageDtype(torch.float32),
+                                        ]),
+                                        transforms.RandomAffine(degrees=20,translate=(0.1,0.1),scale=(0.8,1.2)),
+                                        transforms.ColorJitter(0.2, 0.2, 0.2, 0.5),
+                                        transforms.GaussianBlur(5),
+                                        transforms.Grayscale(3),
+                                    ], p=[0.2,0.2,0.15,0.15,0.1,0.1,0.1])
+                                    }
+    
+    if add_noise_to_joints:
+        mean_ = torch.zeros((7,))
+        std_ = torch.as_tensor(JOINT_TRAIN_STD).div(20.0)
+        kwargs["joint_sequence_transform"] = {"all": transforms.ConvertImageDtype(torch.float32),
+                                              "observation": GaussNoise1D(mean_, std_)}
+    
+    dataset_params = vars(DMBNDatasetOriginalTransforms(**kwargs))
 
     train_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "train"),
@@ -466,9 +558,9 @@ def get_original_dataloaders(mod_names=None, device="cpu", batch_size=1, num_wor
     return train_dl, valid_dl, test_dl
 
 def main():
-    torch.manual_seed(42) # reproducibility
+    #torch.manual_seed(0) # reproducibility
 
-    train_dl, _, _ = get_original_dataloaders()
+    train_dl, _, _ = get_original_dataloaders(image_transforms="random", add_noise_to_joints=True)
 
     #_compute_distributions_(train_dl)
 
@@ -524,6 +616,8 @@ def _plot_images_(dl):
     import matplotlib.pyplot as plt
     (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens = next(iter(dl))
     
+    print(f"obs shapes {observation_frames.shape} {observation_joints.shape} target shapes {target_frames.shape} {target_joints.shape}")
+
     IMG_TRAIN_MEAN = torch.tensor((0.1618, 0.1679, 0.1645))
     IMG_TRAIN_STD = torch.tensor((0.2066, 0.2188, 0.2173))
 
@@ -541,7 +635,7 @@ def _plot_images_(dl):
 
     # Plotting
 
-    def plot_samples(sample_frames, sample_joints, sample_lens, sample_labels, figtitle):
+    def plot_samples(sample_frames, sample_joints, sample_lens, sample_labels, figtitle, to_denorm=False):
         n_rows = min(sample_frames.shape[0], 5)
         n_cols =  sample_frames.shape[1] # maximum set cardinality after sampling reduction
         fig, axes = plt.subplots(n_rows, n_cols)
@@ -560,8 +654,13 @@ def _plot_images_(dl):
         for ax_row, seq, seq_jnt, t_len, t_lbl in zip(axes, sample_frames, sample_joints, sample_lens, sample_labels):
             
             for ax_col, frame, joints in zip(ax_row, seq, seq_jnt):
-                img = anti_transform(frame[:-1]).detach()
-                jnt = anti_transform_joints(joints[:-1]).detach()
+                if to_denorm:
+                    img = anti_transform(frame[:-1]).detach()
+                    jnt = anti_transform_joints(joints[:-1]).detach()
+                else:
+                    img = frame[:-1].detach()
+                    jnt = joints[:-1].detach()
+                     
                 time = frame[-1,0,0]
 
                 ax_col.imshow(img.permute(1,2,0))
@@ -570,10 +669,12 @@ def _plot_images_(dl):
                 ax_col.set_yticks([])
                     
     print("Plot Observations")
-    plot_samples(observation_frames, observation_joints, observation_lens, train_labels, "Observation Sets")
+    plot_samples(observation_frames, observation_joints, observation_lens, train_labels, "Observation Sets", to_denorm=False)
+    print(f"Observed joints {observation_joints}")
     print("########################")
     print("Plot Target")
-    plot_samples(target_frames, target_joints, target_lens, train_labels, "Target Sets")
+    plot_samples(target_frames, target_joints, target_lens, train_labels, "Target Sets", to_denorm=False)
+    print(f"Target joints {target_joints}")
     print("########################")
 
     plt.show()
