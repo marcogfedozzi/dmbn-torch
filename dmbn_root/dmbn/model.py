@@ -1,4 +1,4 @@
-__all__ = ["DMBN", "plot_target_generated", "save_joints_target_generated"]
+__all__ = ["DMBN", "plot_observed_target_generated", "save_joints_target_generated"]
 
 def __dir__():
     return __all__
@@ -16,6 +16,7 @@ plt.ion()
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
+from dmbn.dataset import DMBNDataset
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name=""):
@@ -80,7 +81,7 @@ class DMBN(nn.Module):
 
         return output_modalities
 
-def  plot_target_generated(generated_frames, target_frames, times, title_prefix="test", savepath=None):
+def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
     """
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
@@ -88,25 +89,31 @@ def  plot_target_generated(generated_frames, target_frames, times, title_prefix=
     target_frames = target_frames[:generated_frames.shape[0]]
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
-    n_rows = 3
+    n_rows = 4
     n_cols = target_frames.shape[1]
 
     def plot_frames(axs, frames, time, frame_name=""):
         for ax, frame, t in zip(axs, frames, time):
             frame = frame[:3].to(device="cpu").permute((1,2,0))
-            ax.set_title(f"{frame_name}_{t.item():.2f}")
+            ax.set_title(f"{frame_name}_{t.item():.2f}", fontsize=8)
             ax.set_xticks([])
             ax.set_yticks([])
             ax.imshow(frame)
+        for i in range(len(frames), len(axs)):
+            axs[i].remove()
 
-    for b, (target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(target_frames, generated_frames, times)):
+    for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, times)):
 
         fig, axes = plt.subplots(n_rows, n_cols)
         fig.suptitle(f"{title_prefix} - batch {b}")
         axes = np.asarray(axes).reshape((n_rows, n_cols))
         generated_var_seq = torch.nn.functional.normalize(torch.exp(generated_frame_seq[:,3:]), p=0, dim=1)
-        for axs, frames, frame_name in zip(axes, (target_frame_seq, generated_frame_seq, generated_var_seq), ("Target", "Generated[mean]", "Generated[var]")):
-            plot_frames(axs, frames, time_seq, frame_name)
+        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), ("O", "T", "G_m", "G_v")):
+            if frame_name=="O":
+                t_ = frames[:,-1].view((frames.shape[0], -1))[:,0] 
+            else:
+                t_ = time_seq
+            plot_frames(axs, frames, t_, frame_name)
 
         if savepath:
             os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
@@ -218,7 +225,7 @@ def main():
     make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
 
     ####
-    plot_target_generated(y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
+    plot_observed_target_generated(observation["frame"].detach().clone(), y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
 
     print(f"[DEBUG] mean value in frames: " + \
             f"TGT[{target['frame'].detach().clone().mean().item():.2f}] vs " + \

@@ -474,7 +474,7 @@ def get_original_dataloaders(
         batch_size=1, num_workers=1, 
         datapath="data", 
         obs_max_samples=5, tgt_max_samples=1, 
-        use_augmix_image_transform=False,
+        image_transforms="",
         add_noise_to_joints=False):
     """
     Return train, validation, and test dataloaders
@@ -486,7 +486,9 @@ def get_original_dataloaders(
     
     kwargs = {"observation_target_splitter": ots}
 
-    if use_augmix_image_transform:
+    if image_transforms not in ("", "augmix", "random"): raise ValueError("image_transform should be one of ('', 'augmix', 'random')")
+
+    elif image_transforms == "augmix":
         # NOTE: augmix requirse images to be in uint8, need to convert them
         # no more normalization of frames, as the distribution is shifted due
         # to data augmentation, and batchnorm can be used in the net to
@@ -494,8 +496,8 @@ def get_original_dataloaders(
         kwargs["frame_transform"] = {"all": transforms.Compose([
                                             transforms.ToTensor(),
                                             transforms.ConvertImageDtype(torch.float32),
-                                            transforms.ColorJitter(0.1, 0.1, 0.1, 0.0)
-                                        ])
+                                        ]),
+                                    #"observation": transforms.ColorJitter(0.1, 0.1, 0.1, 0.0)
                                     }
         kwargs["sequence_transform"] = {"observation": transforms.Compose([
                                             transforms.ConvertImageDtype(torch.uint8),
@@ -503,6 +505,29 @@ def get_original_dataloaders(
                                             transforms.ConvertImageDtype(torch.float32),
                                             transforms.ColorJitter(0.2, 0.2, 0.2, 0.5)
                                         ])
+                                    }
+    elif image_transforms == "random":
+        
+        kwargs["frame_transform"] = {"all": transforms.Compose([
+                                            transforms.ToTensor(),
+                                            transforms.ConvertImageDtype(torch.float32)
+                                        ]),
+                                    "observation": transforms.ColorJitter(0.1, 0.1, 0.1, 0.0) # different light condition across frames
+                                    }
+        kwargs["sequence_transform"] = {"observation": transforms.RandomChoice(
+                                    [
+                                        transforms.GaussianBlur(3),
+                                        transforms.RandomPerspective(p=1.0),
+                                        transforms.Compose([
+                                            transforms.ConvertImageDtype(torch.uint8),
+                                            transforms.AugMix(severity=3),
+                                            transforms.ConvertImageDtype(torch.float32),
+                                        ]),
+                                        transforms.RandomAffine(degrees=20,translate=(0.1,0.1),scale=(0.8,1.2)),
+                                        transforms.ColorJitter(0.2, 0.2, 0.2, 0.5),
+                                        transforms.GaussianBlur(5),
+                                        transforms.Grayscale(3),
+                                    ], p=[0.2,0.2,0.15,0.15,0.1,0.1,0.1])
                                     }
     
     if add_noise_to_joints:
@@ -533,9 +558,9 @@ def get_original_dataloaders(
     return train_dl, valid_dl, test_dl
 
 def main():
-    torch.manual_seed(0) # reproducibility
+    #torch.manual_seed(0) # reproducibility
 
-    train_dl, _, _ = get_original_dataloaders(use_augmix_image_transform=True, add_noise_to_joints=True)
+    train_dl, _, _ = get_original_dataloaders(image_transforms="random", add_noise_to_joints=True)
 
     #_compute_distributions_(train_dl)
 
