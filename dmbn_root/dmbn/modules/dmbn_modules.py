@@ -72,7 +72,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         dec_conv_channels           = (16, 8)
         dec_conv_kernel_size = (3,3)
         dec_upsample_scale = 8
-        dec_upsample_mode = "nearest"
+        #dec_upsample_mode = "nearest"
 
         #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
         up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
