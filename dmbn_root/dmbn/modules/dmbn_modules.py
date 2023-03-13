@@ -21,7 +21,11 @@ from dmbn.modules.net_components import (
     TimeConcat, IdentityTimeEncoder
 )
     
-from dmbn.modules.utils import reshape_padded_td, expand_time_indexes, TimeDistributed, BatchNormSequenceGenerator
+from dmbn.modules.utils import (
+    reshape_padded_td, expand_time_indexes,
+    TimeDistributed, BatchNormSequenceGenerator,
+    GroupNormSequenceGenerator, DropoutSequenceGenerator
+)
 
 from dmbn.modules.npf_modules import CNP
 
@@ -49,7 +53,9 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
                 enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
-                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, enc_conv_channels[1:]),)
+                conv_layer_params={"bias":False},
+                pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
+                pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),)
             ),
             npf_type = CNP,
             batch_first=True,
@@ -76,8 +82,10 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 dec_usample_conv_channels, dec_conv_kernel_size,
                 dec_upsample_scale, dec_upsample_mode,
                 dec_conv_channels,
-                upsample_conv_layer_params={"bias":False}, upsample_pre_activation=(BatchNormSequenceGenerator(2, dec_usample_conv_channels),),
-                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, dec_conv_channels),),
+                upsample_conv_layer_params={"bias":False},
+                upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
+                conv_layer_params={"bias":False},
+                pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
                 
             ),
             batch_first=True
@@ -95,7 +103,9 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
                 enc_fcn_features, 
-                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
+                linear_layer_params={"bias":False},
+                pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
+                pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
             ),
             npf_type = CNP,
             batch_first=True
