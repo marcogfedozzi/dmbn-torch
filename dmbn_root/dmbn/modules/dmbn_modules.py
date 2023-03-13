@@ -45,7 +45,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
          # NOTE: assumed channel-first repr of image, standard in pytorch
         enc_conv_channels = (self.input_size[0], 32, 64)
         enc_conv_kernel_size = (3,3)
-        enc_pool_kernel_size = (2,2)
+        enc_pool_kernel_size = (8,8)
         
         self.encoder = SetRepresenter(
 
@@ -67,7 +67,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         # object that, each time it will be called, will generate a batchnorm with correct size
 
 
-        # dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+        #dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
         dec_usample_conv_channels   = (64, 32)
         dec_conv_channels           = (16, 8)
         dec_conv_kernel_size = (3,3)
@@ -75,7 +75,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         dec_upsample_mode = "nearest"
 
         #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
-        up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_conv_kernel_size, stride=dec_upsample_scale,  padding=1, output_padding=dec_upsample_scale-1, bias=False)
+        up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
     
         #up_linear = nn.ConvTranspose2d
         #upsample_conv_layer_params = {"stride": dec_upsample_scale,  "padding": 1, "output_padding": dec_upsample_scale-1, "bias": False}
