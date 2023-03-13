@@ -74,8 +74,12 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         dec_upsample_scale = 8
         dec_upsample_mode = "nearest"
 
-        upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
+        #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
+        up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_conv_kernel_size, stride=dec_upsample_scale,  padding=1, output_padding=dec_upsample_scale-1, bias=False)
     
+        #up_linear = nn.ConvTranspose2d
+        #upsample_conv_layer_params = {"stride": dec_upsample_scale,  "padding": 1, "output_padding": dec_upsample_scale-1, "bias": False}
+
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
 
         self.decoder = TimeDistributed(
@@ -84,9 +88,9 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 unflattened_merged_shape, self.output_size,
                 dec_usample_conv_channels, dec_conv_kernel_size,
                 dec_conv_channels,
-                upsample_conv_layer_params={"bias":False},
                 upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
-                upsample_post_activation=(upsampler,),
+                upsample_linear=up_linear,
+                #upsample_post_activation=(upsampler,),
                 conv_layer_params={"bias":False},
                 pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
                 
