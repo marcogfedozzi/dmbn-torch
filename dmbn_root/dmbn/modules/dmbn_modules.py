@@ -73,6 +73,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         dec_conv_kernel_size = (3,3)
         dec_upsample_scale = 8
         dec_upsample_mode = "nearest"
+
+        upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
     
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
 
@@ -81,10 +83,10 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 f"{name}-decoder",
                 unflattened_merged_shape, self.output_size,
                 dec_usample_conv_channels, dec_conv_kernel_size,
-                dec_upsample_scale, dec_upsample_mode,
                 dec_conv_channels,
                 upsample_conv_layer_params={"bias":False},
                 upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
+                upsample_post_activation=(upsampler,),
                 conv_layer_params={"bias":False},
                 pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
                 

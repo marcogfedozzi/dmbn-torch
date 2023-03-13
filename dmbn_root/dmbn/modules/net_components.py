@@ -133,7 +133,7 @@ class FrameDecoder(Decoder):
         self,
         name,
         hidden_size, output_size,
-        upsample_conv_channels, conv_kernel_size, upsample_scale, upsample_mode,
+        upsample_conv_channels, conv_kernel_size,
         conv_channels,
         activation=nn.ReLU,
         pre_linear=(nn.Identity,), 
@@ -141,7 +141,8 @@ class FrameDecoder(Decoder):
         post_activation=(nn.Identity,),
         conv_layer_params = {},
         upsample_activation=nn.ReLU,
-        upsample_pre_linear=(nn.Identity,), 
+        upsample_pre_linear=(nn.Identity,),
+        upsample_linear=nn.Conv2d,
         upsample_pre_activation=(nn.Identity,),
         upsample_post_activation=(nn.Identity,),
         upsample_conv_layer_params = {},
@@ -158,8 +159,9 @@ class FrameDecoder(Decoder):
         ## Upsampling convolutional chain
         
         upsample_conv_channels = (hidden_size[0], *upsample_conv_channels)
-        upsample_layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **upsample_conv_layer_params)
-        upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
+        upsample_layer = partial(upsample_linear, kernel_size=conv_kernel_size, padding="same", **upsample_conv_layer_params)
+        #upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
+        #upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
         self.lc_generator.add_chain_segment(upsample_layer, upsample_activation, upsample_conv_channels, upsample_pre_linear, upsample_pre_activation, upsample_post_activation)
 
         ## Convolutional chain
