@@ -43,7 +43,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         super().__init__(name, frame_size, embedding_size, merged_size)
 
          # NOTE: assumed channel-first repr of image, standard in pytorch
-        enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+        enc_conv_channels = (self.input_size[0], 32, 64)
         enc_conv_kernel_size = (3,3)
         enc_pool_kernel_size = (2,2)
         
@@ -67,10 +67,11 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         # object that, each time it will be called, will generate a batchnorm with correct size
 
 
-        dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+        # dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+        dec_usample_conv_channels   = (64, 32)
         dec_conv_channels           = (16, 8)
         dec_conv_kernel_size = (3,3)
-        dec_upsample_scale = 2
+        dec_upsample_scale = 8
         dec_upsample_mode = "nearest"
     
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
@@ -95,8 +96,8 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
     def __init__(self, name, joint_size, embedding_size, merged_size):
         super().__init__(name, joint_size, embedding_size, merged_size)
 
-        enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-        dec_fcn_features = (512, 216, 128, 32)
+        enc_fcn_features = (self.input_size[0], 32, 64)
+        dec_fcn_features = (64, 32)
 
         self.encoder = SetRepresenter(
             module=JointEncoder(
