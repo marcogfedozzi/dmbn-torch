@@ -212,13 +212,13 @@ class GroupNormSequenceGenerator():
 class DropoutSequenceGenerator():
 	def __init__(self, dim, n_features_sequence):
 		if dim <= 0:
-			self.norm_t = partial(nn.Dropout, p=0.5)
+			self.drop_t = partial(nn.Dropout, p=0.5)
 		elif dim == 1:
-			self.norm_t = partial(nn.Dropout1d, p=0.8)
+			self.drop_t = partial(nn.Dropout1d, p=0.2)
 		elif dim == 2:
-			self.norm_t = partial(nn.Dropout2d, p=0.9)
+			self.drop_t = partial(nn.Dropout2d, p=0.1)
 		elif dim == 3:
-			self.norm_t = partial(nn.Dropout3d, p=0.9)
+			self.drop_t = partial(nn.Dropout3d, p=0.1)
 		else:
 			raise ValueError(f"DropoutNd has to have dimension between lower than 3, got {dim}")
 		
@@ -226,4 +226,4 @@ class DropoutSequenceGenerator():
 
 	def __call__(self):
 		# TODO: make the dropout probability dependant on depth
-		return self.norm_t()
+		return self.drop_t()
