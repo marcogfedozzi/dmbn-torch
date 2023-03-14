@@ -69,20 +69,24 @@ class FrameEncoder(Encoder):
         activation=nn.ReLU,
         pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
         pre_activation=(nn.Identity,),
-        post_activation=(nn.Identity,)
+        post_activation=(nn.Identity,),
+        pre_flattener=nn.Identity,
+        proj_size=None
         ):
 
-        hid_conv_size = \
-            input_size[-2]//(pool_kernel_size[-2]**(len(conv_channels)-1)) * \
-            input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
-            conv_channels[-1]
+        if not proj_size:
+            proj_size = \
+                input_size[-2]//(pool_kernel_size[-2]**(len(conv_channels)-1)) * \
+                input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
+                conv_channels[-1]
         
-        super().__init__(name, input_size, hid_conv_size, hidden_size)
+        super().__init__(name, input_size, proj_size, hidden_size)
 
         layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
         pre_activation=(*pre_activation, partial(nn.MaxPool2d, kernel_size=pool_kernel_size))
 
         self.lc_generator.add_chain_segment(layer, activation, conv_channels, pre_linear, pre_activation, post_activation)
+        self.lc_generator.add_chain_link(pre_flattener)
         self.layers = self.lc_generator.close_chain((nn.Flatten, self.embedder_t))
         
 
@@ -136,6 +140,7 @@ class FrameDecoder(Decoder):
         upsample_conv_channels, conv_kernel_size,
         conv_channels,
         upsample_kernel_size=None,
+        unflattener=(nn.Identity,),
         activation=nn.ReLU,
         pre_linear=(nn.Identity,), 
         pre_activation=(nn.Identity,),
@@ -154,7 +159,8 @@ class FrameDecoder(Decoder):
 
         ## Unflattener
 
-        self.lc_generator.add_chain_link(partial(nn.Unflatten, 1, hidden_size))
+        #self.lc_generator.add_chain_link(unflattener)
+        self.lc_generator.add_chain_link(unflattener)
 
         ## Upsampling convolutional chain
         

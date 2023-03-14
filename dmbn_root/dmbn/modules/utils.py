@@ -119,8 +119,14 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 
 				`module`: the **type** of the module to add (*class*, not *instance*)
 				"""
+				
+				try:
+					len(module)
+				except TypeError:
+					self.layer_list.append((module(),))
+				else:
+					self.layer_list.append((m() for m in module))
 
-				self.layer_list.append((module(),))
 		
 		def add_chain_segment(self,
 								layer: type[nn.Module],

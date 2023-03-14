@@ -165,7 +165,7 @@ def main():
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
     train_dl, _, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
 
-    model = DMBN(frame_size, joint_size, name='dmbn_vnll').to(device, dtype=torch.float32)
+    model = DMBN(frame_size, joint_size, name='dmbn_vnll', merged_size=256).to(device, dtype=torch.float32)
     
     # optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
     optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)

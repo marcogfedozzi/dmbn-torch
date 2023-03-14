@@ -293,7 +293,7 @@ class TimeAsChannelTransform():
         if max_len <= 0:
             max_len = frame_sequence.shape[0]
 
-        if indexes is not None:
+        if indexes is not None and len(indexes) > 0:
             normalized_time_steps = torch.as_tensor(indexes).div(max_len)
             assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
         else:
