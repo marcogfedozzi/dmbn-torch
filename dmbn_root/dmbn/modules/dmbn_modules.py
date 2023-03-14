@@ -39,17 +39,40 @@ from functools import partial
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-    def __init__(self, name, frame_size, embedding_size, merged_size):
+    def __init__(self, name, frame_size, embedding_size, merged_size, size="large"):
         super().__init__(name, frame_size, embedding_size, merged_size)
 
-         # NOTE: assumed channel-first repr of image, standard in pytorch
-        enc_conv_channels = (self.input_size[0], 32, 64)
-        enc_conv_kernel_size = (3,3)
-        enc_pool_kernel_size = (8,8)
+        kwargs = {}
 
-        proj_size = enc_conv_channels[-1]
-        pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-        # flattening now only serves to remove trailing dimensions of size 1
+         # NOTE: assumed channel-first repr of image, standard in pytorch
+        if size == "small":
+            enc_conv_channels = (self.input_size[0], 32, 64)
+            enc_pool_kernel_size = (8,8)
+            enc_conv_kernel_size = (3,3)
+
+            kwargs["proj_size"] = enc_conv_channels[-1]
+            kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+            # proj_size = enc_conv_channels[-1]
+            # pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+            # flattening now only serves to remove trailing dimensions of size 1
+            dec_usample_conv_channels   = (64, 32)
+            dec_conv_channels           = (16, 8)
+            dec_conv_kernel_size = (3,3)
+            dec_upsample_scale = 8
+        
+        elif size == "large":
+            enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+            enc_pool_kernel_size = (2,2)
+            enc_conv_kernel_size = (3,3)
+            proj_size = None
+            pre_flattener = None
+            dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+            dec_conv_channels           = (16, 8)
+            dec_conv_kernel_size = (3,3)
+            dec_upsample_scale = 2
+        
+        else:
+            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
         self.encoder = SetRepresenter(
             FrameEncoder(
@@ -59,34 +82,16 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 conv_layer_params={"bias":False},
                 pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
                 pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
-                proj_size=proj_size, 
-                pre_flattener=pre_flattener
+                **kwargs
             ),
             npf_type = CNP,
             batch_first=True,
         )
 
-        # NOTE: can't directly use batchnorm, as it needs to have information on the
-        # input dimensionality, but the parameter is not passed in the generator function.
-        # This means that, instead of passing the batchnorm, I need to pass a generator
-        # object that, each time it will be called, will generate a batchnorm with correct size
-
-
-        #dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
-        dec_usample_conv_channels   = (64, 32)
-        dec_conv_channels           = (16, 8)
-        dec_conv_kernel_size = (3,3)
-        dec_upsample_scale = 8
-        #dec_upsample_mode = "nearest"
-
         #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
         up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
     
-        #up_linear = nn.ConvTranspose2d
-        #upsample_conv_layer_params = {"stride": dec_upsample_scale,  "padding": 1, "output_padding": dec_upsample_scale-1, "bias": False}
-
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
-        #unflattener = partial(nn.Unflatten, 1, unflattened_merged_shape)
 
         # Unflatten by using a transposed convolution instead of a simple unflatten, 
         # to decouple the semantic hidden representation (depth-only) with the
@@ -122,11 +127,17 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         )
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-    def __init__(self, name, joint_size, embedding_size, merged_size):
+    def __init__(self, name, joint_size, embedding_size, merged_size, size="large"):
         super().__init__(name, joint_size, embedding_size, merged_size)
 
-        enc_fcn_features = (self.input_size[0], 32, 64)
-        dec_fcn_features = (64, 32)
+        if size == "small":
+            enc_fcn_features = (self.input_size[0], 32, 64)
+            dec_fcn_features = (64, 32)
+        elif size == "large":
+            enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+            dec_fcn_features = (512, 216, 128, 32)
+        else:
+            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
         self.encoder = SetRepresenter(
             module=JointEncoder(
