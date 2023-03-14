@@ -21,7 +21,11 @@ from dmbn.modules.net_components import (
     TimeConcat, IdentityTimeEncoder
 )
     
-from dmbn.modules.utils import reshape_padded_td, expand_time_indexes, TimeDistributed, BatchNormSequenceGenerator
+from dmbn.modules.utils import (
+    reshape_padded_td, expand_time_indexes,
+    TimeDistributed, BatchNormSequenceGenerator,
+    GroupNormSequenceGenerator, DropoutSequenceGenerator
+)
 
 from dmbn.modules.npf_modules import CNP
 
@@ -35,67 +39,114 @@ from functools import partial
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-    def __init__(self, name, frame_size, embedding_size, merged_size):
+    def __init__(self, name, frame_size, embedding_size, merged_size, size="large"):
         super().__init__(name, frame_size, embedding_size, merged_size)
 
+        kwargs = {}
+
          # NOTE: assumed channel-first repr of image, standard in pytorch
-        enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-        enc_conv_kernel_size = (3,3)
-        enc_pool_kernel_size = (2,2)
+        if size == "small":
+            enc_conv_channels = (self.input_size[0], 32, 64)
+            enc_pool_kernel_size = (8,8)
+            enc_conv_kernel_size = (3,3)
+
+            # kwargs["proj_size"] = enc_conv_channels[-1]
+            # kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+            # flattening now only serves to remove trailing dimensions of size 1
+            dec_usample_conv_channels   = (64, 32)
+            dec_conv_channels           = (16, 8)
+            dec_conv_kernel_size = (3,3)
+            dec_upsample_scale = 8
+        
+        elif size == "large":
+            enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+            enc_pool_kernel_size = (2,2)
+            enc_conv_kernel_size = (3,3)
+            dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+            dec_conv_channels           = (16, 8)
+            dec_conv_kernel_size = (3,3)
+            dec_upsample_scale = 2
+        
+        else:
+            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
+
+        proj_size = enc_conv_channels[-1]
+        pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
         
         self.encoder = SetRepresenter(
-
             FrameEncoder(
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
                 enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
-                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, enc_conv_channels[1:]),)
+                conv_layer_params={"bias":False},
+                pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
+                pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
+                proj_size=proj_size,
+                pre_flattener=pre_flattener
             ),
             npf_type = CNP,
             batch_first=True,
         )
 
-        # NOTE: can't directly use batchnorm, as it needs to have information on the
-        # input dimensionality, but the parameter is not passed in the generator function.
-        # This means that, instead of passing the batchnorm, I need to pass a generator
-        # object that, each time it will be called, will generate a batchnorm with correct size
-
-
-        dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
-        dec_conv_channels           = (16, 8)
-        dec_conv_kernel_size = (3,3)
-        dec_upsample_scale = 2
-        dec_upsample_mode = "nearest"
+        #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
+        up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
     
         unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
+
+        # Unflatten by using a transposed convolution instead of a simple unflatten, 
+        # to decouple the semantic hidden representation (depth-only) with the
+        # positional information
+        unflattener = (
+            partial(
+                nn.Unflatten, 
+                    1, (self.merged_size,1,1)
+            ),
+            partial(
+                nn.ConvTranspose2d, 
+                    self.merged_size, self.merged_size//4, 
+                    kernel_size=3, stride=2, 
+                    padding=1, output_padding=1
+            )
+        )
 
         self.decoder = TimeDistributed(
             FrameDecoder(
                 f"{name}-decoder",
                 unflattened_merged_shape, self.output_size,
                 dec_usample_conv_channels, dec_conv_kernel_size,
-                dec_upsample_scale, dec_upsample_mode,
                 dec_conv_channels,
-                upsample_conv_layer_params={"bias":False}, upsample_pre_activation=(BatchNormSequenceGenerator(2, dec_usample_conv_channels),),
-                conv_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(2, dec_conv_channels),),
+                unflattener=unflattener,
+                upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
+                upsample_linear=up_linear,
+                #upsample_post_activation=(upsampler,),
+                conv_layer_params={"bias":False},
+                pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
                 
             ),
             batch_first=True
         )
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-    def __init__(self, name, joint_size, embedding_size, merged_size):
+    def __init__(self, name, joint_size, embedding_size, merged_size, size="large"):
         super().__init__(name, joint_size, embedding_size, merged_size)
 
-        enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-        dec_fcn_features = (512, 216, 128, 32)
+        if size == "small":
+            enc_fcn_features = (self.input_size[0], 32, 64)
+            dec_fcn_features = (64, 32)
+        elif size == "large":
+            enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+            dec_fcn_features = (512, 216, 128, 32)
+        else:
+            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
         self.encoder = SetRepresenter(
             module=JointEncoder(
                 f"{name}-encoder",
                 self.input_size, self.embedding_size,
                 enc_fcn_features, 
-                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
+                linear_layer_params={"bias":False},
+                pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
+                pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
             ),
             npf_type = CNP,
             batch_first=True

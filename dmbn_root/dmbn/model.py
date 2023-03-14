@@ -19,14 +19,14 @@ from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricato
 from dmbn.dataset import DMBNDataset
 
 class DMBN(nn.Module):
-    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name=""):
+    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name="", model_size="large"):
         super().__init__()
         # Submodels
         self.name = name
         self.encoders = nn.ModuleDict()
         self.decoders = nn.ModuleDict()
-        self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size)()
-        self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size)()
+        self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size)()
+        self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size)()
         self.verbose = verbose
         
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
@@ -165,7 +165,7 @@ def main():
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
     train_dl, _, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
 
-    model = DMBN(frame_size, joint_size, name='dmbn_vnll').to(device, dtype=torch.float32)
+    model = DMBN(frame_size, joint_size, name='dmbn_vnll', merged_size=256, model_size="large").to(device, dtype=torch.float32)
     
     # optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
     optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)

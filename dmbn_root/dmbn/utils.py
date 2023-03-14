@@ -1,4 +1,4 @@
-__all__ = ["EarlyStopper"]
+__all__ = ["EarlyStopper", "EMAEarlyStopper"]
 import copy
 
 

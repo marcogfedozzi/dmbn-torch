@@ -8,6 +8,8 @@ import numpy as np
 __all__ = ["TimeDistributed",
 					"LayerChainGenerator",
 					"BatchNormSequenceGenerator",
+					"GroupNormSequenceGenerator",
+					"DropoutSequenceGenerator",
 					"expand_time_indexes",
 					"reshape_padded_td"]
 
@@ -117,8 +119,14 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 
 				`module`: the **type** of the module to add (*class*, not *instance*)
 				"""
+				
+				try:
+					len(module)
+				except TypeError:
+					self.layer_list.append((module(),))
+				else:
+					self.layer_list.append((m() for m in module))
 
-				self.layer_list.append((module(),))
 		
 		def add_chain_segment(self,
 								layer: type[nn.Module],
@@ -191,3 +199,37 @@ class BatchNormSequenceGenerator():
 		"""
 
 		return self.batch_t(next(self.nfs))
+
+class GroupNormSequenceGenerator():
+	def __init__(self, n_features_sequence, max_num_groups=32, groupnorm_kwargs={}):
+		self.nfs = iter(n_features_sequence)
+		self.group_t = partial(nn.GroupNorm, **groupnorm_kwargs)
+		self.mng = max_num_groups
+	
+	def __call__(self):
+		"""
+		Generate each time a new batchnorm having the number of input features
+		returned by the iterator.
+		"""
+		n_channels = next(self.nfs)
+		n_groups = self.mng if n_channels >= self.mng else n_channels # resort to InstanceNorm if too few channels
+		return self.group_t(n_groups, n_channels)
+	
+class DropoutSequenceGenerator():
+	def __init__(self, dim, n_features_sequence):
+		if dim <= 0:
+			self.drop_t = partial(nn.Dropout, p=0.5)
+		elif dim == 1:
+			self.drop_t = partial(nn.Dropout1d, p=0.2)
+		elif dim == 2:
+			self.drop_t = partial(nn.Dropout2d, p=0.1)
+		elif dim == 3:
+			self.drop_t = partial(nn.Dropout3d, p=0.1)
+		else:
+			raise ValueError(f"DropoutNd has to have dimension between lower than 3, got {dim}")
+		
+		self.nfs = iter(n_features_sequence)
+
+	def __call__(self):
+		# TODO: make the dropout probability dependant on depth
+		return self.drop_t()
