@@ -50,10 +50,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
             enc_pool_kernel_size = (8,8)
             enc_conv_kernel_size = (3,3)
 
-            kwargs["proj_size"] = enc_conv_channels[-1]
-            kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-            # proj_size = enc_conv_channels[-1]
-            # pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+            # kwargs["proj_size"] = enc_conv_channels[-1]
+            # kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
             # flattening now only serves to remove trailing dimensions of size 1
             dec_usample_conv_channels   = (64, 32)
             dec_conv_channels           = (16, 8)
@@ -64,8 +62,6 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
             enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
             enc_pool_kernel_size = (2,2)
             enc_conv_kernel_size = (3,3)
-            proj_size = None
-            pre_flattener = None
             dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
             dec_conv_channels           = (16, 8)
             dec_conv_kernel_size = (3,3)
@@ -74,6 +70,9 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
         else:
             raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
+        proj_size = enc_conv_channels[-1]
+        pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+        
         self.encoder = SetRepresenter(
             FrameEncoder(
                 f"{name}-encoder",
@@ -82,7 +81,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 conv_layer_params={"bias":False},
                 pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
                 pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
-                **kwargs
+                proj_size=proj_size,
+                pre_flattener=pre_flattener
             ),
             npf_type = CNP,
             batch_first=True,
