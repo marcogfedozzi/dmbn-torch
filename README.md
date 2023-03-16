@@ -36,6 +36,7 @@ In the `envs` folder you can notice the presence of a second environment file, `
 dmbn-torch$ conda env create -f envs/bair_environment.yml
 dmbn-torch$ source activate bair-env
 ```
+> NOTE: this `env` is meant to be used only with the BAIR-refactoring script (see [BAIR Robot Pushing Dataset](#bair-robot-pushing-dataset)) and deactivated in favor of the `dmbn-env` one to use any other training or validating script.
 
 # Datasets
 
