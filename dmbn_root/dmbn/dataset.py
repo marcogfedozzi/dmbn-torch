@@ -472,7 +472,7 @@ class DMBNDatasetOriginalTransforms():
 def get_original_dataloaders(
         mod_names=None, device="cpu", 
         batch_size=1, num_workers=1, 
-        datapath="data", 
+        datapath="data/data_dmbn", 
         obs_max_samples=5, tgt_max_samples=1, 
         image_transforms="",
         add_noise_to_joints=False):
