@@ -2,7 +2,7 @@
 
 DMBN_GIT="https://github.com/myunusseker/Deep-Modality-Blending-Networks/"
 
-DATAPATH="data/data2020"
+DATAPATH="../data/data2020"
 NEW_DATAPATH="data"
 
 REMOVE_ORIGINAL_REPO=0
