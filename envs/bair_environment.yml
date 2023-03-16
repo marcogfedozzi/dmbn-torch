@@ -1,4 +1,4 @@
-name: bair-tf
+name: bair-env
 channels:
   - defaults
 dependencies:
