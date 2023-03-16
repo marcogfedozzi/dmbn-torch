@@ -2,6 +2,7 @@ import tensorflow as tf
 import numpy as np
 import os
 import argparse
+import csv
 # import re
 from PIL import Image
 import matplotlib.pyplot as plt
@@ -30,7 +31,8 @@ def get_images_from_dataset(raw_dataset, seq_len):
     if VERBOSE_:    print("Loading images from dataset")
 
     for raw_record in raw_dataset:
-        image_seq = []
+        image_seq   = []
+        eef_seq     = []
         
         for i in load_idx:
             image_main_name         = f'{i}/image_main/encoded'
@@ -65,12 +67,13 @@ def get_images_from_dataset(raw_dataset, seq_len):
             image = tf.cast(image, tf.float32) / 255.0
     # 
             image_seq.append(image.numpy())
+            eef_seq.append(f[endeffector_pos_name].numpy())
         
-        yield image_seq
+        yield image_seq, eef_seq
 
 def plot_images(filename):
     raw_dataset = tf.data.TFRecordDataset([filename.path,])
-    vid_seq = [image_seq for image_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_)]
+    vid_seq, _ = [image_seq for image_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_)]
 
      # n_cols = 5
     # n_rows = ceil(seq_len/n_cols)
@@ -89,7 +92,11 @@ def plot_images(filename):
 def save_images(files, data_dir, counter=0):
 
     raw_dataset = tf.data.TFRecordDataset([f.path for f in files])
-    video_seq = [image_seq for image_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_)]
+    batch_image_seq, batch_eef_seq = [], []
+
+    for image_seq, eef_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_):
+        batch_image_seq.append(image_seq)
+        batch_eef_seq.append(eef_seq)
 
     action_name = os.path.join(data_dir,ACTION_NAME_)
     os.makedirs(action_name, exist_ok=True)
@@ -100,18 +107,24 @@ def save_images(files, data_dir, counter=0):
         # ...
         # dir_name = os.path.join(action_name, str(i+int(m.group('start'))))
 
-    for i, vid in enumerate(video_seq):
+    for i, (image_seq, eef_seq) in enumerate(zip(batch_image_seq,batch_eef_seq)):
         dir_name = os.path.join(action_name, str(counter))
         counter += 1
         os.makedirs(dir_name, exist_ok=True)
+        
+        with open(f"eef_{counter}.csv") as csv_f:
+            if VERBOSE_:
+                print(f"Writing file eef_{counter}.csv", flush=True)
+            #writer = csv.DictWriter(csv_f, delimiter=' ')
+            #writer.writerows(eef_seq)
 
-        for j, img in enumerate(vid):
+        for j, img in enumerate(image_seq):
             file_name = os.path.join(dir_name,f"{j}.jpg")
             img = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8))
             img.save(file_name)
 
         if i%10 == 0 and VERBOSE_: 
-            print(f"Saving at {data_dir} [{i}/{len(video_seq)}]")
+            print(f"Saving at {data_dir} [{i}/{len(batch_image_seq)}]")
 
     return counter
 
@@ -141,7 +154,8 @@ def main():
     PLOT_ = args.plot
 
     
-    ttv_count = {"train": 7, "test": 2, "valid": 1}
+    #ttv_count = {"train": 7, "test": 2, "valid": 1}
+    ttv_count = {"train": 1, "test": 1, "valid": 1}
 
     out_data_dir = args.save
 
