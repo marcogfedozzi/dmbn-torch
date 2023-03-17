@@ -16,7 +16,7 @@ plt.ion()
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-from dmbn.dataset import DMBNDataset
+from dmbn.dataset.dataset import DMBNDataset
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name="", model_size="large"):
@@ -144,7 +144,7 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
 def main():
     import os
     from torchviz import make_dot
-    from dmbn.dataset import get_original_dataloaders, obs_tgt_dict_to
+    from dmbn.dataset.dataset import get_original_dataloaders, obs_tgt_dict_to
     from dmbn.modules import DMBNLoss
 
     torch.set_default_dtype(torch.float32)

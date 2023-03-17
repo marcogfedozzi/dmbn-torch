@@ -41,8 +41,7 @@ JOINT_TRAIN_STD   = (0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267)
 
 class DMBNDataset(Dataset):
 
-    def __init__(self, 
-                max_seq_len=100,
+    def __init__(self,
                 rel_data_path="../data/data2020", 
                 sequence_transform=None, 
                 frame_transform=None,
@@ -51,11 +50,11 @@ class DMBNDataset(Dataset):
                 time_inserter=None,
                 frame_w=128, 
                 frame_h=128,
-                target_includes_obs: bool = False
+                target_includes_obs: bool = False, 
+                csv_name_pattern="joint_{0}.txt"
                 ) -> None:
         super().__init__()
 
-        self.MAX_SEQ_LEN_ = max_seq_len
         self.root = rel_data_path
         self.FRAME_W = frame_w
         self.FRAME_H = frame_h
@@ -66,6 +65,7 @@ class DMBNDataset(Dataset):
         self.observation_target_splitter = observation_target_splitter
         self.time_inserter = time_inserter
         self.target_includes_obs = target_includes_obs or (observation_target_splitter is None)
+        self.csv_name_pattern = csv_name_pattern
 
         # Images
         
@@ -111,7 +111,7 @@ class DMBNDataset(Dataset):
         if self.frame_transform.get("all", None):
             frames = torch.stack([self.frame_transform["all"](f) for f in frames])
 
-        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, f"joint_{seq_name}.txt"), sep=" ", header=None).values)
+        joints = torch.tensor(pd.read_csv(os.path.join(seq_path, self.csv_name_pattern.replace('{0}', seq_name)), sep=" ", header=None).values)
 
         assert joints.shape[0] == frames.shape[0], f"[SEQ: {seq_name}] Joints and Frames should have the same number of items, got {frames.shape[0]} {joints.shape[0]}"
         sequence_len = joints.shape[0]
@@ -219,203 +219,12 @@ class DMBNDataset(Dataset):
 
 ####################
 
-## Collators ##
-
-class PerBatchTimePadding():
-    '''
-    Returns a batch from a list of image sequences, possibly with different lengths (per-batch time-padding).
-    '''
-
-    def __init__(self, dict_labels=None, device="cpu"):
-        self.d_l_ = dict_labels
-        self.prep_ = self._prepare_dict_ if dict_labels else self._prepare_lists_
-        self.device = device
-
-    def __call__(self, batch):
-        o_f = [item[0][0]   for item in batch]  # observed frames
-        o_j = [item[0][1]   for item in batch]  # observed joints
-        t_f = [item[1][0]   for item in batch]  # target frames
-        t_j = [item[1][1]   for item in batch]  # target joints
-        y   = [item[-1]     for item in batch]  # label
-
-        o_lens = torch.as_tensor(list(len(x) for x in o_f)) # original length of each observation sequence before time-padding
-        t_lens = torch.as_tensor(list(len(x) for x in t_f)) # original length of each target sequence before time-padding
-
-        o_f = pad_sequence(o_f, batch_first=True).to(self.device)
-        o_j = pad_sequence(o_j, batch_first=True).to(self.device)
-        t_f = pad_sequence(t_f, batch_first=True).to(self.device)
-        t_j = pad_sequence(t_j, batch_first=True).to(self.device)
-
-        y = torch.as_tensor(y, dtype=torch.float32)
-        return self.prep_((o_f, o_j), (t_f, t_j), y, o_lens, t_lens)
-
-    def _prepare_lists_(self, o_, t_, y, o_lens, t_lens):
-        return o_, t_, y, o_lens, t_lens
-    
-    def _prepare_dict_(self, o_, t_, y, o_lens, t_lens):
-        return {k: v for k, v in zip(self.d_l_, o_)}, {k: v for k, v in zip(self.d_l_, t_)}, y, o_lens, t_lens
-
-## Transforms ##
-
-class Normalize1D():
-    def __init__(self, mean_, std_):
-        self.mean = torch.as_tensor(mean_)
-        self.std = torch.as_tensor(std_)
-
-        assert self.mean.shape[0] == self.std.shape[0], "Mean and Std must have the same size"
-
-    def __call__(self, sample):
-        sample = torch.as_tensor(sample)
-        
-        assert sample.shape[-1] == self.mean.shape[0], f"Expected the last dimension of the sample to be {self.mean.shape[0]}, got {sample.shape}"
-
-        return sample.sub(self.mean).divide(self.std)
-
-class GaussNoise1D():
-    def __init__(self, mean_, std_):
-        self.mean = torch.as_tensor(mean_)
-        self.std = torch.as_tensor(std_)
-
-        assert self.mean.shape[0] == self.std.shape[0], "Mean and Std must have the same size"
-
-    def __call__(self, sample):
-        return torch.as_tensor(sample).add(torch.randn_like(sample).mul(self.std).add(self.mean))
-
-
-class TimeAsChannelTransform():
-    def __call__(self, frame_sequence, indexes=None, max_len=-1):
-        """
-        Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
-        """
-
-        frame_sequence = torch.as_tensor(frame_sequence)
-
-        if max_len <= 0:
-            max_len = frame_sequence.shape[0]
-
-        if indexes is not None and len(indexes) > 0:
-            normalized_time_steps = torch.as_tensor(indexes).div(max_len)
-            assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
-        else:
-            normalized_time_steps = torch.linspace(0,1,max_len)
-
-
-        # frame_sequence shape: [T,C,W,H]
-        
-        # NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
-        # No, but doing things in one line apparently makes it clear you know what you are doing.
-
-        frame_sequence = torch.cat(
-            (
-                frame_sequence,
-                #normalized_time_steps[:,None,None,None].expand(-1, 1, *list(frame_sequence.shape[2:]))
-                normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
-            ),
-            dim=1
-        )
-
-        return frame_sequence
-
-# class DTypeTransform():
-#     def __init__(self, dtype, device="cpu"):
-#         self.dtype = dtype
-#         self.device = device
-#     def __call__(self, data):
-#         return torch.as_tensor(data, dtype=self.dtype, device=self.device)
-
-class RandomSetSample():
-    def __init__(
-            self, **kwargs
-            ):
-        """
-        Args: 
-        min_samples: minumum number of samples to pick
-        max_samples: maximum number of samples to pick
-        perc_min_samples: minumum percentage of samples to pick 
-            (if specified, the absolute values will take precedence)
-        perc_max_samples: maximum percentage of samples to pick 
-            (if specified, the absolute values will take precedence)
-        """
-
-        self.sample_limits = {}
-        for minmax in ("min", "max"):
-            try:
-                val_ = kwargs[f"{minmax}_samples"]
-                is_perc_ = False
-            except KeyError:
-                try:
-                    val_ = kwargs[f"perc_{minmax}_samples"]
-                    is_perc_ = True
-                except KeyError:
-                    raise KeyError("You should declare at least an absolute or percentage value for both min and max limits")
-
-            self.sample_limits[minmax] = self.NumSamplesDefiner(val_, is_perc_, minmax=="min")
-
-    def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor], torch.Tensor]:
-        """
-        Get the full sequence of images and joints, from that select a random number
-        of samples to be the observation set and another one to be the target set.
-        """
-        seq_len = sequence[0].shape[0]
-
-        # Unnecessary check: assume you know what you are doing
-        # for i in range(1,len(sequence)):
-        #     assert sequence[i].shape[0] == seq_len, "all modalities should have the same sequence length"
-        
-        num_observations_ = torch.randint(self.sample_limits["min"](seq_len), self.sample_limits["max"](seq_len)+1, (1,))
-
-        idxs_ = torch.randperm(seq_len)[:num_observations_]
-    
-        # For each tensor in the list return a view to only selected indexes
-
-        return list(mod_seq[idxs_].detach().clone() for mod_seq in sequence), idxs_
-
-    class NumSamplesDefiner():
-        """
-        An utility class to return the min(max) absolute(percentage) cardinality given a total.
-        """
-
-        def __init__(self, val: float, is_perc: bool, is_min: bool):
-            self.is_perc = is_perc
-            self.val = val if not is_perc else min(val, 1.0)
-            self.round_ = ceil if is_min else floor
-
-        def __call__(self, tot: int) -> int:
-            return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
-
-class UncorrelatedObsTgtSampler():
-    """
-    Can be used for both observations and targets in parallel, as the two sets need not have
-    an empty intersection.
-    """
-
-    def __init__(self, **kwargs):
-        obs_kwargs, tgt_kwargs = {}, {}
-        for key, value in kwargs.items():
-            if "observation" in key or "obs" in key:
-                obs_kwargs[self._clean_key_(key)] = value
-            elif "target" in key or "tgt" in key:
-                tgt_kwargs[self._clean_key_(key)] = value
-        
-        self.observation_sampler    = RandomSetSample(**obs_kwargs)
-        self.target_sampler         = RandomSetSample(**tgt_kwargs)
-    
-    def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
-        observation, idxs_o = self.observation_sampler(sequence)
-        target     , idxs_t = self.target_sampler(sequence)
-
-        return observation, target, idxs_o, idxs_t
-    
-    def _clean_key_(self, key):
-        return "_".join(key.split("_")[1:])
 
 ####################
 
 class DMBNDatasetOriginalTransforms():
     def __init__(self, **kwargs):
     
-        
-
         ########
 
         if "frame_transform" not in kwargs:
@@ -434,10 +243,6 @@ class DMBNDatasetOriginalTransforms():
         if "sequence_transform" not in kwargs:
             self.sequence_transform = {}
             self.sequence_transform["all"] = None
-            # transforms.Compose([
-            #     #TimeAsChannelTransform(),
-            #     #transforms.ConvertImageDtype(torch.float32)
-            # ])
         else:
             self.sequence_transform = kwargs["sequence_transform"]
 
@@ -446,7 +251,6 @@ class DMBNDatasetOriginalTransforms():
         if "joint_sequence_transform" not in kwargs:
             self.joint_sequence_transform = {}
             self.joint_sequence_transform["all"] = transforms.Compose([
-                #TimeAsChannelTransform(),
                 transforms.ConvertImageDtype(torch.float32)
             ])
             self.joint_sequence_transform["observation"] = Normalize1D(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD)
@@ -475,16 +279,21 @@ def get_original_dataloaders(
         datapath="data/data_dmbn", 
         obs_max_samples=5, tgt_max_samples=1, 
         image_transforms="",
-        add_noise_to_joints=False):
+        add_noise_to_joints=False,
+        csv_pattern_name="joint_{0}.txt",
+        get_all_obs=False):
     """
     Return train, validation, and test dataloaders
     """
-    ots = UncorrelatedObsTgtSampler(
-                obs_min_samples=1, obs_max_samples=obs_max_samples,
-                tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
-            )
-    
-    kwargs = {"observation_target_splitter": ots}
+    if get_all_obs:
+        kwargs = {"observation_target_splitter": None}
+    else:
+        ots = UncorrelatedObsTgtSampler(
+                    obs_min_samples=1, obs_max_samples=obs_max_samples,
+                    tgt_min_samples=1, tgt_max_samples=tgt_max_samples,
+                )
+        
+        kwargs = {"observation_target_splitter": ots}
 
     if image_transforms not in ("", "augmix", "random"): raise ValueError("image_transform should be one of ('', 'augmix', 'random')")
 
@@ -535,20 +344,23 @@ def get_original_dataloaders(
         std_ = torch.as_tensor(JOINT_TRAIN_STD).div(20.0)
         kwargs["joint_sequence_transform"] = {"all": transforms.ConvertImageDtype(torch.float32),
                                               "observation": GaussNoise1D(mean_, std_)}
+    else:
+        kwargs["joint_sequence_transform"] = {"all": transforms.ConvertImageDtype(torch.float32)}
+
     
     dataset_params = vars(DMBNDatasetOriginalTransforms(**kwargs))
 
     train_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "train"),
-        **dataset_params
+        **dataset_params, csv_name_pattern=csv_pattern_name
         )
     valid_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "valid"),
-        **dataset_params
+        **dataset_params, csv_name_pattern=csv_pattern_name
         )
     test_db = DMBNDataset(
         rel_data_path=os.path.join(datapath, "test"),
-        **dataset_params
+        **dataset_params, csv_name_pattern=csv_pattern_name
         )
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
@@ -560,11 +372,11 @@ def get_original_dataloaders(
 def main():
     #torch.manual_seed(0) # reproducibility
 
-    train_dl, _, _ = get_original_dataloaders(image_transforms="random", add_noise_to_joints=True)
+    train_dl, _, _ = get_original_dataloaders(image_transforms="random", add_noise_to_joints=False, datapath="data/data_bair", csv_pattern_name="eef_{0}.csv", get_all_obs=True)
 
-    #_compute_distributions_(train_dl)
+    _compute_distributions_(train_dl)
 
-    _plot_images_(train_dl)
+    #_plot_images_(train_dl)
 
 
 def _compute_distributions_(dl):
@@ -572,20 +384,21 @@ def _compute_distributions_(dl):
     all_imgs = torch.Tensor().requires_grad_(False)
     all_jnts = torch.Tensor().requires_grad_(False)
 
-    for train_frames, train_joints, train_labels, train_lens in dl:
+    # for train_frames, train_joints, train_labels, train_lens in dl:
+    for (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens in dl:
         all_imgs = torch.cat([
             all_imgs, 
-            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(train_frames, train_lens)]
+            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(observation_frames, target_lens)]
         ], dim=0)
         all_jnts = torch.cat([
             all_jnts,
-            *[seq_[:len_].detach() for seq_, len_ in zip(train_joints, train_lens)]
+            *[seq_[:len_].detach() for seq_, len_ in zip(observation_joints, target_lens)]
 
         ], dim=0)
 
         all_lens = torch.cat([
             all_lens, 
-            torch.as_tensor(train_lens).detach()
+            torch.as_tensor(target_lens).detach()
         ], dim=0)
 
     flt_img = torch.flatten(all_imgs, start_dim=0, end_dim=2)
@@ -601,12 +414,19 @@ def _compute_distributions_(dl):
     print(f"Mean:   {torch.mean (all_jnts, dim=0)}")
     print(f"Std:    {torch.std  (all_jnts, dim=0)}")
 
-
     # Results:
     # Frames
     # Mean:   tensor([0.1618, 0.1679, 0.1645])
     # Std:    tensor([0.2066, 0.2188, 0.2173])
     # Joints
+
+    ## BAIR
+    # Frames
+    #  Mean:   tensor([0.5585, 0.5536, 0.5097])
+    #  Std:    tensor([0.3030, 0.3096, 0.3128])
+    # Joints
+    # Mean:   tensor([ 0.6368, -0.0334,  0.2232])
+    # Std:    tensor([0.1237, 0.1359, 0.0373])
 
 
 
