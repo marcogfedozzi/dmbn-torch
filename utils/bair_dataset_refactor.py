@@ -73,7 +73,7 @@ def get_images_from_dataset(raw_dataset, seq_len):
 
 def plot_images(filename):
     raw_dataset = tf.data.TFRecordDataset([filename.path,])
-    vid_seq, _ = [image_seq for image_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_)]
+    image_seq, _ = next(get_images_from_dataset(raw_dataset, SEQ_LEN_))
 
      # n_cols = 5
     # n_rows = ceil(seq_len/n_cols)
@@ -82,7 +82,6 @@ def plot_images(filename):
     fig, axs = plt.subplots(n_rows, n_cols)
 
     axs = axs.flatten()
-    image_seq = vid_seq[0]
     for ax, img in zip(axs, image_seq):
         ax.imshow(img)
         ax.set_xticks([])
@@ -109,14 +108,11 @@ def save_images(files, data_dir, counter=0):
 
     for i, (image_seq, eef_seq) in enumerate(zip(batch_image_seq,batch_eef_seq)):
         dir_name = os.path.join(action_name, str(counter))
-        counter += 1
         os.makedirs(dir_name, exist_ok=True)
         
-        with open(f"eef_{counter}.csv") as csv_f:
-            if VERBOSE_:
-                print(f"Writing file eef_{counter}.csv", flush=True)
-            #writer = csv.DictWriter(csv_f, delimiter=' ')
-            #writer.writerows(eef_seq)
+        with open(os.path.join(dir_name, f"eef_{counter}.csv"), 'w') as csv_f:
+            writer = csv.writer(csv_f, delimiter=' ')
+            writer.writerows(eef_seq)
 
         for j, img in enumerate(image_seq):
             file_name = os.path.join(dir_name,f"{j}.jpg")
@@ -125,6 +121,7 @@ def save_images(files, data_dir, counter=0):
 
         if i%10 == 0 and VERBOSE_: 
             print(f"Saving at {data_dir} [{i}/{len(batch_image_seq)}]")
+        counter += 1
 
     return counter
 
@@ -161,10 +158,6 @@ def main():
 
     PATHS = {
         "root":         args.datapath,
-        "out":          out_data_dir,
-        "out_train":    os.path.join(out_data_dir,"train"),
-        "out_test":     os.path.join(out_data_dir,"test"),
-        "out_valid":    os.path.join(out_data_dir,"valid"),
     }
 
     # Sort ignoring original folder name
@@ -177,6 +170,11 @@ def main():
         print("Starting process")
 
     if SAVE_:
+        
+        PATHS["out"]        =  out_data_dir
+        PATHS["out_train"]  =  os.path.join(out_data_dir,"train")
+        PATHS["out_test"]   =  os.path.join(out_data_dir,"test")
+        PATHS["out_valid"]  =  os.path.join(out_data_dir,"valid")
         os.makedirs(out_data_dir, exist_ok=True)
         print(out_data_dir)
         for k,v in ttv_count.items():
