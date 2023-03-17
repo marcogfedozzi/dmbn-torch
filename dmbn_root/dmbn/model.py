@@ -144,7 +144,7 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
 def main():
     import os
     from torchviz import make_dot
-    from dmbn.dataset.dataset import get_original_dataloaders, obs_tgt_dict_to
+    from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
     from dmbn.modules import DMBNLoss
 
     torch.set_default_dtype(torch.float32)
@@ -163,7 +163,7 @@ def main():
     print(device)
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _, _ = get_original_dataloaders(mod_names=("frame", "joint"), batch_size=4)
+    train_dl, _, _ = get_dataloaders(mod_names=("frame", "joint"), batch_size=4)
 
     model = DMBN(frame_size, joint_size, name='dmbn_vnll', merged_size=256, model_size="large").to(device, dtype=torch.float32)
     

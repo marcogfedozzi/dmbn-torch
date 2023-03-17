@@ -5,11 +5,6 @@ from torchvision import transforms as T
 from typing import TypedDict, List, Tuple
 from math import ceil, floor
 
-class MultiTransform(TypedDict):
-		all: 					T
-		observation: 	T
-		target: 			T
-
 ## Transforms ##
 
 class Normalize1D():
