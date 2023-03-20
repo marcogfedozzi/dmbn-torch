@@ -28,7 +28,7 @@ VERBOSE_ = False
 
 def get_images_from_dataset(raw_dataset, seq_len):
     load_idx = range(seq_len)
-    if VERBOSE_:    print("Loading images from dataset")
+    if VERBOSE_:    print("Loading images from dataset",flush=True)
 
     for raw_record in raw_dataset:
         image_seq   = []
@@ -72,7 +72,7 @@ def get_images_from_dataset(raw_dataset, seq_len):
         yield image_seq, eef_seq
 
 def plot_images(filename):
-    raw_dataset = tf.data.TFRecordDataset([filename.path,])
+    raw_dataset = tf.data.TFRecordDataset([filename.path,], num_parallel_reads=8)
     image_seq, _ = next(get_images_from_dataset(raw_dataset, SEQ_LEN_))
 
      # n_cols = 5
@@ -91,11 +91,6 @@ def plot_images(filename):
 def save_images(files, data_dir, counter=0):
 
     raw_dataset = tf.data.TFRecordDataset([f.path for f in files])
-    batch_image_seq, batch_eef_seq = [], []
-
-    for image_seq, eef_seq in get_images_from_dataset(raw_dataset, SEQ_LEN_):
-        batch_image_seq.append(image_seq)
-        batch_eef_seq.append(eef_seq)
 
     action_name = os.path.join(data_dir,ACTION_NAME_)
     os.makedirs(action_name, exist_ok=True)
@@ -106,7 +101,7 @@ def save_images(files, data_dir, counter=0):
         # ...
         # dir_name = os.path.join(action_name, str(i+int(m.group('start'))))
 
-    for i, (image_seq, eef_seq) in enumerate(zip(batch_image_seq,batch_eef_seq)):
+    for i, (image_seq, eef_seq) in enumerate(get_images_from_dataset(raw_dataset, SEQ_LEN_)):
         dir_name = os.path.join(action_name, str(counter))
         os.makedirs(dir_name, exist_ok=True)
         
@@ -120,7 +115,7 @@ def save_images(files, data_dir, counter=0):
             img.save(file_name)
 
         if i%10 == 0 and VERBOSE_: 
-            print(f"Saving at {data_dir} [{i}/{len(batch_image_seq)}]")
+            print(f"Saving at {data_dir} [{i}]",flush=True)
         counter += 1
 
     return counter
@@ -151,8 +146,8 @@ def main():
     PLOT_ = args.plot
 
     
-    #ttv_count = {"train": 7, "test": 2, "valid": 1}
-    ttv_count = {"train": 1, "test": 1, "valid": 1}
+    ttv_count = {"train": 7, "test": 2, "valid": 1}
+    #ttv_count = {"train": 1, "test": 1, "valid": 1}
 
     out_data_dir = args.save
 
@@ -167,7 +162,7 @@ def main():
     c = 0
 
     if VERBOSE_:
-        print("Starting process")
+        print("Starting process",flush=True)
 
     if SAVE_:
         
@@ -176,14 +171,14 @@ def main():
         PATHS["out_test"]   =  os.path.join(out_data_dir,"test")
         PATHS["out_valid"]  =  os.path.join(out_data_dir,"valid")
         os.makedirs(out_data_dir, exist_ok=True)
-        print(out_data_dir)
+        #print(out_data_dir)
         for k,v in ttv_count.items():
             c = save_images(file_list[start:start+v], PATHS[f"out_{k}"], counter=c)
             start += v
     
     if PLOT_:
         if VERBOSE_:
-            print(f"Plotting first entry of sequence {file_list[0].name}")
+            print(f"Plotting first entry of sequence {file_list[0].name}",flush=True)
         plot_images(file_list[0])
         input("Press any key to close the figures...")
     

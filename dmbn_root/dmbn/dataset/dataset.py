@@ -1,4 +1,4 @@
-__all__ = ["DMBNDataset", "get_dataloaders"]
+__all__ = ["DMBNDataset", "get_dataloaders", "obs_tgt_dict_to"]
 
 def __dir__():
     return __all__
@@ -182,25 +182,25 @@ class DMBNDataset(Dataset):
 
 def get_dataloaders(
         dataset_params: DatasetParamsDict, training_params: TrainingParamsDict,
-        mod_names=None, num_workers=1
+        mod_names=None, num_workers=1, data_rel='.'
         ):
     """
     Return train, validation, and test dataloaders
     """
 
-    def _add_suffix_to_path_(dataset_params: DatasetParamsDict, suffix):
+    def _add_prefix_suffix_to_path_(dataset_params: DatasetParamsDict, prefix, suffix):
         ds = copy(dataset_params)
-        ds["datapath"] = os.path.join(ds["datapath"], suffix)
+        ds["datapath"] = os.path.join(prefix,ds["datapath"], suffix)
         return ds
 
     train_db = DMBNDataset(
-        _add_suffix_to_path_(dataset_params, "train"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "train"), training_params
         )
     valid_db = DMBNDataset(
-        _add_suffix_to_path_(dataset_params, "valid"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "valid"), training_params
         )
     test_db = DMBNDataset(
-        _add_suffix_to_path_(dataset_params, "test"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), training_params
         )
 
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
