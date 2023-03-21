@@ -15,7 +15,7 @@ ACTION_NAME_ = "push"
 LEN_IT_ = 256
 SEQ_LEN_ = 30
 PLOT_ = False
-SAVE_ = True
+SAVE_ = False
 
 
 
@@ -46,7 +46,6 @@ def get_images_from_dataset(raw_dataset, seq_len):
                 endeffector_pos_name: tf.io.FixedLenFeature([STATE_DIM], tf.float32),
                 image_main_name: tf.io.FixedLenFeature([1], tf.string)
             }
-            # state_name = 'move/' +str(i) + '/state'
 
             f = tf.io.parse_single_example(raw_record, features=image_feature_description)
 
@@ -95,12 +94,6 @@ def save_images(files, data_dir, counter=0):
     action_name = os.path.join(data_dir,ACTION_NAME_)
     os.makedirs(action_name, exist_ok=True)
 
-    # NOTE: no real need to maintain the 
-    # for f in files:
-        # m = re.match(r'traj_(?P<start>\d+)_to_(?P<end>\d+).tfrecords', f.name)
-        # ...
-        # dir_name = os.path.join(action_name, str(i+int(m.group('start'))))
-
     for i, (image_seq, eef_seq) in enumerate(get_images_from_dataset(raw_dataset, SEQ_LEN_)):
         dir_name = os.path.join(action_name, str(counter))
         os.makedirs(dir_name, exist_ok=True)
@@ -114,7 +107,7 @@ def save_images(files, data_dir, counter=0):
             img = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8))
             img.save(file_name)
 
-        if i%10 == 0 and VERBOSE_: 
+        if i%8 == 0 and VERBOSE_: 
             print(f"Saving at {data_dir} [{i}]",flush=True)
         counter += 1
 
@@ -139,6 +132,8 @@ def main():
     parser.add_argument('-p',   '--plot',   action='store_true',    help="plot the first images")
     parser.add_argument('-s',   '--save',   nargs='?', const=out_data_dir, default=None,
                         help=f"save the converted images to a new location (default: <{out_data_dir}>)")
+    parser.add_argument('--splits', default="7/2/1", help="the train/validation/test splits."+
+                        "NOTE: each unit in the split amounts to 256 videos, it is not a percentage on the full dataset (default: 7/2/1)")
 
     args = parser.parse_args()
     VERBOSE_ = args.verbose
@@ -146,7 +141,8 @@ def main():
     PLOT_ = args.plot
 
     
-    ttv_count = {"train": 7, "test": 2, "valid": 1}
+    #ttv_count = {"train": 7, "valid": 2, "test": 1}
+    ttv_count = {k: int(v) for k, v in zip(("train", "valid", "test"), args.splits.split('/'))}
     #ttv_count = {"train": 1, "test": 1, "valid": 1}
 
     out_data_dir = args.save
