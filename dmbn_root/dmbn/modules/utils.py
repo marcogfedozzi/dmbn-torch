@@ -7,6 +7,7 @@ import numpy as np
 
 __all__ = ["TimeDistributed",
 					"LayerChainGenerator",
+					"LayerMultiHeadGenerator",
 					"BatchNormSequenceGenerator",
 					"GroupNormSequenceGenerator",
 					"DropoutSequenceGenerator",
@@ -97,7 +98,7 @@ class TimeDistributed(nn.Module):
 						return None
 
 
-##### //////// #####
+##### ///////// #####
 ##### GENERATOR #####
 
 class LayerChainGenerator(nn.Module, abc.ABC):
@@ -165,17 +166,44 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 		@classmethod
 		def _construct_layer_list_(cls, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
 				return ((
-								*(pl() for pl in pre_linear),
-								layer(
-										in_c,
-										out_c,
-										dtype=DATA_TYPE_
-								),
-								*(pa() for pa in pre_activation),
-								activation(), 
-								*(po() for po in post_activation),
-								) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
+						*(pl() for pl in pre_linear),
+						layer(
+								in_c,
+								out_c,
+								dtype=DATA_TYPE_
+						),
+						*(pa() for pa in pre_activation),
+						activation(), 
+						*(po() for po in post_activation),
+					) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
 	
+###
+
+class LayerMultiHeadGenerator(LayerChainGenerator):
+
+	class Hydra(nn.Module):
+		"""
+		A simple module with multiple heads, intended as the final
+		layer in a net, to be put after a chain of other layers.
+		Its output is merely the concatenation of the output of
+		all its heads (on the 'channel' dimension).
+		"""
+
+		def __init__(self, heads):
+			self.heads = [nn.Sequential(*h) for h in heads]
+
+		def forward(self, x):
+			xs = [h(x) for h in self.heads]
+			return torch.cat(xs, 1)
+
+	def close_chain(self, final_transform_list):
+		try:
+			len(final_transform_list[0])
+		except TypeError: # only a list of items, single head
+			return super().close_chain(final_transform_list)
+		else: # nested lists, multi-head
+			return super().close_chain(self.Hydra(final_transform_list))
+
 ###########
 
 class BatchNormSequenceGenerator():

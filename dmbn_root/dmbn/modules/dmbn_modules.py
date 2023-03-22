@@ -196,13 +196,15 @@ class MVND():
         # on the first dimension (combination of batch and time)
 
 class DMBNLoss():
-    def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log"):
+    def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0):
         """
         GaussianNLLLoss with weights for each modality and custom reduction
         """
 
         self.criterion              = MVND(1) if criterion_type=="mvnd" else nn.GaussianNLLLoss(reduction="none")
         self.weights                = weights
+        self.warmup                 = warmup
+        self.counter                = 0
         self.over_channel_op_       = torch.mean
         self.over_batch_time_op_    = torch.mean
         self.variance_processer     = torch.exp if variance_type=="log" else torch.nn.functional.softplus
@@ -241,7 +243,14 @@ class DMBNLoss():
 
             # size [bt,c//2,(w,h)]
             mean_       = td_out[:,:ch_size]
-            pseudo_var_    = td_out[:,ch_size:]
+
+            # detaching makes it so that the backprop will not
+            # update the weights depending on the variance
+            # NOTE: is this different from freezing the weights?
+            if self.counter < self.warmup:
+                pseudo_var_    = td_out[:,ch_size:].detach().clone()
+            else:            
+                pseudo_var_    = td_out[:,ch_size:]
 
             # size [bt,c-1,(w,h)], remove time channel
             tgt_        = td_tgt[:,:ch_size]

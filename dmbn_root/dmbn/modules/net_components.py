@@ -21,7 +21,7 @@ from typing import List
 
 from functools import partial
 
-from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, DATA_TYPE_
+from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, LayerMultiHeadGenerator, DATA_TYPE_
 
 ##### EMBEDDER #####
 
@@ -52,7 +52,7 @@ class Encoder(nn.Module, abc.ABC):
         self.name = name
         self.input_size = input_size
         self.embedder_t = partial(Embedder, projected_size, hidden_size)
-        self.lc_generator = LayerChainGenerator()
+        self.lc_generator = LayerMultiHeadGenerator()
 
         self.layers = nn.Identity()
     
@@ -187,6 +187,7 @@ class FrameDecoder(Decoder):
                         out_channels=output_size[0], # channel first
                         kernel_size=conv_kernel_size,
                         padding="same",
+                        groups=2, # decoupled Mean, Variance
                         dtype=DATA_TYPE_)
 
         self.layers = self.lc_generator.close_chain((final_conv, out_activation))

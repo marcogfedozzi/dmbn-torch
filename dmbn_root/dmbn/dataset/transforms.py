@@ -30,35 +30,40 @@ class GaussNoise1D():
 
 class TimeAsChannelTransform():
 		def __call__(self, frame_sequence, indexes=None, max_len=-1):
-				"""
-				Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
-				"""
+			"""
+			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+			"""
 
-				frame_sequence = torch.as_tensor(frame_sequence)
+			frame_sequence = torch.as_tensor(frame_sequence)
 
-				if max_len <= 0:
-						max_len = frame_sequence.shape[0]
+			if max_len <= 0:
+					max_len = frame_sequence.shape[0]
 
-				if indexes is not None and len(indexes) > 0:
-						normalized_time_steps = torch.as_tensor(indexes).div(max_len)
-						assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
-				else:
-						normalized_time_steps = torch.linspace(0,1,max_len)
+			if indexes is not None and len(indexes) > 0:
+					normalized_time_steps = torch.as_tensor(indexes).div(max_len)
+					assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
+			else:
+					normalized_time_steps = torch.linspace(0,1,max_len)
 
 
-				# frame_sequence shape: [T,C,W,H]
-				
-				# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
-				# No, but doing things in one line apparently makes it clear you know what you are doing.
+			# frame_sequence shape: [T,C,W,H]
+			
+			# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
+			# No, but doing things in one line apparently makes it clear you know what you are doing.
 
-				frame_sequence = torch.cat(
-						(
-								frame_sequence,
-								normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
-						),
-						dim=1
-				)
-				return frame_sequence
+			frame_sequence = torch.cat(
+					(
+							frame_sequence,
+							normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
+					),
+					dim=1
+			)
+			return frame_sequence
+		
+		def get_transformed_size(self, data_size):
+			s = list(data_size)
+			s[0] += 1
+			return torch.Size(s)
 
 class RandomSetSample():
 		def __init__(

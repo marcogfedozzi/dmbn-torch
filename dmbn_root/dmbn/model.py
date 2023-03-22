@@ -18,7 +18,7 @@ plt.ion()
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-from dmbn.dataset.dataset import DMBNDataset
+
 
 class DMBN(nn.Module):
     def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name="", model_size="large"):
@@ -147,6 +147,7 @@ def main():
     from torchviz import make_dot
     from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
     from dmbn.modules import DMBNLoss
+    from dmbn.dataset.configs import DatasetParams
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -157,14 +158,16 @@ def main():
 
     from torch.profiler import profile, record_function, ProfilerActivity
 
-
-    frame_size = torch.Size((4, 128, 128))
-    joint_size = torch.Size((8,))
-
     print(device)
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-    train_dl, _, _ = get_dataloaders(mod_names=("frame", "joint"), batch_size=4)
+    dp = DatasetParams()
+    dp = DatasetParams()
+
+    train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
+        *dp("DMBN", "DEFAULT"),
+            mod_names=("frame", "joint"), 
+            num_workers=4, data_rel='.')
 
     model = DMBN(frame_size, joint_size, name='dmbn_vnll', merged_size=256, model_size="large").to(device, dtype=torch.float32)
     

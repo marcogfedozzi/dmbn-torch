@@ -43,10 +43,11 @@ class DMBNDataset(Dataset):
         super().__init__()
 
         self.root = dataset_params["datapath"]
-        self.FRAME_W = dataset_params["frame_size"][2]
-        self.FRAME_H = dataset_params["frame_size"][1]
-        self.FRAME_C = dataset_params["frame_size"][0]+1 # RGB + Time
         self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
+        
+        self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
+        self.ppc_size = self.time_inserter.get_transformed_size(dataset_params["ppc_size"]) # RGB + Time
+        
         self.csv_name_pattern = dataset_params["ppc_pattern_name"]
 
         # Images
@@ -168,6 +169,9 @@ class DMBNDataset(Dataset):
     def _get_frame_number_from_path_(self, frame_path):
         return int(frame_path.name.split(".")[0])
     
+    def get_input_sizes(self):
+        return self.frame_size, self.ppc_size
+    
     @classmethod
     def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
         """
@@ -176,7 +180,7 @@ class DMBNDataset(Dataset):
         tampered with.
         """
 
-        return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0] 
+        return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0]
 
 ####################
 
@@ -206,8 +210,9 @@ def get_dataloaders(
     train_dl    = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
     valid_dl    = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
     test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    input_sizes = train_db.get_input_sizes()
 
-    return train_dl, valid_dl, test_dl
+    return train_dl, valid_dl, test_dl, input_sizes
 
 def main():
     torch.manual_seed(0) # reproducibility
