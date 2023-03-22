@@ -316,4 +316,11 @@ class DMBNLoss():
             self.over_channel_op_(
                 loss, dim=list(range(1,loss.dim()))
                 )
-            )    
+            )   
+    
+def init_variance_wb(m):
+    for name, module in filter(lambda n: "psvar" in n, m.named_children()):
+        pass
+        # TODO: init bias to 1
+
+
