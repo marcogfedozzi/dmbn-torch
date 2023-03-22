@@ -8,8 +8,6 @@ import torch.nn as nn
 import numpy as np
 import csv
 
-
-
 from typing import Dict, List
 
 import matplotlib.pyplot as plt
@@ -21,14 +19,18 @@ from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricato
 
 
 class DMBN(nn.Module):
-    def __init__(self, frame_size, joint_size, embedding_size=128, merged_size=1024, verbose=False, name="", model_size="large"):
+    def __init__(self,
+                 frame_size, joint_size,
+                 embedding_size=128, merged_size=1024,
+                 verbose=False, name="",
+                 model_size="large", split_heads=False):
         super().__init__()
         # Submodels
         self.name = name
         self.encoders = nn.ModuleDict()
         self.decoders = nn.ModuleDict()
-        self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size)()
-        self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size)()
+        self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
+        self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
         self.verbose = verbose
         
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
@@ -60,9 +62,11 @@ class DMBN(nn.Module):
                 print(f"ENCODING {mod}")
             hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
 
+        print("Encoded all modalities")
         ##### UNI to MULTI MODAL #####
         # From multiple unimodal repr to a single multimodal repr
         hidden_mm_repr = self.mm_merger(hidden_modalities)
+        print(f"Hidden repr size: {hidden_mm_repr.shape}")
 
         # Notice how the hidden representations of each individual modality is
         # computed only once, despite multiple target points
@@ -72,6 +76,8 @@ class DMBN(nn.Module):
         ##### TARGET TIMES INSERTION #####
         # Add the information regarding the target times to the multimodal representation
         hidden_target_repr = self.hidden(hidden_mm_repr, target_time_lens, target_times)
+        print(f"Hidden target size: {hidden_target_repr.shape}")
+
 
         ##### TARGET DECODING #####
         # Decode targets for each time instant queried in each batch
@@ -148,6 +154,11 @@ def main():
     from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
     from dmbn.modules import DMBNLoss
     from dmbn.dataset.configs import DatasetParams
+    from contextlib import nullcontext
+    from functools import partial
+
+    PROFILE_        = False
+    PRINT_MODEL_    = False
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -162,19 +173,37 @@ def main():
 
     # not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
     dp = DatasetParams()
-    dp = DatasetParams()
 
     train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
         *dp("DMBN", "DEFAULT"),
             mod_names=("frame", "joint"), 
             num_workers=4, data_rel='.')
 
-    model = DMBN(frame_size, joint_size, name='dmbn_vnll', merged_size=256, model_size="large").to(device, dtype=torch.float32)
+    model = DMBN(
+        frame_size, joint_size, 
+        name='dmbn_vnll', 
+        merged_size=256, 
+        model_size="large", 
+        split_heads=False).to(device, dtype=torch.float32)
     
+    if PRINT_MODEL_:
+        print("############################")
+        print("Model Structure:")
+        print("Encoding")
+        print(model.encoders["frame"])
+        print(model.encoders["joint"])
+        print("MM-Merger")
+        print(model.mm_merger)
+        print("Decoding")
+        print(model.decoders["frame"])
+        print(model.decoders["joint"])
+        print("############################")
+
     # optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
     optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-    criterion = DMBNLoss()
+    criterion = DMBNLoss(criterion_type="gnlll", warmup=1)
+    
 
     # with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
     # print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
@@ -182,14 +211,19 @@ def main():
     # Run one Epoch
     os.makedirs('log', exist_ok=True)
 
-    with torch.profiler.profile(
-        activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
-        schedule=torch.profiler.schedule(wait=1, warmup=1, active=3),
-        on_trace_ready=torch.profiler.tensorboard_trace_handler(f'./log/{model.name}'),
-        record_shapes=True,
-        profile_memory=True,
-        with_stack=True
-    ) as prof:
+    cntxt = nullcontext
+    if PROFILE_:
+        cntxt = partial(
+            torch.profiler.profile,
+            activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
+            schedule=torch.profiler.schedule(wait=1, warmup=1, active=3),
+            on_trace_ready=torch.profiler.tensorboard_trace_handler(f'./log/{model.name}'),
+            record_shapes=True,
+            profile_memory=True,
+            with_stack=True
+        )
+
+    with cntxt() as prof:
         for observation, target, train_labels, observation_lens, target_lens in train_dl:
 
             observation, target = obs_tgt_dict_to(observation, target, device)
@@ -201,10 +235,13 @@ def main():
     
             optimizer.zero_grad()
             loss = criterion(y_hat, target, target_lens)
-            
             loss.backward()
             optimizer.step()
-            prof.step()
+
+            try:
+                prof.step()
+            except AttributeError:  pass
+
     
     print(query_times)
     

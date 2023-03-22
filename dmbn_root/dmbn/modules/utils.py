@@ -4,6 +4,7 @@ from functools import partial
 import abc
 
 import numpy as np
+from collections import OrderedDict
 
 __all__ = ["TimeDistributed",
 					"LayerChainGenerator",
@@ -101,6 +102,8 @@ class TimeDistributed(nn.Module):
 ##### ///////// #####
 ##### GENERATOR #####
 
+# TODO: handle dictionaries as well as list, adding default names (numbers)
+
 class LayerChainGenerator(nn.Module, abc.ABC):
 		"""
 		Class to generate chains of modules in a general way. Can be used for decoder and encoder modules
@@ -111,10 +114,10 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 		def __init__(self):
 				super().__init__()
 
-				self.layer_list = []
+				self.layer_list = OrderedDict()
 				self.layers = None
 		
-		def add_chain_link(self, module: type[nn.Module]):
+		def add_chain_link(self, module: type[nn.Module], name="unknown"):
 				"""
 				Add a single module to the chain in the current last position.
 
@@ -124,9 +127,9 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 				try:
 					len(module)
 				except TypeError:
-					self.layer_list.append((module(),))
+					self.layer_list[name] = (module(),)
 				else:
-					self.layer_list.append((m() for m in module))
+					self.layer_list[name] = ((m() for m in module))
 
 		
 		def add_chain_segment(self,
@@ -135,7 +138,8 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 								channel_list,
 								pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
 								pre_activation=(nn.Identity,),
-								post_activation=(nn.Identity,)):
+								post_activation=(nn.Identity,),
+								name="unknown"):
 				"""
 				Add a sequence of "cells" to the chain in the current last position.
 				Each cell is composed of different phases:
@@ -154,18 +158,35 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 				`post_activation`: the list of **types** of modules to insert after the non-linear layer
 				"""
 				
-				self.layer_list += self._construct_layer_list_(layer, activation, pre_linear, pre_activation, post_activation, channel_list)
-		
-		def close_chain(self, final_transform):
-				self.layers =  nn.Sequential(
-						*[l_ for cell in self.layer_list for l_ in cell],
-						*[pe() for pe in final_transform]
+				self.layer_list.update(
+					self._construct_layer_list_(
+					name, layer, activation, 
+					pre_linear, pre_activation, 
+					post_activation, channel_list)
 				)
+		
+		def close_chain(self, final_transform, name="end"):
+				
+				self.layers = nn.Sequential()
+
+				for n, cell in self.layer_list.items():
+					for i, mod in enumerate(cell):
+						self.layers.add_module(f"{n}-{i}", mod)
+
+				for i, mod in enumerate(final_transform):
+					self.layers.add_module(f"{name}-{i}", mod())
+				
+				# self.layers =  nn.Sequential(
+				# 		*[l_ for cell in self.layer_list for l_ in cell],
+				# 		*[pe() for pe in final_transform]
+				# )
 				return self.layers
 
 		@classmethod
-		def _construct_layer_list_(cls, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
-				return ((
+		def _construct_layer_list_(cls, name, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
+				return OrderedDict({
+					f"{name}-{i}":
+					(
 						*(pl() for pl in pre_linear),
 						layer(
 								in_c,
@@ -175,7 +196,7 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 						*(pa() for pa in pre_activation),
 						activation(), 
 						*(po() for po in post_activation),
-					) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
+					) for i, (in_c, out_c) in enumerate(zip(channel_list[:-1], channel_list[1:]))}) # features or channels
 	
 ###
 
@@ -189,20 +210,22 @@ class LayerMultiHeadGenerator(LayerChainGenerator):
 		all its heads (on the 'channel' dimension).
 		"""
 
-		def __init__(self, heads):
-			self.heads = [nn.Sequential(*h) for h in heads]
+		def __init__(self, heads: OrderedDict):
+			super().__init__()
+			self.heads = nn.ModuleDict()
+			for name, h in heads.items():
+				self.heads.add_module(name, nn.Sequential(*(m() for m in h)))
+			#self.heads = nn.ModuleList([nn.Sequential(*(m() for m in h)) for h in heads])
 
 		def forward(self, x):
 			xs = [h(x) for h in self.heads]
 			return torch.cat(xs, 1)
 
-	def close_chain(self, final_transform_list):
-		try:
-			len(final_transform_list[0])
-		except TypeError: # only a list of items, single head
-			return super().close_chain(final_transform_list)
-		else: # nested lists, multi-head
-			return super().close_chain(self.Hydra(final_transform_list))
+	def close_chain(self, final_transform_list, name="end"):
+		if isinstance(final_transform_list, OrderedDict):
+			return super().close_chain((partial(self.Hydra,final_transform_list),))
+		else:
+			return super().close_chain(final_transform_list, name=name)
 
 ###########
 

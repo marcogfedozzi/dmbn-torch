@@ -34,12 +34,11 @@ from typing import Dict
 from torch.distributions import Independent, Normal
 
 from functools import partial
-
-
+from collections import OrderedDict
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-    def __init__(self, name, frame_size, embedding_size, merged_size, size="large"):
+    def __init__(self, name, frame_size, embedding_size, merged_size, size="large", split_heads=False):
         super().__init__(name, frame_size, embedding_size, merged_size)
 
         kwargs = {}
@@ -108,6 +107,31 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                     padding=1, output_padding=1
             )
         )
+        if not split_heads:
+            final_heads = None
+        else:
+            final_heads = OrderedDict(
+                {   
+                    "mean":
+                    (
+                        partial(nn.Conv2d,
+                                in_channels=dec_conv_channels[-1],
+                                out_channels=self.output_size[0]//2, # channel first
+                                kernel_size=dec_conv_kernel_size,
+                                padding="same"),
+                        nn.Sigmoid
+                    ),
+                    "psvar": # "pseudo"-variance, as it could be its log depending on the choice of the loss func
+                    ( 
+                        partial(nn.Conv2d,
+                                in_channels=dec_conv_channels[-1],
+                                out_channels=self.output_size[0]//2, # channel first
+                                kernel_size=dec_conv_kernel_size,
+                                padding="same"),
+                        nn.Tanh
+                    )
+                }
+            )
 
         self.decoder = TimeDistributed(
             FrameDecoder(
@@ -121,13 +145,13 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                 #upsample_post_activation=(upsampler,),
                 conv_layer_params={"bias":False},
                 pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
-                
+                final_heads=final_heads
             ),
             batch_first=True
         )
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-    def __init__(self, name, joint_size, embedding_size, merged_size, size="large"):
+    def __init__(self, name, joint_size, embedding_size, merged_size, size="large", split_heads=False):
         super().__init__(name, joint_size, embedding_size, merged_size)
 
         if size == "small":
@@ -150,13 +174,31 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
             ),
             npf_type = CNP,
             batch_first=True
-        )     
+        )
+
+        if not split_heads:
+            final_heads = None
+        else:
+            final_heads = OrderedDict(
+                {
+                    "mean":
+                    (   # Mean
+                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2),
+                    ),
+                    "psvar":
+                    (   # Variance
+                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2),
+                        nn.Tanh
+                    )
+                }
+            )
         self.decoder = TimeDistributed(
             JointDecoder(
                 f"{name}-decoder",
                 self.merged_size, self.output_size,
                 dec_fcn_features,
-                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, dec_fcn_features),)
+                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, dec_fcn_features),),
+                final_heads=final_heads
             ),
             batch_first=True
         )
@@ -251,7 +293,7 @@ class DMBNLoss():
                 pseudo_var_    = td_out[:,ch_size:].detach().clone()
             else:            
                 pseudo_var_    = td_out[:,ch_size:]
-
+                   
             # size [bt,c-1,(w,h)], remove time channel
             tgt_        = td_tgt[:,:ch_size]
 
@@ -261,6 +303,8 @@ class DMBNLoss():
             l_ = self._reduce_loss_(l_)
 
             loss.add_(l_.mul(w))
+
+            self.counter += 1
         
         return loss.div_(tot_w)
     
