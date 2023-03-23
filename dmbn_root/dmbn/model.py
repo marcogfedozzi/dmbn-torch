@@ -12,6 +12,7 @@ from typing import Dict, List, Union
 
 import matplotlib.pyplot as plt
 import os
+from functools import partial
 plt.ion()
 
 # Model structure:
@@ -23,7 +24,8 @@ class DMBN(nn.Module):
                  frame_size, joint_size,
                  embedding_size=128, merged_size=1024,
                  verbose=False, name="",
-                 model_size="large", split_heads=False):
+                 model_size="large", split_heads=False, 
+                 warmup=0):
         super().__init__()
         # Submodels
         self.name = name
@@ -32,11 +34,23 @@ class DMBN(nn.Module):
         self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
         self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
         self.verbose = verbose
+        self.counter = 0
+        self.warmup = warmup
         
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
 
         if split_heads:
+            self.get_variance_layers()
             self._init_variance_wb_()
+        
+        self.freeze_variance_layers     = partial(self._fuf_variance_layers_, False)
+        self.unfreeze_variance_layers   = partial(self._fuf_variance_layers_, True)
+
+        self.frozen = False
+
+        self.variance_layers = []
+
+        if not self.hot: self.freeze_variance_layers()
 
     def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
         """
@@ -85,16 +99,34 @@ class DMBN(nn.Module):
         return output_modalities
     
     def _init_variance_wb_(self):
-        """Initialize the weight and bias of variance layers"""
+        """Initialize parameters of variance layers"""
+        op_weight   = lambda t :  t.data.normal_(mean=0.0, std=0.1)
+        op_bias     = lambda t :  t.data.zero_().add_(1.0)
+        self._apply_to_variance_layers_(op_weight, op_bias)
+
+    def _fuf_variance_layers_(self, unfreeze: bool):
+        """Freeze parameters of variance layers"""
+        op_weight   = lambda t :  t.requires_grad_(unfreeze)
+        op_bias     = lambda t :  t.requires_grad_(unfreeze)
+        self._apply_to_variance_layers_(op_weight, op_bias)
+        self.frozen = not unfreeze
+        
+        if self.verbose:
+            print(f"{'un' if unfreeze else ''}freezing variance layers")
+
+    def _apply_to_variance_layers_(self, op_weight, op_bias):
+        """Apply operations only on variance layers"""
         def _iv_(m: nn.Module):
             def _v_(module: nn.Module):
                 if  not isinstance(module, nn.Module) or \
                     not hasattr(module, "weight"): return
-
-                print(module)
-                module.weight.data.normal_(mean=0.0, std=0.1)
+                    
+                self.variance_layers.append(module)
+                #module.weight.data.normal_(mean=0.0, std=0.1)
+                op_weight(module.weight)
                 if module.bias is not None:
-                    module.bias.data.zero_().add_(1.0)
+                    #module.bias.data.zero_().add_(1.0)
+                    op_bias(module.bias)
             
             for name, module in filter(lambda nm: "psvar" in nm[0], m.named_children()):
                 if self.verbose:
@@ -105,6 +137,30 @@ class DMBN(nn.Module):
                 module.apply(_v_)
         
         self.apply(_iv_)
+    
+    @property
+    def hot(self):
+        return self.counter >= self.warmup
+
+    def warm(self):
+        """Increase counter and unfreeze variance layers if warmed up"""
+        self.counter += 1
+        if self.hot and self.frozen:
+            self.unfreeze_variance_layers()
+    
+    def set_grad(self):
+        """
+        Set variance grad to None explicitly
+        
+        Might be needed for Adam optimizer to correctly handle
+        freezing/defreezing layers, given its stateful nature.
+
+        NOTE: Must be called after loss.backward() but before optim.step()
+        """
+
+        if not self.hot:
+
+
 
 def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
     """
@@ -153,15 +209,19 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
     n_chan = int(generated_joints.shape[-1]//2)
     target_joints = target_joints[:,:,:n_chan] # TODO: change from 7 to size/2
     generated_joints = generated_joints[:,:,:n_chan]
-    mat = torch.cat((times.unsqueeze(2), target_joints, generated_joints), dim=2).cpu().numpy()
+    var_generated_joints = torch.exp(generated_joints[:,:,n_chan:])
+    mat = torch.cat((times.unsqueeze(2), target_joints, generated_joints, var_generated_joints), dim=2).cpu().numpy()
 
-    header = ["time", *[f"tgt_j_{i}" for i in range(n_chan)], *[f"gen_j_{i}" for i in range(n_chan)]]
+    header = ["time", 
+              *[f"tgt_j_{i}"        for i in range(n_chan)], 
+              *[f"gen_j_{i}"        for i in range(n_chan)], 
+              *[f"var_gen_j_{i}"    for i in range(n_chan)]]
 
     assert generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
     with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
         wrtr = csv.writer(f)
         wrtr.writerow(header)
-        for b, jnt_seq in enumerate(mat):
+        for jnt_seq in mat:
             wrtr.writerows(jnt_seq)
 
     
@@ -176,6 +236,7 @@ def main():
 
     PROFILE_        = False
     PRINT_MODEL_    = False
+    EPOCHS = 1
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -198,11 +259,12 @@ def main():
 
     model = DMBN(
         frame_size, joint_size, 
-        name='dmbn_vnll', 
-        merged_size=256, 
+        name='dmbn', 
+        merged_size=1024, 
         model_size="large",
-        verbose=False, 
-        split_heads=True).to(device, dtype=torch.float32)
+        verbose=True, 
+        split_heads=True, 
+        warmup=0).to(device, dtype=torch.float32)
     
     if PRINT_MODEL_:
         print("############################")
@@ -217,10 +279,11 @@ def main():
         print(model.decoders["joint"])
         print("############################")
 
-    # optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
-    optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
+    #optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-    criterion = DMBNLoss(criterion_type="gnlll", warmup=1)
+
+    criterion = DMBNLoss(criterion_type="gnlll", warmup=0)
     
 
     # with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
@@ -242,24 +305,50 @@ def main():
         )
 
     with cntxt() as prof:
-        for observation, target, train_labels, observation_lens, target_lens in train_dl:
+        for epoch in range(EPOCHS):
+            for observation, target, train_labels, observation_lens, target_lens in train_dl:
 
-            observation, target = obs_tgt_dict_to(observation, target, device)
-            query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+                observation, target = obs_tgt_dict_to(observation, target, device)
+                query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
 
-            model.train()
+                model.train()
 
-            y_hat = model(observation, observation_lens, query_times, target_lens)
-    
-            optimizer.zero_grad()
-            loss = criterion(y_hat, target, target_lens)
-            loss.backward()
-            optimizer.step()
+                y_hat = model(observation, observation_lens, query_times, target_lens)
+                for v in y_hat.values():
+                    v.retain_grad()
+        
+                optimizer.zero_grad(set_to_none=True)
+                loss = criterion(y_hat, target, target_lens)
+                loss.backward()
+                optimizer.step()
 
+                try:
+                    prof.step()
+                except AttributeError:  pass
+
+            print(f"##### EPOCH {epoch} #####")
+            # for k, v in filter(lambda kv: kv[0] == "joint", y_hat.items()):
+            #     #print(f"y_hat {k} mean  grads: {v[:,:frame_size[0]//2].grad}")
+            #     #print(f"y_hat {k} mean  grads: {v[:,:frame_size[0]//2].grad}")
+            #     print(f"Shape {v.shape}")
+            #     n_c = int(v.shape[2])//2
+            #     print(f"y_hat {k} mean grads: {v.grad[0,0,:n_c]}")
+            #     print(f"y_hat {k} var grads: {v.grad[0,0,n_c:]}")
+            #     # print(f"Values: {v[0,0]}")
+            # print(f"Loss: {loss.detach()}")
             try:
-                prof.step()
+                criterion.step()
             except AttributeError:  pass
 
+            model.warm()
+
+            if epoch%20 == 0 or (epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1):
+                plot_observed_target_generated(
+                    observation["frame"].detach().clone(), 
+                    y_hat["frame"].detach().clone(), 
+                    target["frame"].detach().clone(), 
+                    query_times.detach().clone(), 
+                    title_prefix=str(epoch))
     
     print(query_times)
     
@@ -267,6 +356,13 @@ def main():
     print(observation["frame"].shape)
     print(observation["joint"].type())
     print(observation["joint"].shape)
+
+    plot_observed_target_generated(
+        observation["frame"].detach().clone(), 
+        y_hat["frame"].detach().clone(), 
+        target["frame"].detach().clone(), 
+        query_times.detach().clone(), 
+        title_prefix=str(epoch))
     
     print("##############################")
         
@@ -284,7 +380,6 @@ def main():
     make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
 
     ####
-    plot_observed_target_generated(observation["frame"].detach().clone(), y_hat["frame"].detach().clone(), target["frame"].detach().clone(), query_times.detach().clone())
 
     print(f"[DEBUG] mean value in frames: " + \
             f"TGT[{target['frame'].detach().clone().mean().item():.2f}] vs " + \
