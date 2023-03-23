@@ -36,20 +36,17 @@ class DMBN(nn.Module):
         self.verbose = verbose
         self.counter = 0
         self.warmup = warmup
-        
+
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
+        self.variance_layers = []
 
         if split_heads:
-            self.get_variance_layers()
+            self.discover_variance_layers()
             self._init_variance_wb_()
         
         self.freeze_variance_layers     = partial(self._fuf_variance_layers_, False)
         self.unfreeze_variance_layers   = partial(self._fuf_variance_layers_, True)
-
         self.frozen = False
-
-        self.variance_layers = []
-
         if not self.hot: self.freeze_variance_layers()
 
     def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
@@ -68,8 +65,6 @@ class DMBN(nn.Module):
 
         """
 
-        # TODO: think about a handling unimodal information (should simply skip the MM merging part)
-        
         ##### UNIMODAL ENCODING #####
         # Encode each modality independently of the others
         hidden_modalities = []
@@ -113,27 +108,34 @@ class DMBN(nn.Module):
         
         if self.verbose:
             print(f"{'un' if unfreeze else ''}freezing variance layers")
+    
+    def _gradprint_variance_layers_(self):
+        """Print layer's grads"""
+        op_   = lambda t: print(t.grad)
+        self._apply_to_variance_layers_(op_, op_)
+
+    def _gradnone_variance_layers_(self):
+        """Grads to None"""
+        op_   = lambda t: setattr(t, "grad", None)
+        self._apply_to_variance_layers_(op_, op_)
 
     def _apply_to_variance_layers_(self, op_weight, op_bias):
         """Apply operations only on variance layers"""
+        for m in self.variance_layers:
+            op_weight(m.weight)
+            if m.bias is not None:
+                op_bias(m.bias)
+
+    def discover_variance_layers(self):
+        """Self-discovery of variance layers"""
         def _iv_(m: nn.Module):
             def _v_(module: nn.Module):
                 if  not isinstance(module, nn.Module) or \
                     not hasattr(module, "weight"): return
                     
                 self.variance_layers.append(module)
-                #module.weight.data.normal_(mean=0.0, std=0.1)
-                op_weight(module.weight)
-                if module.bias is not None:
-                    #module.bias.data.zero_().add_(1.0)
-                    op_bias(module.bias)
             
             for name, module in filter(lambda nm: "psvar" in nm[0], m.named_children()):
-                if self.verbose:
-                    print("##########")
-                    print(m)
-                    print(f"[INIT]: layer initialization for layer {name}")
-                    print("##########")
                 module.apply(_v_)
         
         self.apply(_iv_)
@@ -158,8 +160,9 @@ class DMBN(nn.Module):
         NOTE: Must be called after loss.backward() but before optim.step()
         """
 
-        if not self.hot:
-
+        if self.hot: return
+        
+        self._gradnone_variance_layers_()
 
 
 def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
@@ -236,7 +239,7 @@ def main():
 
     PROFILE_        = False
     PRINT_MODEL_    = False
-    EPOCHS = 1
+    EPOCHS = 6
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -253,7 +256,7 @@ def main():
     dp = DatasetParams()
 
     train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-        *dp("DMBN", "DEFAULT"),
+        *dp("BAIR", "DEFAULT"),
             mod_names=("frame", "joint"), 
             num_workers=4, data_rel='.')
 
@@ -264,7 +267,7 @@ def main():
         model_size="large",
         verbose=True, 
         split_heads=True, 
-        warmup=0).to(device, dtype=torch.float32)
+        warmup=3).to(device, dtype=torch.float32)
     
     if PRINT_MODEL_:
         print("############################")
@@ -279,11 +282,11 @@ def main():
         print(model.decoders["joint"])
         print("############################")
 
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-2)
     #optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
 
-    criterion = DMBNLoss(criterion_type="gnlll", warmup=0)
+    criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 10, 'joint':1.0})
     
 
     # with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
@@ -314,12 +317,11 @@ def main():
                 model.train()
 
                 y_hat = model(observation, observation_lens, query_times, target_lens)
-                for v in y_hat.values():
-                    v.retain_grad()
-        
+
                 optimizer.zero_grad(set_to_none=True)
                 loss = criterion(y_hat, target, target_lens)
                 loss.backward()
+                model.set_grad() # actually not needed, probably only useful if re-freeze
                 optimizer.step()
 
                 try:
@@ -385,7 +387,10 @@ def main():
             f"TGT[{target['frame'].detach().clone().mean().item():.2f}] vs " + \
             f"GEN[{y_hat['frame'].detach().clone().mean().item():.2f}]"
         )
-    print(f"[DEBUG] difference in joints {torch.dist(target['joint'].detach().clone()[:,:,:7], y_hat['joint'].detach().clone()[:,:,:7], p=1):.2f}")
+
+    n_c = int(y_hat["joint"].shape[2])//2
+
+    print(f"[DEBUG] difference in joints {torch.dist(target['joint'].detach().clone()[:,:,:n_c], y_hat['joint'].detach().clone()[:,:,:n_c], p=1):.2f}")
 
     input("Press a key to exit: ")
 

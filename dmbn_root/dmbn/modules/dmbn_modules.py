@@ -293,7 +293,6 @@ class DMBNLoss():
 
 			# size [bt,c//2,(w,h)]
 			mean_       = td_out[:,:ch_size]
-			mean_.retain_grad()
 
 			# detaching makes it so that the backprop will not
 			# update the weights depending on the variance
@@ -303,7 +302,6 @@ class DMBNLoss():
 			else:            
 				pseudo_var_    = td_out[:,ch_size:]
 				pseudo_var_.requires_grad_(True)
-				pseudo_var_.retain_grad()
 				   
 			# size [bt,c-1,(w,h)], remove time channel
 			tgt_        = td_tgt[:,:ch_size]
