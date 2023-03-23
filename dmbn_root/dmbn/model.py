@@ -8,7 +8,7 @@ import torch.nn as nn
 import numpy as np
 import csv
 
-from typing import Dict, List
+from typing import Dict, List, Union
 
 import matplotlib.pyplot as plt
 import os
@@ -35,6 +35,9 @@ class DMBN(nn.Module):
         
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
 
+        if split_heads:
+            self._init_variance_wb_()
+
     def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
         """
         Expects to have as many input tensors as the networks here present,
@@ -58,15 +61,11 @@ class DMBN(nn.Module):
         hidden_modalities = []
         
         for mod, obs in mm_input.items():
-            if self.verbose:
-                print(f"ENCODING {mod}")
             hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
 
-        print("Encoded all modalities")
         ##### UNI to MULTI MODAL #####
         # From multiple unimodal repr to a single multimodal repr
         hidden_mm_repr = self.mm_merger(hidden_modalities)
-        print(f"Hidden repr size: {hidden_mm_repr.shape}")
 
         # Notice how the hidden representations of each individual modality is
         # computed only once, despite multiple target points
@@ -76,18 +75,36 @@ class DMBN(nn.Module):
         ##### TARGET TIMES INSERTION #####
         # Add the information regarding the target times to the multimodal representation
         hidden_target_repr = self.hidden(hidden_mm_repr, target_time_lens, target_times)
-        print(f"Hidden target size: {hidden_target_repr.shape}")
-
 
         ##### TARGET DECODING #####
         # Decode targets for each time instant queried in each batch
         output_modalities = {}
         for mod, model in self.decoders.items():
-            if self.verbose:
-                print(f"DECODING {mod}")
             output_modalities[mod] = model(hidden_target_repr, target_time_lens)
 
         return output_modalities
+    
+    def _init_variance_wb_(self):
+        """Initialize the weight and bias of variance layers"""
+        def _iv_(m: nn.Module):
+            def _v_(module: nn.Module):
+                if  not isinstance(module, nn.Module) or \
+                    not hasattr(module, "weight"): return
+
+                print(module)
+                module.weight.data.normal_(mean=0.0, std=0.1)
+                if module.bias is not None:
+                    module.bias.data.zero_().add_(1.0)
+            
+            for name, module in filter(lambda nm: "psvar" in nm[0], m.named_children()):
+                if self.verbose:
+                    print("##########")
+                    print(m)
+                    print(f"[INIT]: layer initialization for layer {name}")
+                    print("##########")
+                module.apply(_v_)
+        
+        self.apply(_iv_)
 
 def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
     """
@@ -183,8 +200,9 @@ def main():
         frame_size, joint_size, 
         name='dmbn_vnll', 
         merged_size=256, 
-        model_size="large", 
-        split_heads=False).to(device, dtype=torch.float32)
+        model_size="large",
+        verbose=False, 
+        split_heads=True).to(device, dtype=torch.float32)
     
     if PRINT_MODEL_:
         print("############################")

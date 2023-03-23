@@ -118,7 +118,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                                 in_channels=dec_conv_channels[-1],
                                 out_channels=self.output_size[0]//2, # channel first
                                 kernel_size=dec_conv_kernel_size,
-                                padding="same"),
+                                padding="same", bias=True),
                         nn.Sigmoid
                     ),
                     "psvar": # "pseudo"-variance, as it could be its log depending on the choice of the loss func
@@ -127,7 +127,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
                                 in_channels=dec_conv_channels[-1],
                                 out_channels=self.output_size[0]//2, # channel first
                                 kernel_size=dec_conv_kernel_size,
-                                padding="same"),
+                                padding="same", bias=True),
                         nn.Tanh
                     )
                 }
@@ -183,11 +183,13 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
                 {
                     "mean":
                     (   # Mean
-                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2),
+                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
+                        # NOTE: could use a Tanh and rescale it between [-pi, +pi] for joint angles,
+                        # [0,1] for eef position
                     ),
                     "psvar":
                     (   # Variance
-                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2),
+                        partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
                         nn.Tanh
                     )
                 }
@@ -317,10 +319,6 @@ class DMBNLoss():
                 loss, dim=list(range(1,loss.dim()))
                 )
             )   
-    
-def init_variance_wb(m):
-    for name, module in filter(lambda n: "psvar" in n, m.named_children()):
-        pass
-        # TODO: init bias to 1
+
 
 

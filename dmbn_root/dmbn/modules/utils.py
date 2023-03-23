@@ -115,7 +115,6 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 				super().__init__()
 
 				self.layer_list = OrderedDict()
-				self.layers = None
 		
 		def add_chain_link(self, module: type[nn.Module], name="unknown"):
 				"""
@@ -167,20 +166,20 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 		
 		def close_chain(self, final_transform, name="end"):
 				
-				self.layers = nn.Sequential()
+				layers = nn.Sequential()
 
 				for n, cell in self.layer_list.items():
 					for i, mod in enumerate(cell):
-						self.layers.add_module(f"{n}-{i}", mod)
+						layers.add_module(f"{n}-{i}", mod)
 
 				for i, mod in enumerate(final_transform):
-					self.layers.add_module(f"{name}-{i}", mod())
+					layers.add_module(f"{name}-{i}", mod())
 				
 				# self.layers =  nn.Sequential(
 				# 		*[l_ for cell in self.layer_list for l_ in cell],
 				# 		*[pe() for pe in final_transform]
 				# )
-				return self.layers
+				return layers
 
 		@classmethod
 		def _construct_layer_list_(cls, name, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
@@ -218,7 +217,7 @@ class LayerMultiHeadGenerator(LayerChainGenerator):
 			#self.heads = nn.ModuleList([nn.Sequential(*(m() for m in h)) for h in heads])
 
 		def forward(self, x):
-			xs = [h(x) for h in self.heads]
+			xs = [h(x) for h in self.heads.values()]
 			return torch.cat(xs, 1)
 
 	def close_chain(self, final_transform_list, name="end"):
