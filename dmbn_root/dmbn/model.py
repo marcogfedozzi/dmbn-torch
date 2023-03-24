@@ -35,7 +35,7 @@ class DMBN(nn.Module):
         self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
         self.verbose = verbose
         self.counter = 0
-        self.warmup = warmup
+        self.warmup  = warmup
 
         self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
         self.variance_layers = []
@@ -163,6 +163,20 @@ class DMBN(nn.Module):
         if self.hot: return
         
         self._gradnone_variance_layers_()
+    
+    def get_extra_state(self):
+        # state =  super().get_extra_state()
+        state = {"counter": self.counter, "warmup": self.warmup}
+        return state
+    
+    def set_extra_state(self, state):
+        self.counter    = state.get("counter", 0)
+        self.warmup     = state.get("warmup", 0)
+        # freeze if needed, after properly initializing
+        # the counter 
+        if not self.hot:    self.freeze_variance_layers()
+        else:               self.unfreeze_variance_layers()
+
 
 
 def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
@@ -175,6 +189,11 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
 
     n_rows = 4
     n_cols = target_frames.shape[1]
+    def _normalize_(t: torch.Tensor):
+        t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu()
+        t_ -= t_.min(dim=2, keepdim=True)[0]
+        t_ /= t_.max(dim=2, keepdim=True)[0]
+        return t_.reshape(t.shape)
 
     def plot_frames(axs, frames, time, frame_name=""):
         for ax, frame, t in zip(axs, frames, time):
@@ -197,6 +216,9 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
                 t_ = frames[:,-1].view((frames.shape[0], -1))[:,0] 
             else:
                 t_ = time_seq
+                
+            if frame_name=='G_v':
+                frames = _normalize_(frames)
             plot_frames(axs, frames, t_, frame_name)
 
         if savepath:
@@ -210,7 +232,7 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
 
     target_joints = target_joints[:generated_joints.shape[0]]
     n_chan = int(generated_joints.shape[-1]//2)
-    target_joints = target_joints[:,:,:n_chan] # TODO: change from 7 to size/2
+    target_joints = target_joints[:,:,:n_chan]
     generated_joints = generated_joints[:,:,:n_chan]
     var_generated_joints = torch.exp(generated_joints[:,:,n_chan:])
     mat = torch.cat((times.unsqueeze(2), target_joints, generated_joints, var_generated_joints), dim=2).cpu().numpy()
@@ -239,7 +261,7 @@ def main():
 
     PROFILE_        = False
     PRINT_MODEL_    = False
-    EPOCHS = 6
+    EPOCHS = 100
 
     torch.set_default_dtype(torch.float32)
     torch.set_default_tensor_type(torch.FloatTensor)
@@ -256,7 +278,7 @@ def main():
     dp = DatasetParams()
 
     train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-        *dp("BAIR", "DEFAULT"),
+        *dp("DMBN", "DEFAULT"),
             mod_names=("frame", "joint"), 
             num_workers=4, data_rel='.')
 
@@ -267,7 +289,7 @@ def main():
         model_size="large",
         verbose=True, 
         split_heads=True, 
-        warmup=3).to(device, dtype=torch.float32)
+        warmup=50).to(device, dtype=torch.float32)
     
     if PRINT_MODEL_:
         print("############################")
@@ -385,7 +407,7 @@ def main():
 
     print(f"[DEBUG] mean value in frames: " + \
             f"TGT[{target['frame'].detach().clone().mean().item():.2f}] vs " + \
-            f"GEN[{y_hat['frame'].detach().clone().mean().item():.2f}]"
+            f"GEN[{y_hat['frame'][:,:,:3].detach().clone().mean().item():.2f}]"
         )
 
     n_c = int(y_hat["joint"].shape[2])//2

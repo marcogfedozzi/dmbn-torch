@@ -128,7 +128,12 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 								out_channels=self.output_size[0]//2, # channel first
 								kernel_size=dec_conv_kernel_size,
 								padding="same", bias=True),
-						nn.Tanh
+						nn.Tanh,
+						partial(nn.Conv2d,
+								in_channels=self.output_size[0]//2,
+								out_channels=self.output_size[0]//2, # channel first
+								kernel_size=dec_conv_kernel_size,
+								padding="same", bias=True)
 					)
 				}
 			)
@@ -184,13 +189,16 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 					"mean":
 					(   # Mean
 						partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
+						nn.Tanh,
+						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True),
 						# NOTE: could use a Tanh and rescale it between [-pi, +pi] for joint angles,
 						# [0,1] for eef position
 					),
 					"psvar":
 					(   # Variance
 						partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
-						nn.Tanh
+						nn.Tanh,
+						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True),
 					)
 				}
 			)
@@ -310,7 +318,6 @@ class DMBNLoss():
 
 			# Reduce
 			l_ = self._reduce_loss_(l_)
-			l_.retain_grad()
 
 			loss.add_(l_.mul(w))
 		
