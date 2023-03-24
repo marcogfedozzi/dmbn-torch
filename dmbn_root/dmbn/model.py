@@ -1,17 +1,13 @@
-__all__ = ["DMBN", "plot_observed_target_generated", "save_joints_target_generated"]
+__all__ = ["DMBN"]
 
 def __dir__():
     return __all__
 
 import torch
 import torch.nn as nn
-import numpy as np
-import csv
-
 from typing import Dict, List, Union
 
 import matplotlib.pyplot as plt
-import os
 from functools import partial
 plt.ion()
 
@@ -176,79 +172,6 @@ class DMBN(nn.Module):
         # the counter 
         if not self.hot:    self.freeze_variance_layers()
         else:               self.unfreeze_variance_layers()
-
-
-
-def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
-    """
-    One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
-    """
-
-    target_frames = target_frames[:generated_frames.shape[0]]
-    assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
-
-    n_rows = 4
-    n_cols = target_frames.shape[1]
-    def _normalize_(t: torch.Tensor):
-        t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu()
-        t_ -= t_.min(dim=2, keepdim=True)[0]
-        t_ /= t_.max(dim=2, keepdim=True)[0]
-        return t_.reshape(t.shape)
-
-    def plot_frames(axs, frames, time, frame_name=""):
-        for ax, frame, t in zip(axs, frames, time):
-            frame = frame[:3].to(device="cpu").permute((1,2,0))
-            ax.set_title(f"{frame_name}_{t.item():.2f}", fontsize=8)
-            ax.set_xticks([])
-            ax.set_yticks([])
-            ax.imshow(frame)
-        for i in range(len(frames), len(axs)):
-            axs[i].remove()
-
-    for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, times)):
-
-        fig, axes = plt.subplots(n_rows, n_cols)
-        fig.suptitle(f"{title_prefix} - batch {b}")
-        axes = np.asarray(axes).reshape((n_rows, n_cols))
-        generated_var_seq = torch.nn.functional.normalize(torch.exp(generated_frame_seq[:,3:]), p=0, dim=1)
-        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), ("O", "T", "G_m", "G_v")):
-            if frame_name=="O":
-                t_ = frames[:,-1].view((frames.shape[0], -1))[:,0] 
-            else:
-                t_ = time_seq
-                
-            if frame_name=='G_v':
-                frames = _normalize_(frames)
-            plot_frames(axs, frames, t_, frame_name)
-
-        if savepath:
-            os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
-            fig.savefig(os.path.join(savepath,title_prefix,str(b)))
-            plt.close('all')
-
-    #plt.show(block=True) # <- not needed as we set interactive mode
-
-def save_joints_target_generated(generated_joints, target_joints, times, savepath, dirname="tmp"):
-
-    target_joints = target_joints[:generated_joints.shape[0]]
-    n_chan = int(generated_joints.shape[-1]//2)
-    target_joints = target_joints[:,:,:n_chan]
-    generated_joints = generated_joints[:,:,:n_chan]
-    var_generated_joints = torch.exp(generated_joints[:,:,n_chan:])
-    mat = torch.cat((times.unsqueeze(2), target_joints, generated_joints, var_generated_joints), dim=2).cpu().numpy()
-
-    header = ["time", 
-              *[f"tgt_j_{i}"        for i in range(n_chan)], 
-              *[f"gen_j_{i}"        for i in range(n_chan)], 
-              *[f"var_gen_j_{i}"    for i in range(n_chan)]]
-
-    assert generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
-    with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
-        wrtr = csv.writer(f)
-        wrtr.writerow(header)
-        for jnt_seq in mat:
-            wrtr.writerows(jnt_seq)
-
     
 def main():
     import os
@@ -258,6 +181,7 @@ def main():
     from dmbn.dataset.configs import DatasetParams
     from contextlib import nullcontext
     from functools import partial
+    from dmbn.visualize import save_joints_target_generated, plot_observed_target_generated
 
     PROFILE_        = False
     PRINT_MODEL_    = False
