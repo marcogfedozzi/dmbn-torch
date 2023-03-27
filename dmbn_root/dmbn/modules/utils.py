@@ -25,7 +25,9 @@ DATA_TYPE_ = torch.float32
 # without propagating them in parallel until the end.
 
 def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
-		return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i], device=device, dtype=torch.long).requires_grad_(False)
+		starts = torch.arange(len(time_per_batch))*pad_time_len
+		ranges = [torch.arange(s, s + t) for s, t in zip(starts, time_per_batch)]
+		return torch.cat(ranges).to(device)
 		
 def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
 		return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones

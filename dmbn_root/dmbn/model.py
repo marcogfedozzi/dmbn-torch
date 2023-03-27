@@ -240,7 +240,6 @@ def main():
 	optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-2)
 	#optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-
 	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 10, 'joint':1.0})
 	
 
