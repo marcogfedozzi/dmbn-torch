@@ -223,6 +223,14 @@ def main():
 		verbose=True, 
 		split_heads=True, 
 		warmup=50).to(device, dtype=torch.float32)
+
+	try:
+		model = torch.compile(model, backend='eager', mode='reduce-overhead', dynamic=True)
+		#torch._dynamo.config.log_level=logging.INFO
+		#torch._dynamo.config.verbose=True
+		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
+	except AttributeError as e:
+		print(f"Unable to compile the model, will fall back to eager execution. {e}")
 	
 	if PRINT_MODEL_:
 		print("############################")
@@ -241,7 +249,7 @@ def main():
 	#optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
 
-	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 10, 'joint':1.0})
+	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 1.0, 'joint':1.0})
 	
 
 	# with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
