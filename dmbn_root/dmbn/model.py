@@ -229,7 +229,7 @@ def main():
 		import torch._dynamo as dynamo
 
 		model = torch.compile(model, mode='reduce-overhead')
-		torch._dynamo.config.log_level=logging.WARN
+		#torch._dynamo.config.log_level=logging.WARN
 		#torch._dynamo.config.verbose=True
 		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
 	except AttributeError as e:
@@ -319,7 +319,7 @@ def main():
 					title_prefix=str(epoch))
 	
 	if compiled:
-		explanation, out_guards, graphs, ops_per_graph = dynamo.explain(
+		explanation, out_guards, graphs, ops_per_graph, _, __ = dynamo.explain(
 			model, observation, observation_lens, query_times, target_lens)
 		print(f"Graph braks explanation: {explanation}")
 	
