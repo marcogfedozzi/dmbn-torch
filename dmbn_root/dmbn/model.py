@@ -210,7 +210,7 @@ def main():
 	dp = DatasetParams()
 
 	train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-		*dp("DMBN", "DEFAULT"),
+		*dp("DMBN", "TEST"),
 			mod_names=("frame", "joint"), 
 			num_workers=4, data_rel='.')
 
@@ -229,8 +229,8 @@ def main():
 		import torch._dynamo as dynamo
 
 		model = torch.compile(model, mode='reduce-overhead')
-		torch._dynamo.config.log_level=logging.INFO
-		torch._dynamo.config.verbose=True
+		torch._dynamo.config.log_level=logging.WARN
+		#torch._dynamo.config.verbose=True
 		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
 	except AttributeError as e:
 		print(f"Unable to compile the model, will fall back to eager execution. {e}")
@@ -255,7 +255,6 @@ def main():
 
 	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 1.0, 'joint':1.0})
 	
-
 	# with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
 	# print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
 	
@@ -311,7 +310,7 @@ def main():
 
 			model.warm()
 
-			if epoch%20 == 0 or (epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1):
+			if epoch%20 == 0 or ((epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1) and EPOCHS>10):
 				plot_observed_target_generated(
 					observation["frame"].detach().clone(), 
 					y_hat["frame"].detach().clone(), 

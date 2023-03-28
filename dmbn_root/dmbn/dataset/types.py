@@ -17,6 +17,7 @@ class DatasetEnum(Enum):
 class TrainingEnum(Enum):
     DEFAULT = 	auto()
     FULLDS  =	auto()
+    TEST    =	auto()
 
 class ImageTEnum(Enum):
     Default = 	auto()
