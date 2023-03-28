@@ -144,7 +144,6 @@ class DMBN(nn.Module):
 		self.apply(_iv_)
 		self.base_layers = list(set(self.base_layers) - set(self.mean_layers) - set(self.variance_layers)) # inelegant but works
 
-	
 	@property
 	def hot(self):
 		return self.counter >= self.warmup
@@ -181,6 +180,10 @@ class DMBN(nn.Module):
 		# the counter 
 		if not self.hot:    self.freeze_variance_layers()
 		else:               self.unfreeze_variance_layers()
+	
+	def load_state_dict(self, state_dict, strict: bool = True):
+		super().load_state_dict(state_dict, strict)
+		if not self.hot: self.freeze_variance_layers()
 	
 def main():
 	import os
