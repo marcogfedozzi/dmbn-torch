@@ -6,6 +6,7 @@ def __dir__():
 import torch
 import torch.nn as nn
 from typing import Dict, List, Union
+from collections import OrderedDict
 
 import matplotlib.pyplot as plt
 from functools import partial
@@ -34,9 +35,9 @@ class DMBN(nn.Module):
 		self.warmup  = warmup
 
 		self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
-		self.base_layers = []
-		self.mean_layers = []
-		self.variance_layers = []
+		self.base_layers 		= OrderedDict()
+		self.mean_layers 		= OrderedDict()
+		self.variance_layers 	= OrderedDict()
 
 		self.discover_variance_layers()
 		if split_heads:
@@ -119,30 +120,24 @@ class DMBN(nn.Module):
 
 	def _apply_to_variance_layers_(self, op_weight, op_bias):
 		"""Apply operations only on variance layers"""
-		for m in self.variance_layers:
+		for m in self.variance_layers.values():
 			op_weight(m.weight)
 			if m.bias is not None:
 				op_bias(m.bias)
 
 	def discover_variance_layers(self):
 		"""Self-discovery of variance layers"""
-		def _v_(module: nn.Module, layers):
+		m_, v_, b_ = {}, {}, {}
+		for name, module in self.named_modules():
 			if  not isinstance(module, nn.Module) or \
-				not hasattr(module, "weight"): return
-			layers.append(module)
-		
-		base_v_ = partial(_v_, layers=self.base_layers)
-		mean_v_ = partial(_v_, layers=self.mean_layers)
-		var_v_  = partial(_v_, layers=self.variance_layers)
+		 		not hasattr(module, "weight"): continue
+			if  "mean" in name: 	m_[name] = module
+			elif "psvar" in name: 	v_[name] = module
+			else:					b_[name] = module
 
-		def _iv_(m: nn.Module):            
-			for name, module in m.named_children():
-				if "psvar" in name:    	module.apply(var_v_)
-				elif "mean" in name:   	module.apply(mean_v_)
-				else:					module.apply(base_v_)
-
-		self.apply(_iv_)
-		self.base_layers = list(set(self.base_layers) - set(self.mean_layers) - set(self.variance_layers)) # inelegant but works
+		self.base_layers 		= OrderedDict(sorted(b_.items()))
+		self.mean_layers 		= OrderedDict(sorted(m_.items()))
+		self.variance_layers 	= OrderedDict(sorted(v_.items()))
 
 	@property
 	def hot(self):
