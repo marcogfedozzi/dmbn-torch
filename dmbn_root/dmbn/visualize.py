@@ -18,10 +18,12 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     n_rows = 4
     n_cols = target_frames.shape[1]
     def _normalize_(t: torch.Tensor):
-        t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu()
-        t_ -= t_.min(dim=2, keepdim=True)[0]
-        t_ /= t_.max(dim=2, keepdim=True)[0]
-        return t_.reshape(t.shape)
+        t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu().clone()
+        m_ = t_.min(dim=2, keepdim=True)[0]
+        M_ = t_.max(dim=2, keepdim=True)[0]
+        r_ = M_-m_
+        r_[r_==0] = 1.0
+        return (t_-m_).div(r_).reshape(t.shape)
 
     def plot_frames(axs, frames, time, frame_name=""):
         for ax, frame, t in zip(axs, frames, time):
