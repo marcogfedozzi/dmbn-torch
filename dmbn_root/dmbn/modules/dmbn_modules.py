@@ -1,30 +1,30 @@
 __all__ = [
-    "DMBNOriginalFrameFabricator", 
-    "DMBNOriginalJointFabricator", 
-    "DMBNOriginalHiddenFabricator",
-    "DMBNLoss"
-    ]
+	"DMBNOriginalFrameFabricator", 
+	"DMBNOriginalJointFabricator", 
+	"DMBNOriginalHiddenFabricator",
+	"DMBNLoss"
+	]
 
 def __dir__():
-    return __all__
+	return __all__
 
 import torch
 import torch.nn as nn
 
 from dmbn.modules.net_components import (
-    SetRepresenter,
-    SingleModalityFabricator,
-    FrameDecoder, FrameEncoder,
-    JointDecoder, JointEncoder,
-    MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-    HiddenTargetRepresenter,
-    TimeConcat, IdentityTimeEncoder
+	SetRepresenter,
+	SingleModalityFabricator,
+	FrameDecoder, FrameEncoder,
+	JointDecoder, JointEncoder,
+	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
+	HiddenTargetRepresenter,
+	TimeConcat, IdentityTimeEncoder
 )
-    
+	
 from dmbn.modules.utils import (
-    reshape_padded_td, expand_time_indexes,
-    TimeDistributed, BatchNormSequenceGenerator,
-    GroupNormSequenceGenerator, DropoutSequenceGenerator
+	reshape_padded_td, expand_time_indexes,
+	TimeDistributed, BatchNormSequenceGenerator,
+	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
 from dmbn.modules.npf_modules import CNP
@@ -34,233 +34,331 @@ from typing import Dict
 from torch.distributions import Independent, Normal
 
 from functools import partial
-
-
+from collections import OrderedDict
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-    def __init__(self, name, frame_size, embedding_size, merged_size, size="large"):
-        super().__init__(name, frame_size, embedding_size, merged_size)
+	def __init__(self, name, frame_size, embedding_size, merged_size, size="large", split_heads=False):
+		super().__init__(name, frame_size, embedding_size, merged_size)
 
-        kwargs = {}
+		kwargs = {}
 
-         # NOTE: assumed channel-first repr of image, standard in pytorch
-        if size == "small":
-            enc_conv_channels = (self.input_size[0], 32, 64)
-            enc_pool_kernel_size = (8,8)
-            enc_conv_kernel_size = (3,3)
+		 # NOTE: assumed channel-first repr of image, standard in pytorch
+		if size == "small":
+			enc_conv_channels = (self.input_size[0], 32, 64)
+			enc_pool_kernel_size = (8,8)
+			enc_conv_kernel_size = (3,3)
 
-            # kwargs["proj_size"] = enc_conv_channels[-1]
-            # kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-            # flattening now only serves to remove trailing dimensions of size 1
-            dec_usample_conv_channels   = (64, 32)
-            dec_conv_channels           = (16, 8)
-            dec_conv_kernel_size = (3,3)
-            dec_upsample_scale = 8
-        
-        elif size == "large":
-            enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-            enc_pool_kernel_size = (2,2)
-            enc_conv_kernel_size = (3,3)
-            dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
-            dec_conv_channels           = (16, 8)
-            dec_conv_kernel_size = (3,3)
-            dec_upsample_scale = 2
-        
-        else:
-            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
+			# kwargs["proj_size"] = enc_conv_channels[-1]
+			# kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+			# flattening now only serves to remove trailing dimensions of size 1
+			dec_usample_conv_channels   = (64, 32)
+			dec_conv_channels           = (16, 8)
+			dec_conv_kernel_size = (3,3)
+			dec_upsample_scale = 8
+		
+		elif size == "large":
+			enc_conv_channels = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+			enc_pool_kernel_size = (2,2)
+			enc_conv_kernel_size = (3,3)
+			dec_usample_conv_channels   = (256, 128, 128, 64, 64, 32)
+			dec_conv_channels           = (16, 8)
+			dec_conv_kernel_size = (3,3)
+			dec_upsample_scale = 2
+		
+		else:
+			raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
-        proj_size = enc_conv_channels[-1]
-        pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-        
-        self.encoder = SetRepresenter(
-            FrameEncoder(
-                f"{name}-encoder",
-                self.input_size, self.embedding_size,
-                enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
-                conv_layer_params={"bias":False},
-                pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
-                pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
-                proj_size=proj_size,
-                pre_flattener=pre_flattener
-            ),
-            npf_type = CNP,
-            batch_first=True,
-        )
+		proj_size = enc_conv_channels[-1]
+		pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+		
+		self.encoder = SetRepresenter(
+			FrameEncoder(
+				f"{name}-encoder",
+				self.input_size, self.embedding_size,
+				enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
+				conv_layer_params={"bias":False},
+				pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
+				pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
+				proj_size=proj_size,
+				pre_flattener=pre_flattener
+			),
+			npf_type = CNP,
+			batch_first=True,
+		)
 
-        #upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
-        up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
-    
-        unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
+		#upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
+		up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
+	
+		unflattened_merged_shape = (self.merged_size//4, 2, 2) # split the merged repr to a 2D repr with size 2x2 and N channels
 
-        # Unflatten by using a transposed convolution instead of a simple unflatten, 
-        # to decouple the semantic hidden representation (depth-only) with the
-        # positional information
-        unflattener = (
-            partial(
-                nn.Unflatten, 
-                    1, (self.merged_size,1,1)
-            ),
-            partial(
-                nn.ConvTranspose2d, 
-                    self.merged_size, self.merged_size//4, 
-                    kernel_size=3, stride=2, 
-                    padding=1, output_padding=1
-            )
-        )
+		# Unflatten by using a transposed convolution instead of a simple unflatten, 
+		# to decouple the semantic hidden representation (depth-only) with the
+		# positional information
+		unflattener = (
+			partial(
+				nn.Unflatten, 
+					1, (self.merged_size,1,1)
+			),
+			partial(
+				nn.ConvTranspose2d, 
+					self.merged_size, self.merged_size//4, 
+					kernel_size=3, stride=2, 
+					padding=1, output_padding=1
+			)
+		)
+		if not split_heads:
+			final_heads = None
+		else:
+			final_heads = OrderedDict(
+				{   
+					"mean":
+					(
+						partial(nn.Conv2d,
+								in_channels=dec_conv_channels[-1],
+								out_channels=self.output_size[0]//2, # channel first
+								kernel_size=dec_conv_kernel_size,
+								padding="same", bias=True),
+						nn.Sigmoid
+					),
+					"psvar": # "pseudo"-variance, as it could be its log depending on the choice of the loss func
+					( 
+						partial(nn.Conv2d,
+								in_channels=dec_conv_channels[-1],
+								out_channels=self.output_size[0]//2, # channel first
+								kernel_size=dec_conv_kernel_size,
+								padding="same", bias=True),
+						nn.Tanh,
+						partial(nn.Conv2d,
+								in_channels=self.output_size[0]//2,
+								out_channels=self.output_size[0]//2, # channel first
+								kernel_size=dec_conv_kernel_size,
+								padding="same", bias=True)
+					)
+				}
+			)
 
-        self.decoder = TimeDistributed(
-            FrameDecoder(
-                f"{name}-decoder",
-                unflattened_merged_shape, self.output_size,
-                dec_usample_conv_channels, dec_conv_kernel_size,
-                dec_conv_channels,
-                unflattener=unflattener,
-                upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
-                upsample_linear=up_linear,
-                #upsample_post_activation=(upsampler,),
-                conv_layer_params={"bias":False},
-                pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
-                
-            ),
-            batch_first=True
-        )
+		self.decoder = TimeDistributed(
+			FrameDecoder(
+				f"{name}-decoder",
+				unflattened_merged_shape, self.output_size,
+				dec_usample_conv_channels, dec_conv_kernel_size,
+				dec_conv_channels,
+				unflattener=unflattener,
+				upsample_pre_activation=(GroupNormSequenceGenerator(dec_usample_conv_channels),),
+				upsample_linear=up_linear,
+				#upsample_post_activation=(upsampler,),
+				conv_layer_params={"bias":False},
+				pre_activation=(GroupNormSequenceGenerator(dec_conv_channels),),
+				final_heads=final_heads
+			),
+			batch_first=True
+		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-    def __init__(self, name, joint_size, embedding_size, merged_size, size="large"):
-        super().__init__(name, joint_size, embedding_size, merged_size)
+	def __init__(self, name, joint_size, embedding_size, merged_size, size="large", split_heads=False):
+		super().__init__(name, joint_size, embedding_size, merged_size)
 
-        if size == "small":
-            enc_fcn_features = (self.input_size[0], 32, 64)
-            dec_fcn_features = (64, 32)
-        elif size == "large":
-            enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
-            dec_fcn_features = (512, 216, 128, 32)
-        else:
-            raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
+		if size == "small":
+			enc_fcn_features = (self.input_size[0], 32, 64)
+			dec_fcn_features = (64, 32)
+		elif size == "large":
+			enc_fcn_features = (self.input_size[0], 32, 64, 64, 128, 128, 256)
+			dec_fcn_features = (512, 216, 128, 32)
+		else:
+			raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 
-        self.encoder = SetRepresenter(
-            module=JointEncoder(
-                f"{name}-encoder",
-                self.input_size, self.embedding_size,
-                enc_fcn_features, 
-                linear_layer_params={"bias":False},
-                pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
-                pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
-            ),
-            npf_type = CNP,
-            batch_first=True
-        )     
-        self.decoder = TimeDistributed(
-            JointDecoder(
-                f"{name}-decoder",
-                self.merged_size, self.output_size,
-                dec_fcn_features,
-                linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, dec_fcn_features),)
-            ),
-            batch_first=True
-        )
+		self.encoder = SetRepresenter(
+			module=JointEncoder(
+				f"{name}-encoder",
+				self.input_size, self.embedding_size,
+				enc_fcn_features, 
+				linear_layer_params={"bias":False},
+				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
+				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
+			),
+			npf_type = CNP,
+			batch_first=True
+		)
+
+		if not split_heads:
+			final_heads = None
+		else:
+			final_heads = OrderedDict(
+				{
+					"mean":
+					(   # Mean
+						partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
+						nn.Tanh,
+						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True),
+						# NOTE: could use a Tanh and rescale it between [-pi, +pi] for joint angles,
+						# [0,1] for eef position
+					),
+					"psvar":
+					(   # Variance
+						partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
+						nn.Tanh,
+						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True),
+					)
+				}
+			)
+		self.decoder = TimeDistributed(
+			JointDecoder(
+				f"{name}-decoder",
+				self.merged_size, self.output_size,
+				dec_fcn_features,
+				linear_layer_params={"bias":False}, pre_activation=(BatchNormSequenceGenerator(1, dec_fcn_features),),
+				final_heads=final_heads
+			),
+			batch_first=True
+		)
 
 class DMBNOriginalHiddenFabricator():
-    def __init__(self, name, hidden_size, output_size):
-        self.name = name
-        self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
-        self.hidden_repr = TimeDistributed(
-            HiddenTargetRepresenter(
-                hidden_size, output_size,
-                time_joiner=TimeConcat(),
-                time_encoder=IdentityTimeEncoder()),
-            batch_first=True
-            )
-    
-    def __call__(self):
-        return self.mm_merger, self.hidden_repr
-    
+	def __init__(self, name, hidden_size, output_size):
+		self.name = name
+		self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
+		self.hidden_repr = TimeDistributed(
+			HiddenTargetRepresenter(
+				hidden_size, output_size,
+				time_joiner=TimeConcat(),
+				time_encoder=IdentityTimeEncoder()),
+			batch_first=True
+			)
+	
+	def __call__(self):
+		return self.mm_merger, self.hidden_repr
+	
 class MVND():
-    """
-    See https://github.com/pytorch/pytorch/issues/73582
-    """
+	"""
+	See https://github.com/pytorch/pytorch/issues/73582
+	"""
 
-    def __init__(self, dim_to_keep=2):
-        """
-        dim_to_keep = 1: consider only batch and time as independent (teoretically correct, numerically less stable)
-        """
+	def __init__(self, dim_to_keep=2):
+		"""
+		dim_to_keep = 1: consider only batch and time as independent (teoretically correct, numerically less stable)
+		"""
 
-        self.d2k = dim_to_keep
-        
-    def __call__(self, mean, target, var):
-        c_ = torch.as_tensor(mean.shape[self.d2k:]).prod() # normalizing factor taking into account the dimension of the generated value
-        return -Independent(Normal(mean, var.sqrt()), mean.dim()-self.d2k).log_prob(target).div(c_)
-    
-        # mean.dim()-1 is used to consider the generated elements independent 
-        # on the first dimension (combination of batch and time)
+		self.d2k = dim_to_keep
+		
+	def __call__(self, mean, target, var):
+		c_ = torch.as_tensor(mean.shape[self.d2k:]).prod() # normalizing factor taking into account the dimension of the generated value
+		return -Independent(Normal(mean, var.sqrt()), mean.dim()-self.d2k).log_prob(target).div(c_)
+	
+		# mean.dim()-1 is used to consider the generated elements independent 
+		# on the first dimension (combination of batch and time)
 
 class DMBNLoss():
-    def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log"):
-        """
-        GaussianNLLLoss with weights for each modality and custom reduction
-        """
+	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
+	      			over_channel_op="mean", over_batch_time_op="mean"):
+		"""
+		GaussianNLLLoss with weights for each modality and custom reduction
+		"""
 
-        self.criterion              = MVND(1) if criterion_type=="mvnd" else nn.GaussianNLLLoss(reduction="none")
-        self.weights                = weights
-        self.over_channel_op_       = torch.mean
-        self.over_batch_time_op_    = torch.mean
-        self.variance_processer     = torch.exp if variance_type=="log" else torch.nn.functional.softplus
+		self.criterion_type 		= criterion_type
+		self.over_batch_time_op_	= over_batch_time_op
+		self.over_channel_op_		= over_channel_op
+		self.weights                = weights
+		self.warmup                 = warmup
 
-    
-    def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
-        """
-        This function can work on sequences of targets/ outputs in case
-        of multiple reconstructions
-        """
+		self.counter                = 0
+		self.criterion              = MVND(1) 		if criterion_type=="mvnd" 		else nn.GaussianNLLLoss(reduction="none")
+		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
+		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
+		self.variance_processer     = torch.exp 	if variance_type=="log" 		else torch.nn.functional.softplus
 
-        loss = torch.zeros((1,), device=next(iter(output.values())).device)
-        tot_w = 0
+	def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
+		"""
+		This function can work on sequences of targets/ outputs in case
+		of multiple reconstructions
+		"""
 
-        for mod in output.keys():
-            out = output[mod]
-            tgt = target[mod]
-            w   = self.weights.get(mod, 1.0)
-            tot_w += w
+		loss = torch.zeros((1,), device=next(iter(output.values())).device)
+		tot_w = 0
 
-            # if target has the temporal dimension whilst
-            # output does not add back in the time dimension
-            # print(out.shape, tgt.shape)
+		gain_ = 1.0 if self.hot else 2.0
 
-            if out.dim() < tgt.dim():
-                out = out.unsqueeze(1)
-            
-            # TimeDistribution of the generated and target tensors, removing time-padding
-            idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
-            td_tgt = reshape_padded_td(tgt, idx)
-            td_out = reshape_padded_td(out, idx)
-            # WARN: the reshaped tensors lost the first dimension
-            # [bt, c, (w, h)]
+		for mod in output.keys():
+			out = output[mod]
+			tgt = target[mod]
+			w   = self.weights.get(mod, 1.0)
+			tot_w += w
 
-            ch_size = td_out.shape[1]//2
+			# if target has the temporal dimension whilst
+			# output does not add back in the time dimension
+			# print(out.shape, tgt.shape)
 
-            # size [bt,c//2,(w,h)]
-            mean_       = td_out[:,:ch_size]
-            pseudo_var_    = td_out[:,ch_size:]
+			if out.dim() < tgt.dim():
+				out = out.unsqueeze(1)
+			
+			# TimeDistribution of the generated and target tensors, removing time-padding
+			idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
+			td_tgt = reshape_padded_td(tgt, idx)
+			td_out = reshape_padded_td(out, idx)
+			# WARN: the reshaped tensors lost the first dimension
+			# [bt, c, (w, h)]
 
-            # size [bt,c-1,(w,h)], remove time channel
-            tgt_        = td_tgt[:,:ch_size]
+			ch_size = td_out.shape[1]//2
 
-            l_ = self.criterion(mean_, tgt_, self.variance_processer(pseudo_var_))
+			# size [bt,c//2,(w,h)]
+			mean_       = td_out[:,:ch_size]
 
-            # Reduce
-            l_ = self._reduce_loss_(l_)
+			# detaching makes it so that the backprop will not
+			# update the weights depending on the variance
+			# NOTE: is this different from freezing the weights?
+			if not self.hot:
+				pseudo_var_    = td_out[:,ch_size:].detach()
+			else:            
+				pseudo_var_    = td_out[:,ch_size:]
+				pseudo_var_.requires_grad_(True)
+				   
+			# size [bt,c-1,(w,h)], remove time channel
+			tgt_        = td_tgt[:,:ch_size]
 
-            loss.add_(l_.mul(w))
-        
-        return loss.div_(tot_w)
-    
-    def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:
-        """
-        Sum across channels and support, average across batch and time.
-        """
-        return self.over_batch_time_op_(
-            self.over_channel_op_(
-                loss, dim=list(range(1,loss.dim()))
-                )
-            )    
+			l_ = self.criterion(mean_, tgt_, self.variance_processer(pseudo_var_))
+
+			# Reduce
+			l_ = self._reduce_loss_(l_)
+
+			loss.add_(l_.mul(w))
+		
+		return loss.mul(gain_).div_(tot_w)
+
+	def step(self):
+		"""Excplicit call to step allows either sample- or batch-referred warmup"""
+		self.counter += 1
+	
+	def load_state_dict(self, state_dict):
+		"""
+		Given the possible warmup, this element is stateful and needs
+		therefore to be saved and restored.
+		"""
+
+		for k, v in state_dict.items():
+			self.__setattr__(k, v)
+	
+	@property
+	def hot(self):
+		return self.counter > self.warmup
+
+	def state_dict(self):
+		return {
+			"criterion_type": 		self.criterion_type,
+			"over_batch_time_op": 	self.over_batch_time_op_,
+			"over_channel_op": 		self.over_channel_op_,
+			"weights": 				self.weights, 
+			"warmup": 				self.warmup 
+		}
+
+	
+	def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:
+		"""
+		Sum across channels and support, average across batch and time.
+		"""
+		return self.over_batch_time_op_(
+			self.over_channel_op_(
+				loss, dim=list(range(1,loss.dim()))
+				)
+			)   
+
+
+

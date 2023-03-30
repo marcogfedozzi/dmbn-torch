@@ -1,6 +1,4 @@
 __all__ = ["EarlyStopper", "EMAEarlyStopper"]
-import copy
-
 
 class EarlyStopper():
 	"""
