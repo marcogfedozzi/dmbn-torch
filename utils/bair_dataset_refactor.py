@@ -6,7 +6,6 @@ import csv
 # import re
 from PIL import Image
 import matplotlib.pyplot as plt
-plt.ion()
 
 
 TOP_VIEW=False
@@ -123,6 +122,8 @@ def get_all_files(root):
 
 
 def main():
+    plt.ion()
+
     global VERBOSE_, SAVE_, PLOT_
     out_data_dir = os.path.join("data", "data_bair")
 

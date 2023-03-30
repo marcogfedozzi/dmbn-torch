@@ -6,10 +6,10 @@ def __dir__():
 import torch
 import torch.nn as nn
 from typing import Dict, List, Union
+from collections import OrderedDict
 
 import matplotlib.pyplot as plt
 from functools import partial
-plt.ion()
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
@@ -34,9 +34,9 @@ class DMBN(nn.Module):
 		self.warmup  = warmup
 
 		self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
-		self.base_layers = []
-		self.mean_layers = []
-		self.variance_layers = []
+		self.base_layers 		= OrderedDict()
+		self.mean_layers 		= OrderedDict()
+		self.variance_layers 	= OrderedDict()
 
 		self.discover_variance_layers()
 		if split_heads:
@@ -119,32 +119,25 @@ class DMBN(nn.Module):
 
 	def _apply_to_variance_layers_(self, op_weight, op_bias):
 		"""Apply operations only on variance layers"""
-		for m in self.variance_layers:
+		for m in self.variance_layers.values():
 			op_weight(m.weight)
 			if m.bias is not None:
 				op_bias(m.bias)
 
 	def discover_variance_layers(self):
 		"""Self-discovery of variance layers"""
-		def _v_(module: nn.Module, layers):
+		m_, v_, b_ = {}, {}, {}
+		for name, module in self.named_modules():
 			if  not isinstance(module, nn.Module) or \
-				not hasattr(module, "weight"): return
-			layers.append(module)
-		
-		base_v_ = partial(_v_, layers=self.base_layers)
-		mean_v_ = partial(_v_, layers=self.mean_layers)
-		var_v_  = partial(_v_, layers=self.variance_layers)
+		 		not hasattr(module, "weight"): continue
+			if  "mean" in name: 	m_[name] = module
+			elif "psvar" in name: 	v_[name] = module
+			else:					b_[name] = module
 
-		def _iv_(m: nn.Module):            
-			for name, module in m.named_children():
-				if "psvar" in name:    	module.apply(var_v_)
-				elif "mean" in name:   	module.apply(mean_v_)
-				else:					module.apply(base_v_)
+		self.base_layers 		= OrderedDict(sorted(b_.items()))
+		self.mean_layers 		= OrderedDict(sorted(m_.items()))
+		self.variance_layers 	= OrderedDict(sorted(v_.items()))
 
-		self.apply(_iv_)
-		self.base_layers = list(set(self.base_layers) - set(self.mean_layers) - set(self.variance_layers)) # inelegant but works
-
-	
 	@property
 	def hot(self):
 		return self.counter >= self.warmup
@@ -182,19 +175,26 @@ class DMBN(nn.Module):
 		if not self.hot:    self.freeze_variance_layers()
 		else:               self.unfreeze_variance_layers()
 	
+	def load_state_dict(self, state_dict, strict: bool = True):
+		super().load_state_dict(state_dict, strict)
+		if not self.hot: self.freeze_variance_layers()
+	
 def main():
 	import os
-	from torchviz import make_dot
+	#from torchviz import make_dot
 	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
 	from dmbn.modules import DMBNLoss
 	from dmbn.dataset.configs import DatasetParams
 	from contextlib import nullcontext
 	from functools import partial
 	from dmbn.visualize import save_joints_target_generated, plot_observed_target_generated
+	import logging
+	plt.ion()
+
 
 	PROFILE_        = False
 	PRINT_MODEL_    = False
-	EPOCHS = 100
+	EPOCHS = 1
 
 	torch.set_default_dtype(torch.float32)
 	torch.set_default_tensor_type(torch.FloatTensor)
@@ -211,7 +211,7 @@ def main():
 	dp = DatasetParams()
 
 	train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-		*dp("DMBN", "DEFAULT"),
+		*dp("DMBN", "TEST"),
 			mod_names=("frame", "joint"), 
 			num_workers=4, data_rel='.')
 
@@ -223,14 +223,20 @@ def main():
 		verbose=True, 
 		split_heads=True, 
 		warmup=50).to(device, dtype=torch.float32)
+	
+	compiled = False
 
 	try:
-		model = torch.compile(model, backend='eager', mode='reduce-overhead', dynamic=True)
-		#torch._dynamo.config.log_level=logging.INFO
+		import torch._dynamo as dynamo
+
+		model = torch.compile(model, mode='reduce-overhead')
+		#torch._dynamo.config.log_level=logging.WARN
 		#torch._dynamo.config.verbose=True
 		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
 	except AttributeError as e:
 		print(f"Unable to compile the model, will fall back to eager execution. {e}")
+	else:
+		compiled = True
 	
 	if PRINT_MODEL_:
 		print("############################")
@@ -248,10 +254,8 @@ def main():
 	optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-2)
 	#optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-
 	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 1.0, 'joint':1.0})
 	
-
 	# with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
 	# print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
 	
@@ -307,13 +311,18 @@ def main():
 
 			model.warm()
 
-			if epoch%20 == 0 or (epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1):
+			if epoch%20 == 0 or ((epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1) and EPOCHS>10):
 				plot_observed_target_generated(
 					observation["frame"].detach().clone(), 
 					y_hat["frame"].detach().clone(), 
 					target["frame"].detach().clone(), 
 					query_times.detach().clone(), 
 					title_prefix=str(epoch))
+	
+	if compiled:
+		explanation, out_guards, graphs, ops_per_graph, _, __ = dynamo.explain(
+			model, observation, observation_lens, query_times, target_lens)
+		print(f"Graph braks explanation: {explanation}")
 	
 	print(query_times)
 	
@@ -332,8 +341,8 @@ def main():
 	print("##############################")
 		
 	os.makedirs("graph_renders", exist_ok=True)
-	make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
-	make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
+	#make_dot(y_hat["frame"], params=dict(list(model.named_parameters()))).render("graph_renders/frame_torchviz", format="png")
+	#make_dot(y_hat["joint"], params=dict(list(model.named_parameters()))).render("graph_renders/joint_torchviz", format="png")
 
 	print(y_hat["frame"].shape)
 	print(y_hat["joint"].shape)
@@ -342,7 +351,7 @@ def main():
 	
 
 	print(f"Loss: {loss} [{loss.shape}]")
-	make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
+	#make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
 
 	####
 
