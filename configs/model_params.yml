@@ -1,0 +1,5 @@
+!ModelParams
+
+name: dmbn
+merged_size: 1024
+split_head: True

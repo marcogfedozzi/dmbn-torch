@@ -1,4 +1,4 @@
-__all__ = ["CheckpointManager", "get_training_params"]
+__all__ = ["CheckpointManager", "get_training_params", "get_model_params"]
 
 import yaml
 from enum import Enum, auto
@@ -57,6 +57,14 @@ class TrainingParams(yaml.YAMLObject):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}: ({self.epochs} {self.warmup} {self.checkpoints})"
 
+class ModelParams(yaml.YAMLObject):
+    yaml_tag = u'!ModelParams'
+
+    def __init__(self, name, merged_size, split_head):
+        self.name = name
+        self.merged_size = merged_size
+        self.split_head = split_head
+
 
 class CheckpointManager():
     def __init__(self, checkpoints, start_epoch = 0, to_save = True):
@@ -65,7 +73,6 @@ class CheckpointManager():
         self.epoch = start_epoch
         self.status = {}
         self.kwargs = {}
-        print(self.checkpoints)
     
     def set_context(self, **kwargs):
         self.kwargs.update(kwargs)
@@ -116,6 +123,13 @@ def get_training_params(datapath, to_save=True):
     cp = CheckpointManager(tp.get_checkpoints(), to_save=to_save)
 
     return tp.epochs, tp.warmup, cp
+
+
+def get_model_params(datapath):
+    with open(datapath, 'r') as f:
+        tp = yaml.load(f, yaml.Loader)
+    
+    return tp.name, tp.merged_size, tp.split_head
 
     
 def main():

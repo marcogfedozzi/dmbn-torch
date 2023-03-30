@@ -13,23 +13,27 @@ from functools import partial
 
 
 def get_last_checkpoint(model_name, path):
-		max_ep = 0
-		if not os.path.exists(path): return None
-		
-		for mod_name in os.listdir(path):
-			try:
-				# "name_epXYZ.tar"
-				ep = int(mod_name.split(f"{model_name}_ep")[1].split(".")[0])
-			except (IndexError,  ValueError):
-				continue
-		
-			if ep > max_ep:
-				max_ep = ep
-		
-		return f"{model_name}_ep{max_ep}.tar" if max_ep > 0 else None
+	"""Retrieve the latest-saved version of a model with `model_name` name"""
+
+	max_ep = 0
+	if not os.path.exists(path): return None
+	
+	for mod_name in os.listdir(path):
+		try:
+			# "name_epXYZ.tar"
+			ep = int(mod_name.split(f"{model_name}_ep")[1].split(".")[0])
+		except (IndexError,  ValueError):
+			continue
+	
+		if ep > max_ep:
+			max_ep = ep
+	
+	return os.path.join(path, f"{model_name}_ep{max_ep}.tar") if max_ep > 0 else None
 
 
 def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler=None):
+	"""Save the current status of stateful operators"""
+
 	model_name = f"{model.name}_ep{epoch}.tar"
 
 	os.makedirs(save_dir, exist_ok=True)
@@ -38,16 +42,18 @@ def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, crit
 	if lr_scheduler is not None:	lr_sd = lr_scheduler.state_dict()
 
 	torch.save({
-							'epoch': 						epoch,
-							'loss': 							loss,
-							'model_state_dict': 		model.state_dict(),
-							'optimizer_state_dict': 	optimizer.state_dict(),
-							'early_stopper_state_dict': early_stopper.state_dict(),
-							'criterion_state_dict': 				criterion.state_dict(),
-							'lr_scheduler_state_dict': 				lr_sd
-							}, os.path.join(save_dir, model_name))
+		'epoch': 					epoch,
+		'loss': 					loss,
+		'model_state_dict': 		model.state_dict(),
+		'optimizer_state_dict': 	optimizer.state_dict(),
+		'early_stopper_state_dict': early_stopper.state_dict(),
+		'criterion_state_dict': 	criterion.state_dict(),
+		'lr_scheduler_state_dict': 	lr_sd
+	}, os.path.join(save_dir, model_name))
 
 def print_stats(model, train_dl, optimizer, criterion):
+	"""Print simple statistics on the target and generated signals"""
+
 	observation, target, _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
 
 	loss, y_hat, _, = _get_loss_(
@@ -62,28 +68,27 @@ def print_stats(model, train_dl, optimizer, criterion):
 	td_gen = td_gen.reshape((td_gen.shape[0], -1))
 
 	print(f"[DEBUG] mean value in frames: " + \
-					f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
-					f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
-					f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
-			)
+			f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
+			f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
+			f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
+	)
 	print(f"[DEBUG] max value in frames: " + \
-					f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
-					f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
-					f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
-			)
-
-
+			f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
+			f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
+			f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
+	)
 
 def load_checkpoint(
-		model_name, save_dir,
+		model_saved_name,
 		model, optimizer, early_stopper, criterion, lr_scheduler=None):
+	"""
+	Reload the state dicts of stateful operators from a saved file
+	"""
 	
-	model_name = get_last_checkpoint(model_name, save_dir)
-	print(f"## Loaded {model_name} checkpoint ##")
-	checkpoint = torch.load(os.path.join(save_dir, model_name))
+	print(f"## Loaded {os.path.split(model_saved_name)[1]} checkpoint ##")
+	checkpoint = torch.load(model_saved_name)
 	start_epoch = checkpoint['epoch']
 	loss = checkpoint['loss']
-	#model.load_state_dict(_rename_compiled_model_keys_(checkpoint['model_state_dict']))
 	model.load_state_dict(_rename_compiled_model_keys_(checkpoint['model_state_dict']))
 	optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
 	early_stopper.load_state_dict(checkpoint.get('early_stopper_state_dict', {}))
@@ -100,6 +105,8 @@ def _rename_compiled_model_keys_(sd):
 
 def _get_loss_(observation, target, observation_lens, target_lens,
 		   model, dl, optimizer, criterion):
+	"""Utility function to compute the loss given an observation and target set"""
+
 	device = next(model.parameters()).device
 	observation, target = obs_tgt_dict_to(observation, target, device)
 
@@ -117,8 +124,11 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 
 	Returns:
 	- epoch_avgloss: average loss for the epoch
+	- observation: the last observation set received as input by the net
 	- y_hat: the last generated output of the net
 	- target: the last target output for the net
+	- query_times: the time instants used to condition the net output
+	- target_lens: the number of points in the target set required to the net per each batch
 	"""
 
 	model.train(is_train)
@@ -126,8 +136,7 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 	epoch_cumloss = 0.0
 	with cntx():
 		for observation, target, train_labels, observation_lens, target_lens in dl:
-
-
+			
 			loss, y_hat, query_times = _get_loss_(observation, target, observation_lens, target_lens, model, dl, optimizer, criterion)
 
 			if is_train:
@@ -149,9 +158,18 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 train 		= partial(_run_, is_train=True)
 validate 	= partial(_run_, is_train=False)
 test 		= partial(_run_, is_train=False)
+"""Partial functions specializing the generic _run_"""
 
 
 def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stopper, epoch, writer):
+	"""
+	Computes the per-epoch loss on the validation and training set, and adds those values to the
+	Tensorboard writer for tracking.
+	
+	WARN: this runs inference on the model twice, for a single example each, causing an
+	added overload.
+	"""
+
 	print(f"########## EPOCH {epoch} ##########")
 	train_epoch_cumloss, _, _, _, _, _ = validate(model, train_dl, optimizer, criterion)
 	valid_epoch_cumloss, _, _, _, _, _ = validate(model, valid_dl, optimizer, criterion)
@@ -169,6 +187,13 @@ def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stop
 	return {'stop': stop}
 
 def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, criterion, epoch):
+	"""
+	Plot the generated mean and variance images and save the generated mean and var joints.
+
+	WARN: this runs inference on the model twice, for a single example each, causing an
+	added overload.
+	"""
+
 	print("Plot of reconstructed images")
 	for dl, pfx in zip((train_dl, valid_dl), ("Train", "Valid")):
 		observation, target, _, observation_lens, target_lens = next(iter(dl))

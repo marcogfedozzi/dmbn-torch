@@ -18,7 +18,7 @@ from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test, valida
 import logging
 import argparse
 import yaml
-from dmbn.conf_loader import TrainingParams, CheckpointManager, get_training_params
+from dmbn.conf_loader import TrainingParams, CheckpointManager, get_training_params, get_model_params
 
 from torch.utils.tensorboard import SummaryWriter
 
@@ -57,14 +57,23 @@ def main():
 	parser.add_argument('--compile', action='store_true', help='try to compile the model using Dynamo (experimental, requires Pytorch2.0.0 installed)')
 	parser.add_argument('--config',
 		    help='specify the path to a config.yml file with in-depth specifics for the training run')
+	parser.add_argument('--config-model',
+		    help='specify the path to a config.yml file with specifics for model')
 
 	args = parser.parse_args()
 
 	checkpoint_manager: CheckpointManager
 	if args.config is not None:
+		print(f"Loading training configuration file at {args.config}")
 		epochs, warmup, checkpoint_manager = get_training_params(args.config, args.save)
 	else:
 		epochs, warmup = args.epochs, args.warmup
+
+	if args.config_model is not None:
+		print(f"Loading model configuration file at {args.config_model}")
+		model_name, model_merged_size, model_split_heads = get_model_params(args.config_model)
+	else:
+		model_name, model_merged_size, model_split_heads = args.name, 1024, True
 
 	dp = DatasetParams()
 
@@ -73,8 +82,11 @@ def main():
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel='.')
 
-	model = DMBN(frame_size, joint_size, name=args.name, merged_size=1024, split_heads=True, warmup=warmup).to(device=device, dtype=torch.float32)
-
+	model = DMBN(
+		frame_size, joint_size, name=model_name, 
+		merged_size=model_merged_size, split_heads=model_split_heads, 
+		warmup=warmup
+		).to(device=device, dtype=torch.float32)
 
 	optimizer = torch.optim.Adam([
 		{'params': (p for m in model.base_layers.values() for p in m.parameters())},
@@ -103,12 +115,13 @@ def main():
 	start_epoch = 0
 
 	if args.load is not None:
+		print(f"[DEBUG] {args.load}")
 		if args.load == 'load-best':
-			model_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
+			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
-			model_name = get_last_checkpoint(*os.path.split(args.load))
+			model_saved_name = args.load 
 
-		loss, start_epoch = load_checkpoint(model.name, MODEL_SAVE_DIR,
+		loss, start_epoch = load_checkpoint(model_saved_name,
 											model, optimizer, early_stopper, criterion, lr_scheduler)
 		
 	if IS_PYTORCH_2:
