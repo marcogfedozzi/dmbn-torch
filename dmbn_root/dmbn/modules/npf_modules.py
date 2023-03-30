@@ -62,3 +62,6 @@ class CNP(NPF):
         # adds unnecessary overhead (~5 times slower). Things might change once masked
         # tensors will get stable and will be handled by nn.Modules
         # return torch.masked.as_masked_tensor(x, mask).mean(dim=self.time_dim).to_dense()
+
+class AttnNP(NPF):
+    pass

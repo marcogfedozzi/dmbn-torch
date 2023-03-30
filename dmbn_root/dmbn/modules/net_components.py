@@ -5,7 +5,7 @@ __all__ = [
     "JointDecoder", "JointEncoder",
     "MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
     "HiddenTargetRepresenter",
-    "TimeConcat", "IdentityTimeEncoder",
+    "TimeConcat", "TimeAdd", "IdentityTimeEncoder", "ProjectorTimeEncoder"
     ]
 
 def __dir__():
@@ -16,12 +16,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 import abc
+from typing import Optional, List
 
-from typing import List
-
+from collections import OrderedDict
 from functools import partial
 
-from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, DATA_TYPE_
+from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, LayerMultiHeadGenerator, DATA_TYPE_
 
 ##### EMBEDDER #####
 
@@ -37,9 +37,6 @@ class Embedder(nn.Module):
         x = F.relu(x)
         return x
 
-
-    
-
 ##### //////// #####
 ##### ENCODERS #####
 
@@ -52,7 +49,7 @@ class Encoder(nn.Module, abc.ABC):
         self.name = name
         self.input_size = input_size
         self.embedder_t = partial(Embedder, projected_size, hidden_size)
-        self.lc_generator = LayerChainGenerator()
+        self.lc_generator = LayerMultiHeadGenerator()
 
         self.layers = nn.Identity()
     
@@ -85,9 +82,13 @@ class FrameEncoder(Encoder):
         layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
         pre_activation=(*pre_activation, partial(nn.MaxPool2d, kernel_size=pool_kernel_size))
 
-        self.lc_generator.add_chain_segment(layer, activation, conv_channels, pre_linear, pre_activation, post_activation)
-        self.lc_generator.add_chain_link(pre_flattener)
-        self.layers = self.lc_generator.close_chain((nn.Flatten, self.embedder_t))
+        self.lc_generator.add_chain_segment(
+            layer, activation, conv_channels, 
+            pre_linear, pre_activation, 
+            post_activation, name=f"{self.name}-c")
+        
+        self.lc_generator.add_chain_link(pre_flattener, name=f"{self.name}-pf")
+        self.layers = self.lc_generator.close_chain((nn.Flatten, self.embedder_t), name=f"{self.name}-e")
         
 
 class JointEncoder(Encoder):
@@ -106,8 +107,11 @@ class JointEncoder(Encoder):
         
         layer = partial(nn.Linear, **linear_layer_params)
         
-        self.lc_generator.add_chain_segment(layer, activation, n_features, pre_linear, pre_activation, post_activation)
-        self.layers = self.lc_generator.close_chain((self.embedder_t,))
+        self.lc_generator.add_chain_segment(
+            layer, activation, n_features, 
+            pre_linear, pre_activation, 
+            post_activation, name=f"{self.name}-c")
+        self.layers = self.lc_generator.close_chain((self.embedder_t,), name=f"{self.name}-e")
 
 
 ##### //////// #####
@@ -124,7 +128,7 @@ class Decoder(nn.Module, abc.ABC):
         self.hidden_size = hidden_size
         self.output_size = output_size
 
-        self.lc_generator = LayerChainGenerator()
+        self.lc_generator = LayerMultiHeadGenerator()
 
         self.layers = nn.Identity()
 
@@ -151,7 +155,8 @@ class FrameDecoder(Decoder):
         upsample_linear=partial(nn.Conv2d, padding="same"),
         upsample_pre_activation=(nn.Identity,),
         upsample_post_activation=(nn.Identity,),
-        out_activation=nn.Sigmoid
+        out_activation=nn.Sigmoid,
+        final_heads: Optional[OrderedDict] = None
     ):
         super().__init__(name, hidden_size, output_size)
         # TODO: enforce correct output dimensions looking at the number of upsampling steps
@@ -160,7 +165,7 @@ class FrameDecoder(Decoder):
         ## Unflattener
 
         #self.lc_generator.add_chain_link(unflattener)
-        self.lc_generator.add_chain_link(unflattener)
+        self.lc_generator.add_chain_link(unflattener, name=f"{self.name}-uf")
 
         ## Upsampling convolutional chain
         
@@ -169,27 +174,33 @@ class FrameDecoder(Decoder):
             upsample_linear = partial(upsample_linear, kernel_size=upsample_kernel_size)
         
         upsample_layer = upsample_linear
-        #upsample_layer = partial(upsample_linear, kernel_size=conv_kernel_size, padding=upsample_conv_layer_params.pop("padding", "same"), **upsample_conv_layer_params)
-        #upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
-        #upsample_post_activation = (*upsample_post_activation, partial(nn.Upsample, scale_factor=upsample_scale, mode=upsample_mode))
-        self.lc_generator.add_chain_segment(upsample_layer, upsample_activation, upsample_conv_channels, upsample_pre_linear, upsample_pre_activation, upsample_post_activation)
+        self.lc_generator.add_chain_segment(
+            upsample_layer, upsample_activation, upsample_conv_channels, 
+            upsample_pre_linear, upsample_pre_activation, 
+            upsample_post_activation, name=f"{self.name}-upsmpl")
 
         ## Convolutional chain
         
         conv_channels = (upsample_conv_channels[-1], *conv_channels) # Connect the two Convolutional blocks
         conv_layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
-        self.lc_generator.add_chain_segment(conv_layer, activation, conv_channels, pre_linear, pre_activation, post_activation)
+        self.lc_generator.add_chain_segment(
+            conv_layer, activation, conv_channels, 
+            pre_linear, pre_activation, 
+            post_activation, name=f"{self.name}-conv")
 
         ## Close
+        if final_heads is None:
+            final_conv = partial(nn.Conv2d,
+                            in_channels=conv_channels[-1],
+                            out_channels=output_size[0], # channel first
+                            kernel_size=conv_kernel_size,
+                            padding="same",
+                            dtype=DATA_TYPE_)
 
-        final_conv = partial(nn.Conv2d,
-                        in_channels=conv_channels[-1],
-                        out_channels=output_size[0], # channel first
-                        kernel_size=conv_kernel_size,
-                        padding="same",
-                        dtype=DATA_TYPE_)
-
-        self.layers = self.lc_generator.close_chain((final_conv, out_activation))
+            self.layers = self.lc_generator.close_chain((final_conv, out_activation), name=f"{self.name}-end")
+        else:
+            self.layers = self.lc_generator.close_chain(final_heads)
+            
 
 class JointDecoder(Decoder):
     def __init__(
@@ -201,7 +212,8 @@ class JointDecoder(Decoder):
         pre_activation=(nn.Identity,),
         post_activation=(nn.Identity,),
         linear_layer_params = {},
-        out_activation=nn.Tanh
+        out_activation=nn.Tanh,
+        final_heads: Optional[OrderedDict] = None
     ):
         super().__init__(name, hidden_size, output_size)
 
@@ -209,10 +221,16 @@ class JointDecoder(Decoder):
 
         layer = partial(nn.Linear, **linear_layer_params)
 
-        self.lc_generator.add_chain_segment(layer, activation, n_features, pre_linear, pre_activation, post_activation)
+        self.lc_generator.add_chain_segment(
+            layer, activation, n_features, 
+            pre_linear, pre_activation, 
+            post_activation, name=f"{self.name}-c")
 
-        final_linear = partial(nn.Linear, n_features[-1], output_size)
-        self.layers = self.lc_generator.close_chain((final_linear, out_activation))
+        if final_heads is None:
+            final_linear = partial(nn.Linear, n_features[-1], output_size)
+            self.layers = self.lc_generator.close_chain((final_linear, out_activation), name=f"{self.name}-end")
+        else:
+            self.layers = self.lc_generator.close_chain(final_heads)
 
 class HiddenTargetRepresenter(nn.Module):
     # Call modality merger and time embedder, then forward to 1-layer FCN
@@ -225,7 +243,9 @@ class HiddenTargetRepresenter(nn.Module):
             self.projector  = projector
         else:
             self.projector = nn.Sequential(
-                                nn.Linear(in_features=hidden_size+self.time_joiner.get_output_size(), out_features=output_size), 
+                                nn.Linear(
+                                    in_features=hidden_size+self.time_joiner.get_output_size(), 
+                                    out_features=output_size), 
                                 nn.ReLU()
                             )
     
@@ -412,6 +432,13 @@ class TimeConcat(Time_Op):
 
     def get_output_size(self, encoded_t_size):
         return encoded_t_size
+    
+class TimeAdd(Time_Op):
+    def forward(self, x: torch.Tensor, t: torch.Tensor):
+        return torch.add(x, t)
+
+    def get_output_size(self, encoded_t_size):
+        return 0
 
 class TimeEncoder(nn.Module, abc.ABC):
     @abc.abstractmethod
@@ -428,6 +455,25 @@ class IdentityTimeEncoder(TimeEncoder):
 
     def get_output_size(self):
         return 1
+
+class ProjectorTimeEncoder(TimeEncoder):
+    """
+    Projects the time to the same dimension as the hidden representations
+    of the modalities.
+    """
+    def __init__(self, projected_size) -> None:
+        super().__init__()
+        self.layer = nn.Sequential(
+            nn.Linear(1,projected_size),
+            nn.ReLU()
+        )
+        self.projected_size = projected_size
+
+    def forward(self, t):
+        return self.layer(t)
+    
+    def get_output_size(self):
+        return self.projected_size
 
 class TargetTimeJoiner(nn.Module):
     """

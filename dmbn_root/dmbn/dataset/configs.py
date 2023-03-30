@@ -52,6 +52,17 @@ FullDSTraining_params = TrainingParamsDict(
     time_inserter=TimeInserterEnum.AsChannel
 )
 
+TestTraining_params = TrainingParamsDict(
+    target_include_observation=True,
+    obs_sample_lim=(1,1),
+    tgt_sample_lim=(1,1),
+    batch_size=2,
+    image_transform=ImageTEnum.Default,
+    ppc_transform=PPCTEnum.Default,
+    obs_tgt_splitter=ObsTgtSplitterEnum.Random,
+    time_inserter=TimeInserterEnum.AsChannel
+)
+
 class DatasetParams():
     def __init__(self):
         self.dsp = {
@@ -59,8 +70,9 @@ class DatasetParams():
             DatasetEnum.BAIR: BAIR_params
             }
         self.trp = {
-            TrainingEnum.DEFAULT: DefaultTraining_params,
-            TrainingEnum.FULLDS: FullDSTraining_params
+            TrainingEnum.DEFAULT:   DefaultTraining_params,
+            TrainingEnum.FULLDS:    FullDSTraining_params,
+            TrainingEnum.TEST:      TestTraining_params
         }
     
     def __call__(self, dataset_type, training_type):
