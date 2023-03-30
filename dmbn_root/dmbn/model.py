@@ -10,7 +10,6 @@ from collections import OrderedDict
 
 import matplotlib.pyplot as plt
 from functools import partial
-plt.ion()
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
@@ -190,6 +189,8 @@ def main():
 	from functools import partial
 	from dmbn.visualize import save_joints_target_generated, plot_observed_target_generated
 	import logging
+	plt.ion()
+
 
 	PROFILE_        = False
 	PRINT_MODEL_    = False
