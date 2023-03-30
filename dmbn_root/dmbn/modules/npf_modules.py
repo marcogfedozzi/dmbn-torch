@@ -64,4 +64,28 @@ class CNP(NPF):
         # return torch.masked.as_masked_tensor(x, mask).mean(dim=self.time_dim).to_dense()
 
 class AttnNP(NPF):
-    pass
+    # Instead of simply averaging all the hidden representation for a single sequence in
+    # a batch, perform a weighted sum, where the weights are dependent on both the 
+    # query times (cross-attention) as well the other context points (self-attention)
+
+    # WARN: cross attention requires to modify the TimeJoiner (TimeAdd)
+    # e.g. might use TimeConcat (after projecting t and x to the same space)
+    # and here split them again
+    # (we don't need to operate on all queried times together, as the attention on the keys is
+    # independent of that given to other queries)
+
+    def __init__(self, batch_first = False, is_self_attention = True, **kwargs):
+        super().__init__(batch_first, **kwargs)
+        self.is_self_attention = is_self_attention
+
+    
+    def forward(self, x: torch.Tensor, batch_len):
+        mask = self._get_masked_len_(x, batch_len).to(device=x.device)
+
+        x_ = x.masked_fill(~mask, torch.nan)
+
+        # TODO:
+        # [ ] split x and t assuming they are concatenated on the last dimension
+        # [ ] use the nn.MultiHeadAttention layer for both self and cross attentionh
+
+        return super().forward(x, batch_len)
