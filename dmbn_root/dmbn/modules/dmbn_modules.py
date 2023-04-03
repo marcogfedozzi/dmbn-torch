@@ -18,7 +18,8 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
 	HiddenTargetRepresenter,
-	TimeConcat, TimeAdd, IdentityTimeEncoder, ProjectorTimeEncoder
+	TimeConcat, TimeAdd, IdentityTimeEncoder, ProjectorTimeEncoder,
+	MultimodalHiddenRepresenter
 )
 	
 from dmbn.modules.utils import (
@@ -27,7 +28,7 @@ from dmbn.modules.utils import (
 	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
-from dmbn.modules.npf_modules import CNP
+from dmbn.modules.npf_modules import CNP, AttnNP
 
 from typing import Dict
 
@@ -83,7 +84,6 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 				proj_size=proj_size,
 				pre_flattener=pre_flattener
 			),
-			npf_type = CNP,
 			batch_first=True,
 		)
 
@@ -177,7 +177,6 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
 				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
 			),
-			npf_type = CNP,
 			batch_first=True
 		)
 
@@ -213,20 +212,68 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 			batch_first=True
 		)
 
+#class DMBNOriginalHiddenFabricator():
+#	def __init__(self, name, hidden_size, output_size):
+#		self.name = name
+#		self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
+#		self.hidden_repr = TimeDistributed(
+#			HiddenTargetRepresenter(
+#				hidden_size, output_size,
+#				time_joiner= TimeAdd(), #TimeConcat(),
+#				time_encoder= ProjectorTimeEncoder(hidden_size)), #IdentityTimeEncoder()),
+#			batch_first=True
+#			)
+#	
+#	def __call__(self):
+#		return self.mm_merger, self.hidden_repr
+
 class DMBNOriginalHiddenFabricator():
-	def __init__(self, name, hidden_size, output_size):
-		self.name = name
-		self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
-		self.hidden_repr = TimeDistributed(
-			HiddenTargetRepresenter(
-				hidden_size, output_size,
-				time_joiner= TimeAdd(), #TimeConcat(),
-				time_encoder= ProjectorTimeEncoder(hidden_size)), #IdentityTimeEncoder()),
-			batch_first=True
+	def __init__(self, name, hidden_size, output_size, np_type):
+		self.name =  name
+		self.hidden_size = hidden_size
+		self.output_size = output_size
+
+		if np_type == "CNP":
+			time_joiner 	= TimeAdd()
+			time_encoder 	= ProjectorTimeEncoder(hidden_size)
+			npf = CNP(
+				hidden_size, output_size, 
+				time_joiner=time_joiner,
+				time_encoder=time_encoder,
+				batch_first=True
 			)
+
+			projector = nn.Sequential(
+							nn.Linear(
+								in_features=hidden_size+time_joiner.get_output_size(time_encoder.get_output_size()), 
+								out_features=output_size), 
+							nn.ReLU()
+						)
+
+		elif np_type == "AttnCNP":
+			npf = AttnNP(
+				hidden_size, output_size, 
+				batch_first=True
+			)
+
+			projector = nn.Sequential(
+							nn.Linear(
+								in_features=hidden_size, 
+								out_features=output_size), 
+							nn.ReLU()
+						)
+		else:
+			raise AttributeError(f"Unknown NPF type {np_type}")
+		
+		
+		self.module = MultimodalHiddenRepresenter(npf, projector)
 	
 	def __call__(self):
-		return self.mm_merger, self.hidden_repr
+		return self.module
+		
+
+	
+
 	
 class MVND():
 	"""

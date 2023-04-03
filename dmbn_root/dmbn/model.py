@@ -33,7 +33,7 @@ class DMBN(nn.Module):
 		self.counter = 0
 		self.warmup  = warmup
 
-		self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
+		self.hidden             = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size, np_type="CNP")()
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()
 		self.variance_layers 	= OrderedDict()
@@ -70,18 +70,9 @@ class DMBN(nn.Module):
 		for mod, obs in mm_input.items():
 			hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
 
-		##### UNI to MULTI MODAL #####
-		# From multiple unimodal repr to a single multimodal repr
-		hidden_mm_repr = self.mm_merger(hidden_modalities)
-
-		# Notice how the hidden representations of each individual modality is
-		# computed only once, despite multiple target points
-		# the decoding however is computed once for each target time, as the
-		# queried time instant is necessary to decode the hidden representation
-
-		##### TARGET TIMES INSERTION #####
+		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_mm_repr, target_time_lens, target_times)
+		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch

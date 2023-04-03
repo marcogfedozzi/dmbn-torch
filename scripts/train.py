@@ -129,10 +129,13 @@ def main():
 		if args.load == 'load-best':
 			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
-			model_saved_name = args.load 
-
-		loss, start_epoch = load_checkpoint(model_saved_name,
+			model_saved_name = args.load
+			
+		if model_saved_name is not None:
+			loss, start_epoch = load_checkpoint(model_saved_name,
 											model, optimizer, early_stopper, criterion, lr_scheduler)
+		else:
+			logger.warning(f"Unable to load {model.name}")
 		
 	if IS_PYTORCH_2:
 		torch.set_float32_matmul_precision('high')

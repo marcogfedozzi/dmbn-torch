@@ -268,6 +268,32 @@ class HiddenTargetRepresenter(nn.Module):
         h = self.time_joiner(h, t)
         h = self.projector(h)
         return h
+    
+class MultimodalHiddenRepresenter(nn.Module):
+    def __init__(self, NPF_module, projector) -> None:
+        super().__init__()
+
+        self.npf = NPF_module
+        self.projector = projector
+        
+    def forward(self, modalities: List[torch.Tensor], batch_lens, times):
+
+        # 3 (4) steps:
+
+        # 1.    Concatenation: for each batch create a single sequence of hidden representations,
+        #       mixing the different modalities
+        #       (NOTE: the sequences are already padded in each batch to have the same len)
+        sequence = torch.cat(modalities, dim=1) # [batch, time_mod1+time_mod2, hidden_len]
+        # 2.    Time-agnostic representation: combine the hidden previous sequence without
+        #       looking at the target times
+        # 3.    Time-dependent representation: add the time information and generate the output
+        #       hidden representation
+        out = self.npf(sequence, batch_lens, times)
+
+        # (4.    Projection) optional
+        out = self.projector(out)
+
+        return out
 
 
 # What should the TDHiddenmerger do:
@@ -318,15 +344,14 @@ class SetRepresenter(nn.Module):
     A class that generates a single representative element for a set of items.
     """
 
-    def __init__(self, module, npf_type, batch_first=False, **kwargs):
+    def __init__(self, module, batch_first=False, **kwargs):
         super().__init__()
         self.module = TimeDistributed(module, batch_first)
-        self.npf = npf_type(batch_first, **kwargs)
         self.batch_first = batch_first
     
     def forward(self, x, batch_len):
 
-        return self.npf(self.module(x, batch_len), batch_len)
+        return self.module(x, batch_len)
 
 ##### //////// #####
 ##### MULTIMOD #####
@@ -437,7 +462,7 @@ class TimeAdd(Time_Op):
     def forward(self, x: torch.Tensor, t: torch.Tensor):
         return torch.add(x, t)
 
-    def get_output_size(self, encoded_t_size):
+    def get_output_size(self, _):
         return 0
 
 class TimeEncoder(nn.Module, abc.ABC):
@@ -487,7 +512,12 @@ class TargetTimeJoiner(nn.Module):
         self.time_encoder = time_encoder
 
     def forward(self, x, t):
+        # x: [batch, hid_len]
+        # t: [batch, n_queries]
+
         t = self.time_encoder(t)
+
+        # out: [batch, n_queries, hid_len]
 
         return self.time_joiner(x, t)
 

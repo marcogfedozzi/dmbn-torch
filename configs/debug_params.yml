@@ -1,9 +1,9 @@
 !TrainingParams
 
-epochs: 15
-warmup: 5
+epochs: 100
+warmup: 50
 checkpoints: 
   valid: 5
   print: 1000
   plot:   5
-  save:   5
+  save:   10
