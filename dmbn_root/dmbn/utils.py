@@ -11,7 +11,6 @@ import os
 from contextlib import nullcontext
 from functools import partial
 
-
 def get_last_checkpoint(model_name, path):
 	"""Retrieve the latest-saved version of a model with `model_name` name"""
 
@@ -51,7 +50,7 @@ def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, crit
 		'lr_scheduler_state_dict': 	lr_sd
 	}, os.path.join(save_dir, model_name))
 
-def print_stats(model, train_dl, optimizer, criterion):
+def print_stats(model, train_dl, optimizer, criterion, logger=None):
 	"""Print simple statistics on the target and generated signals"""
 
 	observation, target, _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
@@ -67,12 +66,13 @@ def print_stats(model, train_dl, optimizer, criterion):
 	td_tgt = td_tgt.reshape((td_tgt.shape[0], -1))
 	td_gen = td_gen.reshape((td_gen.shape[0], -1))
 
-	print(f"[DEBUG] mean value in frames: " + \
+	if logger is None: return
+	logger.debug(f"mean value in frames: " + \
 			f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
 			f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
 			f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
 	)
-	print(f"[DEBUG] max value in frames: " + \
+	logger.debug(f"max value in frames: " + \
 			f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
 			f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
 			f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
@@ -80,12 +80,13 @@ def print_stats(model, train_dl, optimizer, criterion):
 
 def load_checkpoint(
 		model_saved_name,
-		model, optimizer, early_stopper, criterion, lr_scheduler=None):
+		model, optimizer, early_stopper, criterion, lr_scheduler=None, logger=None):
 	"""
 	Reload the state dicts of stateful operators from a saved file
 	"""
 	
-	print(f"## Loaded {os.path.split(model_saved_name)[1]} checkpoint ##")
+	if logger is not None:
+		logger.info(f"## Loaded {os.path.split(model_saved_name)[1]} checkpoint ##")
 	checkpoint = torch.load(model_saved_name)
 	start_epoch = checkpoint['epoch']
 	loss = checkpoint['loss']
@@ -161,7 +162,7 @@ test 		= partial(_run_, is_train=False)
 """Partial functions specializing the generic _run_"""
 
 
-def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stopper, epoch, writer):
+def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stopper, epoch, writer, logger=None):
 	"""
 	Computes the per-epoch loss on the validation and training set, and adds those values to the
 	Tensorboard writer for tracking.
@@ -169,8 +170,8 @@ def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stop
 	WARN: this runs inference on the model twice, for a single example each, causing an
 	added overload.
 	"""
-
-	print(f"########## EPOCH {epoch} ##########")
+	if logger is not None:
+		logger.info(f"########## EPOCH {epoch} ##########")
 	train_epoch_cumloss, _, _, _, _, _ = validate(model, train_dl, optimizer, criterion)
 	valid_epoch_cumloss, _, _, _, _, _ = validate(model, valid_dl, optimizer, criterion)
 	stop = early_stopper(model=model, optimizer=optimizer, loss=valid_epoch_cumloss, epoch=epoch)
@@ -186,15 +187,15 @@ def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stop
 
 	return {'stop': stop}
 
-def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, criterion, epoch):
+def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, criterion, epoch, logger=None):
 	"""
 	Plot the generated mean and variance images and save the generated mean and var joints.
 
 	WARN: this runs inference on the model twice, for a single example each, causing an
 	added overload.
 	"""
-
-	print("Plot of reconstructed images")
+	if logger is not None:
+		logger.info("Plot of reconstructed images")
 	for dl, pfx in zip((train_dl, valid_dl), ("Train", "Valid")):
 		observation, target, _, observation_lens, target_lens = next(iter(dl))
 		loss, y_hat, query_times = _get_loss_(

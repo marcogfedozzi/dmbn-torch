@@ -55,6 +55,9 @@ class EarlyStopper():
 			self.best[k] = v.state_dict()
 		except AttributeError:
 			self.best[k] = v
+	
+	def __repr__(self):
+		return f"{self.__class__.__name__}: {self.metric=} {self.patience=}"
 		
 
 class EMAEarlyStopper(EarlyStopper):
@@ -94,3 +97,6 @@ class EMAEarlyStopper(EarlyStopper):
 	@property
 	def reference(self):
 		return self.ema
+	
+	def __repr__(self):
+		return super().__repr__() + f" {self.burn_in=} {self.ema=}"

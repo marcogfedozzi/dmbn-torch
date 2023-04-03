@@ -39,6 +39,9 @@ print(f"TORCH device {device}")
 TO_COMPILE = False # TODO: have yet to optimize the graph of the net
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
+logging.basicConfig()
+logger = logging.getLogger('train')
+
 def main():
 
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
@@ -59,18 +62,24 @@ def main():
 		    help='specify the path to a config.yml file with in-depth specifics for the training run')
 	parser.add_argument('--config-model',
 		    help='specify the path to a config.yml file with specifics for model')
+	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
 	args = parser.parse_args()
 
-	checkpoint_manager: CheckpointManager
+
+	logger.setLevel(max(40-10*args.verbose, 10))
+
+	checkpoint_manager: CheckpointManager = None
+	validation_epoch = float("inf")
 	if args.config is not None:
-		print(f"Loading training configuration file at {args.config}")
+		logger.info(f"Loading training configuration file at {args.config}")
 		epochs, warmup, checkpoint_manager = get_training_params(args.config, args.save)
+		validation_epoch = checkpoint_manager.get_checkpoint_epoch("valid")
 	else:
 		epochs, warmup = args.epochs, args.warmup
 
 	if args.config_model is not None:
-		print(f"Loading model configuration file at {args.config_model}")
+		logger.info(f"Loading model configuration file at {args.config_model}")
 		model_name, model_merged_size, model_split_heads = get_model_params(args.config_model)
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
@@ -104,7 +113,9 @@ def main():
 
 	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss", variance_type="log")
 
-	early_stopper = EMAEarlyStopper(20)
+	early_stopper = EMAEarlyStopper(patience=20, burn_in=min(warmup//validation_epoch, 10))
+
+	logger.debug(early_stopper)
 
 	writer = SummaryWriter(log_dir=f"results/{model.name}/runs")
 
@@ -115,7 +126,6 @@ def main():
 	start_epoch = 0
 
 	if args.load is not None:
-		print(f"[DEBUG] {args.load}")
 		if args.load == 'load-best':
 			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
@@ -127,23 +137,24 @@ def main():
 	if IS_PYTORCH_2:
 		torch.set_float32_matmul_precision('high')
 		if args.compile:
-			print(f"Attempting to compile model as pytorch version is {torch.__version__}")
+			logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
 			try:
 				model = torch.compile(model, backend='eager', mode='reduce-overhead')
 				torch._dynamo.config.log_level=logging.ERROR
 				#torch._dynamo.config.verbose=True
 				# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
 			except AttributeError as e:
-				print(f"Unable to compile the model, will fall back to eager execution. {e}")
+				logger.debug(f"Unable to compile the model, will fall back to eager execution. {e}")
 			else:
-				print("Model successfuly compiled")
-	print(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
+				logger.debug("Model successfuly compiled")
+	logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
-	checkpoint_manager.set_context(
-		model=model, optimizer=optimizer, criterion=criterion, early_stopper=early_stopper,
-		lr_scheduler=lr_scheduler,train_dl=train_dl, valid_dl=valid_dl,
-		writer=writer, save_dir=MODEL_SAVE_DIR, fig_save_dir=FIG_SAVE_PATH
-	)
+	if checkpoint_manager is not None:
+		checkpoint_manager.set_context(
+			model=model, optimizer=optimizer, criterion=criterion, early_stopper=early_stopper,
+			lr_scheduler=lr_scheduler,train_dl=train_dl, valid_dl=valid_dl,
+			writer=writer, logger=logger, save_dir=MODEL_SAVE_DIR, fig_save_dir=FIG_SAVE_PATH
+		)
 
 	for epoch in range(start_epoch+1, start_epoch+epochs+1):
 		stop = False
@@ -154,7 +165,7 @@ def main():
 
 		stop = checkpoint_manager.status.get('stop', False)
 		if stop:
-			print(f"Early Stopping at epoch {epoch}")
+			logger.info(f"Early Stopping at epoch {epoch}")
 			break
 
 	writer.flush()
@@ -171,10 +182,10 @@ def main():
 		epoch 		= best_params["epoch"]
 		loss 		= best_params["loss"]
 	else:
-		print("WARN: No validation performed, results will refer to training only!")
+		logger.warning("No validation performed, results will refer to training only!")
 
 	epoch_cumloss, _, _, _, _, _ = test(model, test_dl, optimizer, criterion)
-	print(f"Final model test loss on one epoch: {epoch_cumloss}")
+	logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 
 if __name__=='__main__':
 	main()

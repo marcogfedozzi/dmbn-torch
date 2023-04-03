@@ -69,6 +69,7 @@ class ModelParams(yaml.YAMLObject):
 class CheckpointManager():
     def __init__(self, checkpoints, start_epoch = 0, to_save = True):
         self.to_save = to_save
+        self.checkpoint_epochs = checkpoints
         self.checkpoints = self._load_checkpoint_foos_(checkpoints)
         self.epoch = start_epoch
         self.status = {}
@@ -113,8 +114,23 @@ class CheckpointManager():
                                 filter(lambda fn : not(fn==CHECKPOINTS.SAVE and not self.to_save), foo_names) 
                                 for f in CP_DICT[foo_name]
                             ]
-        
         return d
+    
+    def get_checkpoint_epoch(self, checkpoint_name):
+        """
+        checkpoint_name must be either a string or a member of the CHECKPOINTS enum
+        """
+
+        if isinstance(checkpoint_name, str):
+            try: checkpoint_name = CHECKPOINTS[checkpoint_name.upper()]
+            except KeyError: raise KeyError(f"Unrecognized checkpoint entry {checkpoint_name}")
+        elif not isinstance(checkpoint_name, CHECKPOINTS):
+            raise AttributeError("Expected the key to be either a string or a CHECKPOINT enum entry")
+        for epoch, checkp_list in self.checkpoint_epochs.items():
+            if checkpoint_name in checkp_list: return epoch
+        
+        return None
+
     
 def get_training_params(datapath, to_save=True):
     with open(datapath, 'r') as f:
