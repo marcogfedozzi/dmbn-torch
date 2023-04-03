@@ -71,3 +71,16 @@ You might encounter the following error message
 `ffmpeg: error while loading shared libraries: libopenh264.so.5: cannot open shared object file: No such file or directory`
 
 Some functionalities of `ffmpeg` are missing in the version shipped with `pytorchvision` (mostly due to licenses) and therefore make it impossible to save animation/video (used here in [sequence_generation.ipynb](notebook/sequence_generation.ipynb)). If this happens you can follow the workaround presented in this [gist](https://gist.github.com/Wilann/a187a3aebc19914605bc6a7bd90b7986).
+
+### Pytorch2.0 GLIBCXX_3.4.29 issue
+
+Try the following
+
+```bash
+sudo add-apt-repository ppa:ubuntu-toolchain-r/test # Ignore if not ubuntu
+sudo apt-get update
+sudo apt-get install gcc-4.9
+sudo apt-get upgrade libstdc++6
+```
+
+See [here](https://stackoverflow.com/questions/65349875/where-can-i-find-glibcxx-3-4-29).

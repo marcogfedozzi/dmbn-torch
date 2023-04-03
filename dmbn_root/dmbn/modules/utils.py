@@ -4,9 +4,11 @@ from functools import partial
 import abc
 
 import numpy as np
+from collections import OrderedDict
 
 __all__ = ["TimeDistributed",
 					"LayerChainGenerator",
+					"LayerMultiHeadGenerator",
 					"BatchNormSequenceGenerator",
 					"GroupNormSequenceGenerator",
 					"DropoutSequenceGenerator",
@@ -23,7 +25,9 @@ DATA_TYPE_ = torch.float32
 # without propagating them in parallel until the end.
 
 def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
-		return torch.as_tensor([j for i, k in enumerate(time_per_batch) for j in np.arange(k)+pad_time_len*i], device=device, dtype=torch.long).requires_grad_(False)
+		starts = torch.arange(time_per_batch.shape[0])*pad_time_len
+		ranges = [torch.arange(s, s + t) for s, t in zip(starts, time_per_batch)]
+		return torch.cat(ranges).to(device)
 		
 def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
 		return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
@@ -97,8 +101,10 @@ class TimeDistributed(nn.Module):
 						return None
 
 
-##### //////// #####
+##### ///////// #####
 ##### GENERATOR #####
+
+# TODO: handle dictionaries as well as list, adding default names (numbers)
 
 class LayerChainGenerator(nn.Module, abc.ABC):
 		"""
@@ -110,10 +116,9 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 		def __init__(self):
 				super().__init__()
 
-				self.layer_list = []
-				self.layers = None
+				self.layer_list = OrderedDict()
 		
-		def add_chain_link(self, module: type[nn.Module]):
+		def add_chain_link(self, module: type[nn.Module], name="unknown"):
 				"""
 				Add a single module to the chain in the current last position.
 
@@ -123,9 +128,9 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 				try:
 					len(module)
 				except TypeError:
-					self.layer_list.append((module(),))
+					self.layer_list[name] = (module(),)
 				else:
-					self.layer_list.append((m() for m in module))
+					self.layer_list[name] = ((m() for m in module))
 
 		
 		def add_chain_segment(self,
@@ -134,7 +139,8 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 								channel_list,
 								pre_linear=(nn.Identity,), # use `partial(module, params)` to pass module classes with parameters
 								pre_activation=(nn.Identity,),
-								post_activation=(nn.Identity,)):
+								post_activation=(nn.Identity,),
+								name="unknown"):
 				"""
 				Add a sequence of "cells" to the chain in the current last position.
 				Each cell is composed of different phases:
@@ -153,29 +159,75 @@ class LayerChainGenerator(nn.Module, abc.ABC):
 				`post_activation`: the list of **types** of modules to insert after the non-linear layer
 				"""
 				
-				self.layer_list += self._construct_layer_list_(layer, activation, pre_linear, pre_activation, post_activation, channel_list)
-		
-		def close_chain(self, final_transform):
-				self.layers =  nn.Sequential(
-						*[l_ for cell in self.layer_list for l_ in cell],
-						*[pe() for pe in final_transform]
+				self.layer_list.update(
+					self._construct_layer_list_(
+					name, layer, activation, 
+					pre_linear, pre_activation, 
+					post_activation, channel_list)
 				)
-				return self.layers
+		
+		def close_chain(self, final_transform, name="end"):
+				
+				layers = nn.Sequential()
+
+				for n, cell in self.layer_list.items():
+					for i, mod in enumerate(cell):
+						layers.add_module(f"{n}-{i}", mod)
+
+				for i, mod in enumerate(final_transform):
+					layers.add_module(f"{name}-{i}", mod())
+				
+				# self.layers =  nn.Sequential(
+				# 		*[l_ for cell in self.layer_list for l_ in cell],
+				# 		*[pe() for pe in final_transform]
+				# )
+				return layers
 
 		@classmethod
-		def _construct_layer_list_(cls, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
-				return ((
-								*(pl() for pl in pre_linear),
-								layer(
-										in_c,
-										out_c,
-										dtype=DATA_TYPE_
-								),
-								*(pa() for pa in pre_activation),
-								activation(), 
-								*(po() for po in post_activation),
-								) for in_c, out_c in zip(channel_list[:-1], channel_list[1:])) # features or channels
+		def _construct_layer_list_(cls, name, layer: nn.Module, activation, pre_linear, pre_activation, post_activation, channel_list):
+				return OrderedDict({
+					f"{name}-{i}":
+					(
+						*(pl() for pl in pre_linear),
+						layer(
+								in_c,
+								out_c,
+								dtype=DATA_TYPE_
+						),
+						*(pa() for pa in pre_activation),
+						activation(), 
+						*(po() for po in post_activation),
+					) for i, (in_c, out_c) in enumerate(zip(channel_list[:-1], channel_list[1:]))}) # features or channels
 	
+###
+
+class LayerMultiHeadGenerator(LayerChainGenerator):
+
+	class Hydra(nn.Module):
+		"""
+		A simple module with multiple heads, intended as the final
+		layer in a net, to be put after a chain of other layers.
+		Its output is merely the concatenation of the output of
+		all its heads (on the 'channel' dimension).
+		"""
+
+		def __init__(self, heads: OrderedDict):
+			super().__init__()
+			self.heads = nn.ModuleDict()
+			for name, h in heads.items():
+				self.heads.add_module(name, nn.Sequential(*(m() for m in h)))
+			#self.heads = nn.ModuleList([nn.Sequential(*(m() for m in h)) for h in heads])
+
+		def forward(self, x):
+			xs = [h(x) for h in self.heads.values()]
+			return torch.cat(xs, 1)
+
+	def close_chain(self, final_transform_list, name="end"):
+		if isinstance(final_transform_list, OrderedDict):
+			return super().close_chain((partial(self.Hydra,final_transform_list),))
+		else:
+			return super().close_chain(final_transform_list, name=name)
+
 ###########
 
 class BatchNormSequenceGenerator():
