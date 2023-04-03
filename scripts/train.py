@@ -130,6 +130,8 @@ def main():
 			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
 			model_saved_name = args.load 
+		
+		logger.info(f"Loaded checkpoint at {model_saved_name}") 	 	
 
 		loss, start_epoch = load_checkpoint(model_saved_name,
 											model, optimizer, early_stopper, criterion, lr_scheduler)
