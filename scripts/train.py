@@ -75,7 +75,7 @@ def main():
 
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
-		model_name, model_merged_size, model_split_heads = get_model_params(args.config_model)
+		model_name, model_merged_size, model_split_heads, model_np_type = get_model_params(args.config_model)
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
 
@@ -89,7 +89,7 @@ def main():
 	model = DMBN(
 		frame_size, joint_size, name=model_name, 
 		merged_size=model_merged_size, split_heads=model_split_heads, 
-		warmup=warmup
+		warmup=warmup, np_type=model_np_type
 		).to(device=device, dtype=torch.float32)
 
 	optimizer = torch.optim.Adam([

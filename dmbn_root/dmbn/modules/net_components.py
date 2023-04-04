@@ -509,7 +509,7 @@ class ProjectorTimeEncoder(TimeEncoder):
         super().__init__()
         self.layer = nn.Sequential(
             nn.Linear(1,projected_size),
-            nn.ReLU()
+            nn.Tanh()
         )
         self.projected_size = projected_size
 

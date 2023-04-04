@@ -28,7 +28,7 @@ from dmbn.modules.utils import (
 	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
-from dmbn.modules.npf_modules import CNP, AttnNP
+from dmbn.modules.npf_modules import CNP, AttnCNP
 
 from typing import Dict
 
@@ -251,7 +251,7 @@ class DMBNOriginalHiddenFabricator():
 						)
 
 		elif np_type == "AttnCNP":
-			npf = AttnNP(
+			npf = AttnCNP(
 				hidden_size, output_size, 
 				batch_first=True
 			)

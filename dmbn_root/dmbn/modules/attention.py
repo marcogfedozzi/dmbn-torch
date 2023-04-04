@@ -63,8 +63,8 @@ class OneConv(nn.Module):
 
 		self.lnr	= nn.LayerNorm(normalized_shape=emb_dim)
 	
-	def forward(self, x):
-		x += self.layers(x)
+	def forward(self, x, batch_len):
+		x += self.layers(x, batch_len)
 		x = self.lnr(x)
 		return x
 #####
@@ -87,7 +87,22 @@ class AttentionDecoder(nn.Module):
 		self.cnn 			= OneConv(emb_dim, hidden_dim=conv_hidden_dim)
 	
 	def forward(self, x, y, x_batch_len, y_batch_len):
-		pass
+		"""
+		y: the queries in the cross attention
+		x: the keys and values in the cross attention (generally coming from
+		the AttentionEncoder)
+		"""
+
+		print(f"[DEBUG] AttentionDecoder {x.shape=} {y.shape=} {x_batch_len} {y_batch_len}")
+		y_mask = get_masked_len(y, y_batch_len).to(device=y.device)[:,:,0]
+		y = self.self_attn_tgt(y, y_mask)
+		print(f"[DEBUG] AttentionDecoder {y.shape=}")
+		x_mask = get_masked_len(x, x_batch_len).to(device=x.device)[:,:,0]
+		y = self.cross_attn(x, y, x_mask, y_mask)
+		print(f"[DEBUG] AttentionDecoder {y.shape=}")
+		y = self.cnn(y, y_batch_len)
+
+		return y
 
 
 def get_masked_len(x: torch.Tensor, batch_len, batch_first=False) -> torch.Tensor:

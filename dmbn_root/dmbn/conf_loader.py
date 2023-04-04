@@ -60,10 +60,11 @@ class TrainingParams(yaml.YAMLObject):
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
-    def __init__(self, name, merged_size, split_head):
+    def __init__(self, name, merged_size, split_head, npf):
         self.name = name
         self.merged_size = merged_size
         self.split_head = split_head
+        self.npf = npf
 
 
 class CheckpointManager():
@@ -145,7 +146,7 @@ def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
-    return tp.name, tp.merged_size, tp.split_head
+    return tp.name, tp.merged_size, tp.split_head, tp.npf
 
     
 def main():

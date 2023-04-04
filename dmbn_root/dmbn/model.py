@@ -21,7 +21,8 @@ class DMBN(nn.Module):
 				 embedding_size=128, merged_size=1024,
 				 verbose=False, name="",
 				 model_size="large", split_heads=False, 
-				 warmup=0):
+				 warmup=0,
+				 np_type='CNP'):
 		super().__init__()
 		# Submodels
 		self.name = name
@@ -33,7 +34,7 @@ class DMBN(nn.Module):
 		self.counter = 0
 		self.warmup  = warmup
 
-		self.hidden             = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size, np_type="CNP")()
+		self.hidden             = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size, np_type=np_type)()
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()
 		self.variance_layers 	= OrderedDict()
