@@ -50,14 +50,15 @@ def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, crit
 		'lr_scheduler_state_dict': 	lr_sd
 	}, os.path.join(save_dir, model_name))
 
-def print_stats(model, train_dl, optimizer, criterion, logger=None):
+def print_stats(model, train_dl, criterion, logger=None):
 	"""Print simple statistics on the target and generated signals"""
 
 	observation, target, _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
+	device = next(model.parameters()).device
 
 	loss, y_hat, _, = _get_loss_(
 		observation, target, observation_lens, target_lens,
-		model, train_dl, optimizer, criterion)
+		model, train_dl, criterion, device)
 	
 	idx = expand_time_indexes(target_lens, target["frame"].shape[1], target["frame"].device)
 	td_tgt = reshape_padded_td(target["frame"], idx).permute((1, 0, 2, 3))
@@ -105,16 +106,14 @@ def _rename_compiled_model_keys_(sd):
 	return clean_sd_
 
 def _get_loss_(observation, target, observation_lens, target_lens,
-		   model, dl, optimizer, criterion):
+		   model, dl, criterion, device):
 	"""Utility function to compute the loss given an observation and target set"""
 
-	device = next(model.parameters()).device
 	observation, target = obs_tgt_dict_to(observation, target, device)
 
 	query_times = dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
 	y_hat = model(observation, observation_lens, query_times, target_lens)
 
-	optimizer.zero_grad(set_to_none=True) # see [2]  
 	loss = criterion(y_hat, target, target_lens)
 
 	return loss, y_hat, query_times
@@ -135,12 +134,15 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 	model.train(is_train)
 	cntx = nullcontext if is_train else torch.no_grad
 	epoch_cumloss = 0.0
+	device = next(model.parameters()).device
+
 	with cntx():
 		for observation, target, train_labels, observation_lens, target_lens in dl:
 			
-			loss, y_hat, query_times = _get_loss_(observation, target, observation_lens, target_lens, model, dl, optimizer, criterion)
+			loss, y_hat, query_times = _get_loss_(observation, target, observation_lens, target_lens, model, dl, criterion, device)
 
 			if is_train:
+				optimizer.zero_grad(set_to_none=True) # see [2]  
 				loss.backward()
 				optimizer.step()
 
@@ -187,7 +189,7 @@ def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stop
 
 	return {'stop': stop}
 
-def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, criterion, epoch, logger=None):
+def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, criterion, epoch, logger=None):
 	"""
 	Plot the generated mean and variance images and save the generated mean and var joints.
 
@@ -196,11 +198,14 @@ def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, 
 	"""
 	if logger is not None:
 		logger.info("Plot of reconstructed images")
+
+	device = next(model.parameters()).device
+	
 	for dl, pfx in zip((train_dl, valid_dl), ("Train", "Valid")):
 		observation, target, _, observation_lens, target_lens = next(iter(dl))
 		loss, y_hat, query_times = _get_loss_(
 			observation, target, observation_lens, target_lens,
-			model, dl, optimizer, criterion)
+			model, dl, criterion, device)
 		
 		plot_observed_target_generated(
 			observation["frame"].detach().clone(),

@@ -8,24 +8,19 @@
 import torch
 
 from dmbn.model import DMBN
-from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
+from dmbn.dataset.dataset import get_dataloaders
 from dmbn.dataset.configs import DatasetParams
-from dmbn.modules import DMBNLoss, reshape_padded_td, expand_time_indexes
+from dmbn.modules import DMBNLoss
 from dmbn.modules.early_stopper import EMAEarlyStopper		
-from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
-from math import floor, ceil
-from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test, validate
+from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test
 import logging
 import argparse
-import yaml
-from dmbn.conf_loader import TrainingParams, CheckpointManager, get_training_params, get_model_params
+from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params
 
 from torch.utils.tensorboard import SummaryWriter
 
 import os
 
-from contextlib import nullcontext
-from functools import partial
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
@@ -183,7 +178,7 @@ def main():
 		model.load_state_dict(best_params["model"])
 		optimizer.load_state_dict(best_params["optimizer"])
 		epoch 		= best_params["epoch"]
-		loss 		= best_params["loss"]
+		loss 			= best_params["loss"]
 	else:
 		logger.warning("No validation performed, results will refer to training only!")
 
