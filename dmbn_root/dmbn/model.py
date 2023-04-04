@@ -72,7 +72,7 @@ class DMBN(nn.Module):
 
 		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times)
+		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times, target_time_lens)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch

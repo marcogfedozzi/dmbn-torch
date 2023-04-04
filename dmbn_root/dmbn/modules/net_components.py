@@ -276,7 +276,7 @@ class MultimodalHiddenRepresenter(nn.Module):
         self.npf = NPF_module
         self.projector = projector
         
-    def forward(self, modalities: List[torch.Tensor], batch_lens, times):
+    def forward(self, modalities: List[torch.Tensor], batch_lens, times, target_batch_lens):
 
         # 3 (4) steps:
 
@@ -288,7 +288,7 @@ class MultimodalHiddenRepresenter(nn.Module):
         #       looking at the target times
         # 3.    Time-dependent representation: add the time information and generate the output
         #       hidden representation
-        out = self.npf(sequence, batch_lens, times)
+        out = self.npf(sequence, batch_lens, times, target_batch_lens)
 
         # (4.    Projection) optional
         out = self.projector(out)
@@ -443,6 +443,24 @@ class MultimodalJoiner(nn.Module):
 #####   TIME   #####
 
 class Time_Op(nn.Module, abc.ABC):
+    def __init__(self, batch_first=False):
+        super().__init__()
+        self.batch_first = batch_first
+
+    # def forward(self, x, t):
+    #     """
+    #     Assumed to receive the following shapes:
+    #     x: [batch, emb_dim]
+    #     t: [batch, sequence[, emb_dim]]
+# 
+    #     Notice that t might contain padding
+    #     """
+    #     # One copy of x for each entry in t time sequence
+    #     x = x.unsqueeze(1)
+    #     x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
+    #     t = torch.atleast_3d(t)
+    #     return self._inner_forward_(x, t)
+
     @abc.abstractmethod
     def forward(self, x, t):
         pass
@@ -453,13 +471,14 @@ class Time_Op(nn.Module, abc.ABC):
 
 class TimeConcat(Time_Op):
     def forward(self, x: torch.Tensor, t: torch.Tensor):
-        return torch.concat((x, t), dim=1)
+        return torch.concat((x, t), dim=-1)
 
     def get_output_size(self, encoded_t_size):
         return encoded_t_size
     
 class TimeAdd(Time_Op):
     def forward(self, x: torch.Tensor, t: torch.Tensor):
+
         return torch.add(x, t)
 
     def get_output_size(self, _):
@@ -511,7 +530,7 @@ class TargetTimeJoiner(nn.Module):
         self.time_joiner = time_joiner
         self.time_encoder = time_encoder
 
-    def forward(self, x, t):
+    def forward(self, t, x):
         # x: [batch, hid_len]
         # t: [batch, n_queries]
 
@@ -519,7 +538,9 @@ class TargetTimeJoiner(nn.Module):
 
         # out: [batch, n_queries, hid_len]
 
-        return self.time_joiner(x, t)
+        out = self.time_joiner(x, t)
+
+        return out
 
     def get_output_size(self):
         return self.time_joiner.get_output_size(self.time_encoder.get_output_size())

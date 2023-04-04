@@ -234,8 +234,8 @@ class DMBNOriginalHiddenFabricator():
 		self.output_size = output_size
 
 		if np_type == "CNP":
-			time_joiner 	= TimeAdd()
-			time_encoder 	= ProjectorTimeEncoder(hidden_size)
+			time_joiner 	= TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
+			time_encoder 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
 			npf = CNP(
 				hidden_size, output_size, 
 				time_joiner=time_joiner,
