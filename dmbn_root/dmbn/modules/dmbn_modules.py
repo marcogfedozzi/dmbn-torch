@@ -293,10 +293,32 @@ class MVND():
 	
 		# mean.dim()-1 is used to consider the generated elements independent 
 		# on the first dimension (combination of batch and time)
+	
+class BetaGaussianNLLLoss(nn.GaussianNLLLoss):
+	def __init__(self, *, full: bool = False, eps: float = 0.000001, reduction: str = 'mean', beta=0.5) -> None:
+		"""
+		En extension of the NLLLoss, using the exponentiated variance as a sort of variable Learning Rate,
+		encouraging to lower the overestimation of the variance [1] 
+
+		beta = 0 -> NLLLoss
+		beta = 1 -> MSE
+		beta in (0,1) -> intermediate
+		---
+		[1] Seitzer, Maximilian, et al. "On the pitfalls of heteroscedastic uncertainty 
+				estimation with probabilistic neural networks." arXiv preprint arXiv:2203.09168 (2022).
+		"""
+
+		super().__init__(full=full, eps=eps, reduction=reduction)
+		assert beta is not None, "If GaussianNLLLoss is chosen, beta must be specified"
+		self.beta = beta
+	
+	def forward(self, input: torch.Tensor, target: torch.Tensor, var: torch.Tensor) -> torch.Tensor:
+		c_ = var.detach().pow(self.beta)
+		return c_ * super().forward(input, target, var) 
 
 class DMBNLoss():
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
-	      			over_channel_op="mean", over_batch_time_op="mean"):
+	      			over_channel_op="mean", over_batch_time_op="mean", beta=None):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
 		"""
@@ -308,7 +330,12 @@ class DMBNLoss():
 		self.warmup                 = warmup
 
 		self.counter                = 0
-		self.criterion              = MVND(1) 		if criterion_type=="mvnd" 		else nn.GaussianNLLLoss(reduction="none")
+				
+		if criterion_type=="mvnd": 						self.criterion = MVND(1) 
+		elif criterion_type=="gnllloss": 			self.criterion = nn.GaussianNLLLoss(reduction="none")
+		elif criterion_type=="gnllloss-beta": self.criterion = BetaGaussianNLLLoss(reduction="none", beta=beta)
+		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
+
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
 		self.variance_processer     = torch.exp 	if variance_type=="log" 		else torch.nn.functional.softplus

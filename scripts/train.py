@@ -106,7 +106,7 @@ def main():
 			[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
 			warmup, mode="triangular2", cycle_momentum=False)
 
-	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss", variance_type="log")
+	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
 
 	early_stopper = EMAEarlyStopper(patience=20, burn_in=min(warmup//validation_epoch, 10))
 
