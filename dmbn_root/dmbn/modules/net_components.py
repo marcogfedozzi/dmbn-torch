@@ -514,7 +514,8 @@ class ProjectorTimeEncoder(TimeEncoder):
         self.projected_size = projected_size
 
     def forward(self, t):
-        return self.layer(t)
+        t = self.layer(t)
+        return t
     
     def get_output_size(self):
         return self.projected_size

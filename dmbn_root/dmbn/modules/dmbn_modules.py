@@ -252,7 +252,8 @@ class DMBNOriginalHiddenFabricator():
 
 		elif np_type == "AttnCNP":
 			npf = AttnCNP(
-				hidden_size, output_size, 
+				hidden_size, output_size,
+				time_encoder=ProjectorTimeEncoder(hidden_size),
 				batch_first=True
 			)
 
@@ -393,9 +394,9 @@ class DMBNLoss():
 			# Reduce
 			l_ = self._reduce_loss_(l_)
 
-			loss.add_(l_.mul(w))
+			loss += l_.mul(w)
 		
-		return loss.mul(gain_).div_(tot_w)
+		return loss.mul(gain_).div(tot_w)
 
 	def step(self):
 		"""Excplicit call to step allows either sample- or batch-referred warmup"""

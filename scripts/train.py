@@ -23,6 +23,7 @@ import os
 
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+#torch.autograd.set_detect_anomaly(True)
 
 torch.set_default_dtype(torch.float32)
 torch.set_default_tensor_type(torch.FloatTensor)
