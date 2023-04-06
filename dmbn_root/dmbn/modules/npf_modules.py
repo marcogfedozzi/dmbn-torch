@@ -92,7 +92,6 @@ class AttnCNP(NPF):
     
     def _td_(self, x, batch_len, target_times, target_batch_len):
         """Cross Attention"""
-
         target_times = torch.atleast_3d(target_times)
         target_times = self.time_encoder(target_times) # time has to have same dimension as x
 
@@ -110,15 +109,12 @@ class AttnCNP(NPF):
         return out
     
     def _get_masks_(self, x, batch_len, t, t_batch_len):
-        x_key_pad_mask = ~get_masked_len(x, batch_len, self.batch_first).to(x.device)
-        t_key_pad_mask = ~get_masked_len(t, t_batch_len, self.batch_first).to(x.device)
+        x_key_pad_mask = ~get_masked_len(x, batch_len, self.batch_first).to(device=x.device, dtype=torch.bool)
+        t_key_pad_mask = ~get_masked_len(t, t_batch_len, self.batch_first).to(device=x.device, dtype=torch.bool)
 
         # x_mask      = mask_crosspad(x_key_pad_mask, x_key_pad_mask)
         # t_mask      = mask_crosspad(t_key_pad_mask, t_key_pad_mask)
         # mem_mask    = mask_crosspad(t_key_pad_mask, x_key_pad_mask)
-        # x_mask = x_mask.repeat_interleave(self.num_heads, 0)
-        # t_mask = t_mask.repeat_interleave(self.num_heads, 0)
-        # mem_mask = mem_mask.repeat_interleave(self.num_heads, 0)
         # NOTE: no causality constraint at the moment (as it's not an autoregressive AE)
         # modify these masks in the future if needed
         # NOTE: by specifying the key_padding masks we are already informing each
@@ -128,8 +124,17 @@ class AttnCNP(NPF):
         # be observed by other submodules (their position being specified as padding),
         # so whatever their value won't matter.
 
-        x_mask      = torch.zeros((self.num_heads*x.shape[0], x.shape[1], x.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
-        t_mask      = torch.zeros((self.num_heads*t.shape[0], t.shape[1], t.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
-        mem_mask    = torch.zeros((self.num_heads*t.shape[0], t.shape[1], x.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
+        # x_mask      = torch.zeros((x.shape[1], x.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
+        # t_mask      = torch.zeros((t.shape[1], t.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
+        # mem_mask    = torch.zeros((t.shape[1], x.shape[1]), dtype=torch.bool, device=x.device, requires_grad=False)
+
+        x_mask = None
+        t_mask = None
+        mem_mask = None
+        # x_mask = x_mask.repeat_interleave(self.num_heads, 0)
+        # t_mask = t_mask.repeat_interleave(self.num_heads, 0)
+        # mem_mask = mem_mask.repeat_interleave(self.num_heads, 0)
+
+        #x_mask, t_mask, mem_mask = None, None, None
 
         return x_mask, t_mask, mem_mask, x_key_pad_mask, t_key_pad_mask
