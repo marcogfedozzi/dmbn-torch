@@ -94,8 +94,8 @@ def load_checkpoint(
 	model.load_state_dict(_rename_compiled_model_keys_(checkpoint['model_state_dict']))
 	optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
 	early_stopper.load_state_dict(checkpoint.get('early_stopper_state_dict', {}))
-	criterion.load_state_dict(checkpoint.get('criterion', {}))
-	if lr_scheduler is not None: lr_scheduler.load_state_dict(checkpoint.get('lr_scheduler', {}))
+	criterion.load_state_dict(checkpoint.get('criterion_state_dict', {}))
+	if lr_scheduler is not None: lr_scheduler.load_state_dict(checkpoint.get('lr_scheduler_state_dict', {}))
 	return loss, start_epoch
 
 def _rename_compiled_model_keys_(sd):

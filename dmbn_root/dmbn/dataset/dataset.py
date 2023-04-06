@@ -102,7 +102,7 @@ class DMBNDataset(Dataset):
         
         joints = self.ppc_sequence_transform["all"](joints)
 
-        observation, target, idx_o, idx_t = self.observation_target_splitter((frames, joints))
+        observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
             
         # Observation transform
         

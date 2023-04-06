@@ -40,7 +40,7 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
         fig, axes = plt.subplots(n_rows, n_cols)
         fig.suptitle(f"{title_prefix} - batch {b}")
         axes = np.asarray(axes).reshape((n_rows, n_cols))
-        generated_var_seq = torch.nn.functional.normalize(torch.exp(generated_frame_seq[:,3:]), p=0, dim=1)
+        generated_var_seq = torch.exp(generated_frame_seq[:,3:])
         for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), ("O", "T", "G_m", "G_v")):
             if frame_name=="O":
                 t_ = frames[:,-1].view((frames.shape[0], -1))[:,0] 

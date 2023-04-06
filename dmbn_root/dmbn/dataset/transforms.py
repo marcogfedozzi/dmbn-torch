@@ -126,38 +126,38 @@ class RandomSetSample():
 						return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
 
 class UncorrelatedObsTgtSampler():
-		"""
-		Can be used for both observations and targets in parallel, as the two sets need not have
-		an empty intersection.
-		"""
+	"""
+	Can be used for both observations and targets in parallel, as the two sets need not have
+	an empty intersection.
+	"""
 
-		def __init__(self, target_include_obs=False, **kwargs):
-				obs_kwargs, tgt_kwargs = {}, {}
-				for key, value in kwargs.items():
-						if "observation" in key or "obs" in key:
-								obs_kwargs[self._clean_key_(key)] = value
-						elif "target" in key or "tgt" in key:
-								tgt_kwargs[self._clean_key_(key)] = value
-				
-				self.observation_sampler    = RandomSetSample(**obs_kwargs)
-				self.target_sampler         = RandomSetSample(**tgt_kwargs)
-				self.target_include_obs 		= target_include_obs
+	def __init__(self, target_include_obs=False, **kwargs):
+		obs_kwargs, tgt_kwargs = {}, {}
+		for key, value in kwargs.items():
+			if "observation" in key or "obs" in key:
+				obs_kwargs[self._clean_key_(key)] = value
+			elif "target" in key or "tgt" in key:
+				tgt_kwargs[self._clean_key_(key)] = value
 		
-		def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
-				observation, idxs_o = self.observation_sampler(sequence)
-				target     , idxs_t = self.target_sampler(sequence)
-				
-				if self.target_include_obs:
-					idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
-					idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
-					for i, mod in enumerate(sequence):
-							target[i] = torch.cat((target[i], mod[idxs_o_to_add].detach().clone()), dim=0)  
+		self.observation_sampler    = RandomSetSample(**obs_kwargs)
+		self.target_sampler         = RandomSetSample(**tgt_kwargs)
+		self.target_include_obs 		= target_include_obs
 
-				return observation, target, idxs_o, idxs_t
+	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
+		observation, idxs_o = self.observation_sampler(sequence)
+		target     , idxs_t = self.target_sampler(sequence)
 		
-		def _clean_key_(self, key):
-				return "_".join(key.split("_")[1:])
+		if self.target_include_obs:
+			idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
+			idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
+			for i, mod in enumerate(sequence):
+					target[i] = torch.cat((target[i], mod[idxs_o_to_add].detach().clone()), dim=0)  
+
+		return observation, target, idxs_o, idxs_t
 	
+	def _clean_key_(self, key):
+		return "_".join(key.split("_")[1:])
+
 class NoSplitObsTgtSampler():
 	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
 		observation = sequence
