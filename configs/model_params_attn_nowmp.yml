@@ -1,0 +1,6 @@
+!ModelParams
+
+name: dmbn-attn-b0_5nowmp
+merged_size: 1024
+split_head: True
+npf: AttnCNP
