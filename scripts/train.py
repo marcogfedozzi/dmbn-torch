@@ -101,7 +101,7 @@ def main():
 		lr=1e-3)
 
 	lr_scheduler = None
-	if IS_PYTORCH_2:
+	if IS_PYTORCH_2 and warmup > 0:
 		# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 			[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
