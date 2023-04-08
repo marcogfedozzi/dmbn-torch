@@ -1,6 +1,6 @@
 !ModelParams
 
-name: dmbn-attn-b0_5nowmp
+name: dmbn-attn-b0_5nowmp_lr
 merged_size: 1024
 split_head: True
 npf: AttnCNP

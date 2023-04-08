@@ -21,6 +21,9 @@ from torch.utils.tensorboard import SummaryWriter
 
 import os
 
+import warnings
+warnings.simplefilter('ignore', UserWarning) # Warning due to pytorch 2.0.0 transformer implementation
+
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 #torch.autograd.set_detect_anomaly(True)
@@ -58,6 +61,8 @@ def main():
 		    help='specify the path to a config.yml file with in-depth specifics for the training run')
 	parser.add_argument('--config-model',
 		    help='specify the path to a config.yml file with specifics for model')
+	parser.add_argument('--lr-cycle',
+		    help='cycle for the learning rate (default equals warmup)', default=None)
 	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
 	args = parser.parse_args()
@@ -65,14 +70,17 @@ def main():
 
 	logger.setLevel(max(40-10*args.verbose, 10))
 
+	logger.info(f"PyTorch version: {torch.__version__}")
+
 	checkpoint_manager: CheckpointManager = None
 	validation_epoch = float("inf")
 	if args.config is not None:
 		logger.info(f"Loading training configuration file at {args.config}")
-		epochs, warmup, checkpoint_manager = get_training_params(args.config, args.save)
+		epochs, warmup, lr_cycle, checkpoint_manager = get_training_params(args.config, args.save)
 		validation_epoch = checkpoint_manager.get_checkpoint_epoch("valid")
 	else:
 		epochs, warmup = args.epochs, args.warmup
+		lr_cycle = args.lr_cycle if args.lr_cycle is not None else args.warmup
 
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
@@ -101,11 +109,13 @@ def main():
 		lr=1e-3)
 
 	lr_scheduler = None
-	if IS_PYTORCH_2 and warmup > 0:
+	if IS_PYTORCH_2:
 		# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
-			[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
-			warmup, mode="triangular2", cycle_momentum=False)
+			#[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
+			[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
+			lr_cycle, mode="triangular2", cycle_momentum=False)
+		logger.info(f"LR Scheduler with lr cycle {lr_cycle}")
 
 	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
 

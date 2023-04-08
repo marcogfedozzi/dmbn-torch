@@ -23,10 +23,12 @@ CP_DICT = {
 class TrainingParams(yaml.YAMLObject):
     yaml_tag = u'!TrainingParams'
 
-    def __init__(self, epochs, warmup, checkpoints):
+    def __init__(self, epochs, warmup, checkpoints, lr_cycle=None):
         self.epochs = epochs
         self.warmup = warmup
         self.checkpoints = checkpoints
+        self.lr_cycle = lr_cycle if lr_cycle is not None else warmup
+
 
     def get_checkpoints(self):
         """
@@ -139,14 +141,14 @@ def get_training_params(datapath, to_save=True):
     
     cp = CheckpointManager(tp.get_checkpoints(), to_save=to_save)
 
-    return tp.epochs, tp.warmup, cp
+    return tp.epochs, tp.warmup, tp.lr_cycle, cp
 
 
 def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
-    return tp.name, tp.merged_size, tp.split_head, tp.npf
+    return tp.name, tp.merged_size, tp.split_head, tp.npf, 
 
     
 def main():

@@ -45,3 +45,10 @@ graph_renders/
 # Animations
 
 **/*.gif
+
+# Plots
+ **/*.png
+
+# Exploratory Analysis
+
+**/model_exploration
