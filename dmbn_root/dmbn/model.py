@@ -173,7 +173,7 @@ class DMBN(nn.Module):
 	
 def main():
 	import os
-	#from torchviz import make_dot
+	from torchviz import make_dot
 	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
 	from dmbn.modules import DMBNLoss
 	from dmbn.dataset.configs import DatasetParams
@@ -193,7 +193,7 @@ def main():
 
 	torch.manual_seed(42) # reproducibility
 
-	device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+	device = "cpu" # torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
 	from torch.profiler import profile, record_function, ProfilerActivity
 
@@ -214,22 +214,24 @@ def main():
 		model_size="large",
 		verbose=True, 
 		split_heads=True, 
-		warmup=50).to(device, dtype=torch.float32)
+		warmup=50, 
+		np_type="AttnCNP").to(device, dtype=torch.float32)
 	
+	to_compile = False
 	compiled = False
+	if to_compile:
+		try:
+			import torch._dynamo as dynamo
 
-	try:
-		import torch._dynamo as dynamo
-
-		model = torch.compile(model, mode='reduce-overhead')
-		#torch._dynamo.config.log_level=logging.WARN
-		#torch._dynamo.config.verbose=True
-		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
-	except AttributeError as e:
-		print(f"Unable to compile the model, will fall back to eager execution. {e}")
-	else:
-		compiled = True
-	
+			model = torch.compile(model, mode='reduce-overhead')
+			#torch._dynamo.config.log_level=logging.WARN
+			#torch._dynamo.config.verbose=True
+			# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
+		except AttributeError as e:
+			print(f"Unable to compile the model, will fall back to eager execution. {e}")
+		else:
+			compiled = True
+		
 	if PRINT_MODEL_:
 		print("############################")
 		print("Model Structure:")
@@ -246,7 +248,7 @@ def main():
 	optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-2)
 	#optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 1.0, 'joint':1.0})
+	criterion = DMBNLoss(criterion_type="gnllloss", weights={'frame': 1.0, 'joint':1.0})
 	
 	# with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
 	# print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
@@ -266,6 +268,10 @@ def main():
 			with_stack=True
 		)
 
+	is_train = False
+
+	model.train(is_train)
+
 	with cntxt() as prof:
 		for epoch in range(EPOCHS):
 			for observation, target, train_labels, observation_lens, target_lens in train_dl:
@@ -273,19 +279,18 @@ def main():
 				observation, target = obs_tgt_dict_to(observation, target, device)
 				query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
 
-				model.train()
-
 				y_hat = model(observation, observation_lens, query_times, target_lens)
 
 				optimizer.zero_grad(set_to_none=True)
 				loss = criterion(y_hat, target, target_lens)
-				loss.backward()
-				model.set_grad() # actually not needed, probably only useful if re-freeze
-				optimizer.step()
+				if is_train:
+					loss.backward()
+					model.set_grad() # actually not needed, probably only useful if re-freeze
+					optimizer.step()
 
-				try:
-					prof.step()
-				except AttributeError:  pass
+					try:
+						prof.step()
+					except AttributeError:  pass
 
 			print(f"##### EPOCH {epoch} #####")
 			# for k, v in filter(lambda kv: kv[0] == "joint", y_hat.items()):
@@ -297,11 +302,12 @@ def main():
 			#     print(f"y_hat {k} var grads: {v.grad[0,0,n_c:]}")
 			#     # print(f"Values: {v[0,0]}")
 			# print(f"Loss: {loss.detach()}")
-			try:
-				criterion.step()
-			except AttributeError:  pass
+			if is_train:
+				try:
+					criterion.step()
+				except AttributeError:  pass
 
-			model.warm()
+				model.warm()
 
 			if epoch%20 == 0 or ((epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1) and EPOCHS>10):
 				plot_observed_target_generated(
@@ -343,7 +349,7 @@ def main():
 	
 
 	print(f"Loss: {loss} [{loss.shape}]")
-	#make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
+	make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="pdf")
 
 	####
 
