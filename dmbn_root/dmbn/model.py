@@ -18,23 +18,29 @@ from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricato
 class DMBN(nn.Module):
 	def __init__(self,
 				 frame_size, joint_size,
+				 output_frame_size, output_joint_size,
 				 embedding_size=128, merged_size=1024,
 				 verbose=False, name="",
 				 model_size="large", split_heads=False, 
 				 warmup=0,
-				 np_type='CNP'):
+				 np_type='CNP',
+				 time_encoding_type="as_channel"):
 		super().__init__()
 		# Submodels
 		self.name = name
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
-		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
-		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
+		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, output_frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
+		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, output_joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
 		self.verbose = verbose
 		self.counter = 0
 		self.warmup  = warmup
 
-		self.hidden             = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size, np_type=np_type)()
+		self.hidden             = DMBNOriginalHiddenFabricator(
+										"hidden", 
+										hidden_size=embedding_size, output_size=merged_size, 
+										np_type=np_type, time_enc_type=time_encoding_type)()
+		
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()
 		self.variance_layers 	= OrderedDict()
@@ -48,7 +54,7 @@ class DMBN(nn.Module):
 		self.frozen = False
 		if not self.hot: self.freeze_variance_layers()
 
-	def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
+	def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens, context=None):
 		"""
 		Expects to have as many input tensors as the networks here present,
 		placed in a dict with the same modality name as key. Available names:
@@ -73,7 +79,7 @@ class DMBN(nn.Module):
 
 		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times, target_time_lens)
+		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times, target_time_lens, context=context)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch
@@ -202,20 +208,24 @@ def main():
 	# not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
 	dp = DatasetParams()
 
-	train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-		*dp("DMBN", "TEST"),
+	train_dl, _, _, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
+		*dp("DMBN", "DEFAULT_ST"),
 			mod_names=("frame", "joint"), 
 			num_workers=4, data_rel='.')
+	
+	print(f"[DEBUG]: {frame_size=} {joint_size=}")
 
 	model = DMBN(
-		frame_size, joint_size, 
+		frame_size, joint_size,
+		output_frame_size, output_joint_size,
 		name='dmbn', 
 		merged_size=1024, 
 		model_size="large",
 		verbose=True, 
 		split_heads=True, 
 		warmup=50, 
-		np_type="AttnCNP").to(device, dtype=torch.float32)
+		np_type="AttnCNP", 
+		time_encoding_type="context").to(device, dtype=torch.float32)
 	
 	to_compile = False
 	compiled = False
@@ -272,15 +282,16 @@ def main():
 
 	model.train(is_train)
 
+	context_info = {"time": None}
+
 	with cntxt() as prof:
 		for epoch in range(EPOCHS):
 			for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in train_dl:
 
 				observation, target 	= obs_tgt_dict_to(observation, target, device)
 				obs_times, tgt_times 	= unique_times(obs_times, tgt_times, device)
-				#query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
-
-				y_hat = model(observation, observation_lens, tgt_times, target_lens)
+				context_info["time"] = obs_times
+				y_hat = model(observation, observation_lens, tgt_times, target_lens, context=context_info)
 
 				optimizer.zero_grad(set_to_none=True)
 				loss = criterion(y_hat, target, target_lens)
@@ -315,6 +326,7 @@ def main():
 					observation["frame"].detach().clone(), 
 					y_hat["frame"].detach().clone(), 
 					target["frame"].detach().clone(), 
+					obs_times.detach().clone(), 
 					tgt_times.detach().clone(), 
 					title_prefix=str(epoch))
 	
@@ -334,6 +346,7 @@ def main():
 		observation["frame"].detach().clone(), 
 		y_hat["frame"].detach().clone(), 
 		target["frame"].detach().clone(), 
+		obs_times.detach().clone(), 
 		tgt_times.detach().clone(), 
 		title_prefix=str(epoch))
 	

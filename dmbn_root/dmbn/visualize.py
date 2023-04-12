@@ -7,7 +7,7 @@ import numpy as np
 import csv
 
 
-def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, times, title_prefix="test", savepath=None):
+def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, obs_times, tgt_times, title_prefix="test", savepath=None):
     """
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
@@ -35,7 +35,7 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
         for i in range(len(frames), len(axs)):
             axs[i].remove()
 
-    for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, times)):
+    for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, o_time_seq, t_time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, obs_times, tgt_times)):
 
         fig, axes = plt.subplots(n_rows, n_cols)
         fig.suptitle(f"{title_prefix} - batch {b}")
@@ -43,9 +43,9 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
         generated_var_seq = torch.exp(generated_frame_seq[:,3:])
         for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), ("O", "T", "G_m", "G_v")):
             if frame_name=="O":
-                t_ = frames[:,-1].view((frames.shape[0], -1))[:,0] 
+                t_ = o_time_seq
             else:
-                t_ = time_seq
+                t_ = t_time_seq
                 
             if frame_name=='G_v':
                 frames = _normalize_(frames)

@@ -4,3 +4,4 @@ name: dmbn
 merged_size: 1024
 split_head: True
 npf: CNP
+time_encoding: as_channel # context

@@ -45,6 +45,11 @@ class DMBNDataset(Dataset):
         self.root = dataset_params["datapath"]
         self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
         
+        self.output_frame_size  = list(dataset_params["frame_size"])
+        self.output_ppc_size    = list(dataset_params["ppc_size"])
+        self.output_frame_size[0]   *= 2 # double channels for mean+var
+        self.output_ppc_size[0]     *= 2
+
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
         self.ppc_size = self.time_inserter.get_transformed_size(dataset_params["ppc_size"]) # RGB + Time
         
@@ -174,6 +179,9 @@ class DMBNDataset(Dataset):
     def get_input_sizes(self):
         return self.frame_size, self.ppc_size
     
+    def get_output_size(self):
+        return self.output_frame_size, self.output_ppc_size
+    
     #@classmethod
     #def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
     #    """
@@ -209,12 +217,13 @@ def get_dataloaders(
         _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), training_params
         )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
-    valid_dl    = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    input_sizes = train_db.get_input_sizes()
+    train_dl        = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+    valid_dl        = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    test_dl         = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    input_sizes     = train_db.get_input_sizes()
+    output_sizes    = train_db.get_output_size()
 
-    return train_dl, valid_dl, test_dl, input_sizes
+    return train_dl, valid_dl, test_dl, input_sizes, output_sizes
 
 def main():
     torch.manual_seed(0) # reproducibility
@@ -361,7 +370,7 @@ def unique_times(observation_times: Union[Dict[str, torch.Tensor], List[torch.Te
         # print(a_cat_b)
         # out.append(a_cat_b[torch.where(counts.gt(1))].to(device))
         
-        out.append(list(seq.values())[0] if isinstance(seq, dict) else seq[0])
+        out.append(list(seq.values())[0].to(device) if isinstance(seq, dict) else seq[0].to(device))
     
     return out
 

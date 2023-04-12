@@ -1,4 +1,4 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "TimeAsChannelTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
+__all__ = ["Normalize1D", "GaussNoise1D", "TimeImageSplitTransform", "TimeAsChannelTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
 
 import torch
 from torchvision import transforms as T

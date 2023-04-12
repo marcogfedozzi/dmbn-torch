@@ -21,6 +21,8 @@ from dmbn.modules.net_components import (
 	TimeConcat, TimeAdd, IdentityTimeEncoder, ProjectorTimeEncoder,
 	MultimodalHiddenRepresenter
 )
+
+from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
 	
 from dmbn.modules.utils import (
 	reshape_padded_td, expand_time_indexes,
@@ -39,8 +41,8 @@ from collections import OrderedDict
 
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self, name, frame_size, embedding_size, merged_size, size="large", split_heads=False):
-		super().__init__(name, frame_size, embedding_size, merged_size)
+	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False):
+		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		kwargs = {}
 
@@ -156,8 +158,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-	def __init__(self, name, joint_size, embedding_size, merged_size, size="large", split_heads=False):
-		super().__init__(name, joint_size, embedding_size, merged_size)
+	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False):
+		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
 		if size == "small":
 			enc_fcn_features = (self.input_size[0], 32, 64)
@@ -212,40 +214,35 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 			batch_first=True
 		)
 
-#class DMBNOriginalHiddenFabricator():
-#	def __init__(self, name, hidden_size, output_size):
-#		self.name = name
-#		self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
-#		self.hidden_repr = TimeDistributed(
-#			HiddenTargetRepresenter(
-#				hidden_size, output_size,
-#				time_joiner= TimeAdd(), #TimeConcat(),
-#				time_encoder= ProjectorTimeEncoder(hidden_size)), #IdentityTimeEncoder()),
-#			batch_first=True
-#			)
-#	
-#	def __call__(self):
-#		return self.mm_merger, self.hidden_repr
-
 class DMBNOriginalHiddenFabricator():
-	def __init__(self, name, hidden_size, output_size, np_type):
+	def __init__(self, name, hidden_size, output_size, np_type, time_enc_type):
 		self.name =  name
 		self.hidden_size = hidden_size
 		self.output_size = output_size
 
+		time_enc = ProjectorTimeEncoder(hidden_size)
+
+		if time_enc_type == "as_channel":
+			contextualizer = EmptyContextualizer()
+		elif time_enc_type == "context":
+			contextualizer = TimeContextualizer(time_enc, hidden_size)
+		else:
+			raise AttributeError(f"Unknown time encryption type {time_enc_type}")
+
 		if np_type == "CNP":
-			time_joiner 	= TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
-			time_encoder 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
+			time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
+			time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
+
 			npf = CNP(
 				hidden_size, output_size, 
 				time_joiner=time_joiner,
-				time_encoder=time_encoder,
+				time_encoder=time_enc,
 				batch_first=True
 			)
 
 			projector = nn.Sequential(
 							nn.Linear(
-								in_features=hidden_size+time_joiner.get_output_size(time_encoder.get_output_size()), 
+								in_features=hidden_size+time_joiner.get_output_size(time_enc.get_output_size()), 
 								out_features=output_size), 
 							nn.ReLU()
 						)
@@ -253,7 +250,7 @@ class DMBNOriginalHiddenFabricator():
 		elif np_type == "AttnCNP":
 			npf = AttnCNP(
 				hidden_size, output_size,
-				time_encoder=ProjectorTimeEncoder(hidden_size),
+				time_encoder=time_enc,
 				batch_first=True
 			)
 
@@ -263,17 +260,18 @@ class DMBNOriginalHiddenFabricator():
 								out_features=output_size), 
 							nn.ReLU()
 						)
+
 		else:
 			raise AttributeError(f"Unknown NPF type {np_type}")
 		
 		
-		self.module = MultimodalHiddenRepresenter(npf, projector)
+		self.module = MultimodalHiddenRepresenter(npf, projector, contextualizer)
 	
 	def __call__(self):
 		return self.module
 		
 
-	
+###################################################################################ÀÀ	
 
 	
 class MVND():
