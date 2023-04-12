@@ -2,7 +2,7 @@ __all__ = ["get_last_checkpoint", "save_checkpoint", "print_stats", "load_checkp
 
 import torch
 import os
-from dmbn.dataset.dataset import  obs_tgt_dict_to
+from dmbn.dataset.dataset import  obs_tgt_dict_to, unique_times
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 
@@ -138,7 +138,7 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 
 	with cntx():
 		for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in dl:
-			
+			obs_times, tgt_times = unique_times(obs_times, tgt_times)
 			loss, y_hat, query_times = _get_loss_(
 													observation, target, 
 					 								obs_times, tgt_times, 
