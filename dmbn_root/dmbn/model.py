@@ -174,7 +174,7 @@ class DMBN(nn.Module):
 def main():
 	import os
 	from torchviz import make_dot
-	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
+	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to, unique_times
 	from dmbn.modules import DMBNLoss
 	from dmbn.dataset.configs import DatasetParams
 	from contextlib import nullcontext
@@ -274,12 +274,13 @@ def main():
 
 	with cntxt() as prof:
 		for epoch in range(EPOCHS):
-			for observation, target, train_labels, observation_lens, target_lens in train_dl:
+			for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in train_dl:
 
-				observation, target = obs_tgt_dict_to(observation, target, device)
-				query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+				observation, target 	= obs_tgt_dict_to(observation, target, device)
+				obs_times, tgt_times 	= unique_times(obs_times, tgt_times, device)
+				#query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
 
-				y_hat = model(observation, observation_lens, query_times, target_lens)
+				y_hat = model(observation, observation_lens, tgt_times, target_lens)
 
 				optimizer.zero_grad(set_to_none=True)
 				loss = criterion(y_hat, target, target_lens)
@@ -314,15 +315,15 @@ def main():
 					observation["frame"].detach().clone(), 
 					y_hat["frame"].detach().clone(), 
 					target["frame"].detach().clone(), 
-					query_times.detach().clone(), 
+					tgt_times.detach().clone(), 
 					title_prefix=str(epoch))
 	
 	if compiled:
 		explanation, out_guards, graphs, ops_per_graph, _, __ = dynamo.explain(
-			model, observation, observation_lens, query_times, target_lens)
+			model, observation, observation_lens, tgt_times, target_lens)
 		print(f"Graph braks explanation: {explanation}")
 	
-	print(query_times)
+	print(tgt_times)
 	
 	print(observation["frame"].type())
 	print(observation["frame"].shape)
@@ -333,7 +334,7 @@ def main():
 		observation["frame"].detach().clone(), 
 		y_hat["frame"].detach().clone(), 
 		target["frame"].detach().clone(), 
-		query_times.detach().clone(), 
+		tgt_times.detach().clone(), 
 		title_prefix=str(epoch))
 	
 	print("##############################")

@@ -105,18 +105,18 @@ def _rename_compiled_model_keys_(sd):
 		clean_sd_[k.replace('_orig_mod.', '')] = v
 	return clean_sd_
 
-def _get_loss_(observation, target, observation_lens, target_lens,
+def _get_loss_(observation, target, obs_times, tgt_times, observation_lens, target_lens,
 		   model, dl, criterion, device):
 	"""Utility function to compute the loss given an observation and target set"""
 
 	observation, target = obs_tgt_dict_to(observation, target, device)
 
-	query_times = dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
-	y_hat = model(observation, observation_lens, query_times, target_lens)
+	#query_times = dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+	y_hat = model(observation, observation_lens, tgt_times, target_lens)
 
 	loss = criterion(y_hat, target, target_lens)
 
-	return loss, y_hat, query_times
+	return loss, y_hat, tgt_times
 
 def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = False):
 	""" 
@@ -137,9 +137,14 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 	device = next(model.parameters()).device
 
 	with cntx():
-		for observation, target, train_labels, observation_lens, target_lens in dl:
+		for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in dl:
 			
-			loss, y_hat, query_times = _get_loss_(observation, target, observation_lens, target_lens, model, dl, criterion, device)
+			loss, y_hat, query_times = _get_loss_(
+													observation, target, 
+					 								obs_times, tgt_times, 
+													observation_lens, target_lens, 
+													model, dl, criterion, device
+												)
 
 			if is_train:
 				optimizer.zero_grad(set_to_none=True) # see [2]  

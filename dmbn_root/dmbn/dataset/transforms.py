@@ -4,6 +4,7 @@ import torch
 from torchvision import transforms as T
 from typing import TypedDict, List, Tuple
 from math import ceil, floor
+import abc
 
 ## Transforms ##
 
@@ -27,8 +28,20 @@ class GaussNoise1D():
 		def __call__(self, sample):
 				return torch.as_tensor(sample).add(torch.randn_like(sample).mul(self.std).add(self.mean))
 
+class TimeInsertionTransform(abc.ABC):
 
-class TimeAsChannelTransform():
+	@abc.abstractmethod
+	def __call__(self, frame_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
+			"""
+			Return a copy of the original sequence of frames, with time added somehow, as well as the time entire sequence
+			"""
+
+			pass
+	def get_transformed_size(self, data_size) -> torch.Size:
+		pass
+
+
+class TimeImageSplitTransform(TimeInsertionTransform):
 		def __call__(self, frame_sequence, indexes=None, max_len=-1):
 			"""
 			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
@@ -45,25 +58,32 @@ class TimeAsChannelTransform():
 			else:
 				normalized_time_steps = torch.linspace(0,1,max_len)
 
-
 			# frame_sequence shape: [T,C,W,H]
-			
-			# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
-			# No, but doing things in one line apparently makes it clear you know what you are doing.
-
-			frame_sequence = torch.cat(
-					(
-							frame_sequence,
-							normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
-					),
-					dim=1
-			)
-			return frame_sequence
+			return frame_sequence, normalized_time_steps
 		
 		def get_transformed_size(self, data_size):
-			s = list(data_size)
-			s[0] += 1
-			return torch.Size(s)
+			return  data_size
+		
+class TimeAsChannelTransform(TimeImageSplitTransform):
+	def __call__(self, frame_sequence, indexes=None, max_len=-1):
+		frame_sequence, normalized_time_steps =  super().__call__(frame_sequence, indexes, max_len)
+
+		# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
+		# No, but doing things in one line apparently makes it clear you know what you are doing.
+		frame_sequence = torch.cat(
+			(
+				frame_sequence,
+				normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
+			),
+			dim=1
+		)
+		return frame_sequence, normalized_time_steps
+	
+	def get_transformed_size(self, data_size):
+		s = list(data_size)
+		s[0] += 1
+		return torch.Size(s)
+
 
 class RandomSetSample():
 		def __init__(
