@@ -45,7 +45,7 @@ def main():
 
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
 	parser.add_argument('-d', '--dataset', default='DMBN', choices=['DMBN', 'BAIR'])
-	parser.add_argument('--augmentation', default='DEFAULT', choices=['DEFAULT', 'FULLDS', 'TEST'])
+	parser.add_argument('--augmentation', default='DEFAULT', choices=['DEFAULT', 'FULLDS', 'TEST', 'DEFAULT_ST'])
 	parser.add_argument('-n', '--name', default='dmbn',
 		    help="the model's name (will be used to load the best one)")
 	parser.add_argument('-l', '--load', nargs='?', const="load-best", default=None, 
@@ -84,21 +84,23 @@ def main():
 
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
-		model_name, model_merged_size, model_split_heads, model_np_type = get_model_params(args.config_model)
+		model_name, model_merged_size, model_split_heads, model_np_type, time_enc_type = get_model_params(args.config_model)
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
 
 	dp = DatasetParams()
 
-	train_dl, valid_dl, test_dl, (frame_size, joint_size) = get_dataloaders(
+	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
 		*dp(args.dataset, args.augmentation),
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel='.')
 
 	model = DMBN(
-		frame_size, joint_size, name=model_name, 
+		frame_size, joint_size, 
+		output_frame_size, output_joint_size,
+		name=model_name, 
 		merged_size=model_merged_size, split_heads=model_split_heads, 
-		warmup=warmup, np_type=model_np_type
+		warmup=warmup, np_type=model_np_type, time_encoding_type=time_enc_type
 		).to(device=device, dtype=torch.float32)
 
 	optimizer = torch.optim.Adam([
@@ -133,11 +135,17 @@ def main():
 
 	if args.load is not None:
 		if args.load == 'load-best':
+			logger.debug(f"Attempting to load best saved model {model.name}")
+
 			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
+			logger.debug(f"Attempting to load saved model {args.load}")
+
 			model_saved_name = args.load
 			
 		if model_saved_name is not None:
+			logger.debug(f"Loading model {model_name}")
+
 			loss, start_epoch = load_checkpoint(model_saved_name,
 											model, optimizer, early_stopper, criterion, lr_scheduler)
 		else:

@@ -70,9 +70,9 @@ class DatasetParams():
             DatasetEnum.BAIR: BAIR_params
             }
         self.trp = {
-            TrainingEnum.DEFAULT:   DefaultTraining_params,
-            TrainingEnum.FULLDS:    FullDSTraining_params,
-            TrainingEnum.TEST:      TestTraining_params
+            TrainingEnum.DEFAULT:       DefaultTraining_params,
+            TrainingEnum.FULLDS:        FullDSTraining_params,
+            TrainingEnum.TEST:          TestTraining_params
         }
     
     def __call__(self, dataset_type, training_type):
@@ -90,6 +90,11 @@ class DatasetParams():
         """Get the DictParams associated to the query, which can be either an enum or a string"""
         if isinstance(query, enum_type): return dict_p.get(query, None)
         elif isinstance(query, str):
+            split_time = "_ST" in query
+            query = query.replace('_ST', '')
             for entry in enum_type:
-                if entry.name.upper() == query.upper(): return dict_p.get(entry, None)
+                if entry.name.upper() == query.upper(): 
+                    d = dict_p.get(entry, None)
+                    d["time_inserter"] = TimeInserterEnum.Split
+                    return d
         return None

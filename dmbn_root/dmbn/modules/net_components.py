@@ -22,6 +22,7 @@ from collections import OrderedDict
 from functools import partial
 
 from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, LayerMultiHeadGenerator, DATA_TYPE_
+from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
 
 ##### EMBEDDER #####
 
@@ -270,27 +271,31 @@ class HiddenTargetRepresenter(nn.Module):
         return h
     
 class MultimodalHiddenRepresenter(nn.Module):
-    def __init__(self, NPF_module, projector) -> None:
+    def __init__(self, NPF_module, projector, contextualizer) -> None:
         super().__init__()
 
         self.npf = NPF_module
         self.projector = projector
+        self.contextualizer = contextualizer
         
-    def forward(self, modalities: List[torch.Tensor], batch_lens, times, target_batch_lens):
+    def forward(self, modalities: List[torch.Tensor], batch_lens, times, target_batch_lens, context: Optional[dict] = None):
 
-        # 3 (4) steps:
+        # 4 (5) steps:
 
         # 1.    Concatenation: for each batch create a single sequence of hidden representations,
         #       mixing the different modalities
         #       (NOTE: the sequences are already padded in each batch to have the same len)
         sequence = torch.cat(modalities, dim=1) # [batch, time_mod1+time_mod2, hidden_len]
-        # 2.    Time-agnostic representation: combine the hidden previous sequence without
+        # 2.    Context: contextual information (e.g. time, action label) can be added to each
+        #       element in the sequence
+        sequence = self.contextualizer(sequence, context)
+        # 3.    Time-agnostic representation: combine the hidden previous sequence without
         #       looking at the target times
-        # 3.    Time-dependent representation: add the time information and generate the output
+        # 4.    Time-dependent representation: add the time information and generate the output
         #       hidden representation
         out = self.npf(sequence, batch_lens, times, target_batch_lens)
 
-        # (4.    Projection) optional
+        # (5.    Projection) optional
         out = self.projector(out)
 
         return out
@@ -312,7 +317,7 @@ class MultimodalHiddenRepresenter(nn.Module):
 ##### //////// #####
 
 class SingleModalityFabricator(abc.ABC):
-    def __init__(self, name, input_size, embedding_size, merged_size):
+    def __init__(self, name, input_size, output_size, embedding_size, merged_size):
         """
         input_size: the size of a single observation, not of the whole set.
         """
@@ -321,8 +326,9 @@ class SingleModalityFabricator(abc.ABC):
         self.input_size = torch.atleast_1d(torch.as_tensor(input_size)).detach()
         self.embedding_size = embedding_size
         self.merged_size = merged_size
-        self.output_size = self.input_size.detach().clone()
-        self.output_size[0].sub_(1).mul_(2) # do not reconstruct time, but double original channels (for mean and std)
+        #self.output_size = self.input_size.detach().clone()
+        #self.output_size[0].sub_(1).mul_(2) # do not reconstruct time, but double original channels (for mean and std)
+        self.output_size = torch.atleast_1d(torch.as_tensor(output_size)).detach()
 
         self.encoder = nn.Identity()
         self.decoder = nn.Identity()

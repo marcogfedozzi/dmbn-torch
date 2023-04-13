@@ -15,9 +15,10 @@ class DatasetEnum(Enum):
     BAIR =  auto()
   
 class TrainingEnum(Enum):
-    DEFAULT = 	auto()
-    FULLDS  =	auto()
-    TEST    =	auto()
+    DEFAULT     = 	auto()
+    DEFAULT_ST  = 	auto()
+    FULLDS      =	auto()
+    TEST        =	auto()
 
 class ImageTEnum(Enum):
     Default = 	auto()
@@ -35,7 +36,8 @@ class ObsTgtSplitterEnum(Enum):
     Random  =	auto()
     
 class TimeInserterEnum(Enum):
-    AsChannel =	auto()
+    AsChannel   = auto()
+    Split       = auto()
 
 class TrainingParamsDict(TypedDict):
     target_include_observation: bool

@@ -23,12 +23,17 @@ CP_DICT = {
 class TrainingParams(yaml.YAMLObject):
     yaml_tag = u'!TrainingParams'
 
-    def __init__(self, epochs, warmup, checkpoints, lr_cycle=None):
+    def __init__(self, epochs, warmup, checkpoints, lr_cycle):
         self.epochs = epochs
         self.warmup = warmup
         self.checkpoints = checkpoints
-        self.lr_cycle = lr_cycle if lr_cycle is not None else warmup
+        self.lr_cycle = lr_cycle
 
+    def set_cycle(self):
+        try:
+            self.lr_cycle
+        except AttributeError:
+            self.lr_cycle = self.warmup
 
     def get_checkpoints(self):
         """
@@ -62,11 +67,12 @@ class TrainingParams(yaml.YAMLObject):
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
-    def __init__(self, name, merged_size, split_head, npf):
+    def __init__(self, name, merged_size, split_head, npf, time_encoding):
         self.name = name
         self.merged_size = merged_size
         self.split_head = split_head
         self.npf = npf
+        self.time_encoding = time_encoding
 
 
 class CheckpointManager():
@@ -138,7 +144,7 @@ class CheckpointManager():
 def get_training_params(datapath, to_save=True):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
-    
+    tp.set_cycle()
     cp = CheckpointManager(tp.get_checkpoints(), to_save=to_save)
 
     return tp.epochs, tp.warmup, tp.lr_cycle, cp
@@ -148,7 +154,7 @@ def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
-    return tp.name, tp.merged_size, tp.split_head, tp.npf, 
+    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_encoding, 
 
     
 def main():
