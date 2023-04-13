@@ -95,6 +95,6 @@ class DatasetParams():
             for entry in enum_type:
                 if entry.name.upper() == query.upper(): 
                     d = dict_p.get(entry, None)
-                    d["time_inserter"] = TimeInserterEnum.Split
+                    if split_time: d["time_inserter"] = TimeInserterEnum.Split
                     return d
         return None
