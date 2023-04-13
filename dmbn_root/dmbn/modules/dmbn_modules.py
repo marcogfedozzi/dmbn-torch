@@ -327,14 +327,11 @@ class DMBNLoss():
 		self.over_channel_op_		= over_channel_op
 		self.weights                = weights
 		self.warmup                 = warmup
-
+		self.beta 							= beta
 		self.counter                = 0
-				
-		if criterion_type=="mvnd": 						self.criterion = MVND(1) 
-		elif criterion_type=="gnllloss": 			self.criterion = nn.GaussianNLLLoss(reduction="none")
-		elif criterion_type=="gnllloss-beta": self.criterion = BetaGaussianNLLLoss(reduction="none", beta=beta)
-		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 
+		self._init_criterion_(self.criterion_type, self.beta)
+				
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
 		self.variance_processer     = torch.exp 	if variance_type=="log" 		else torch.nn.functional.softplus
@@ -408,6 +405,9 @@ class DMBNLoss():
 
 		for k, v in state_dict.items():
 			self.__setattr__(k, v)
+
+		self._init_criterion_(self.criterion_type, self.beta)
+		
 	
 	@property
 	def hot(self):
@@ -416,11 +416,18 @@ class DMBNLoss():
 	def state_dict(self):
 		return {
 			"criterion_type": 		self.criterion_type,
-			"over_batch_time_op": 	self.over_batch_time_op_,
+			"over_batch_time_op": self.over_batch_time_op_,
 			"over_channel_op": 		self.over_channel_op_,
-			"weights": 				self.weights, 
-			"warmup": 				self.warmup 
+			"weights": 						self.weights, 
+			"warmup": 						self.warmup,
+			"beta": 							self.beta 
 		}
+	
+	def _init_criterion_(self, criterion_type, beta=None):
+		if criterion_type=="mvnd": 						self.criterion = MVND(1) 
+		elif criterion_type=="gnllloss": 			self.criterion = nn.GaussianNLLLoss(reduction="none")
+		elif criterion_type=="gnllloss-beta": self.criterion = BetaGaussianNLLLoss(reduction="none", beta=beta)
+		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 
 	
 	def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:

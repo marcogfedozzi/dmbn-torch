@@ -214,6 +214,7 @@ def main():
 			num_workers=4, data_rel='.')
 	
 	print(f"[DEBUG]: {frame_size=} {joint_size=}")
+	print(f"[DEBUG]: {output_frame_size=} {output_joint_size=}")
 
 	model = DMBN(
 		frame_size, joint_size,
@@ -226,6 +227,7 @@ def main():
 		warmup=50, 
 		np_type="AttnCNP", 
 		time_encoding_type="context").to(device, dtype=torch.float32)
+
 	
 	to_compile = False
 	compiled = False
