@@ -55,7 +55,7 @@ def print_stats(model, train_dl, criterion, logger=None):
 
 	observation, target, obs_times, tgt_times , _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
 	device = next(model.parameters()).device
-
+	obs_times, tgt_times = unique_times(obs_times, tgt_times, device)
 	loss, y_hat = _get_loss_(
 		observation, target, obs_times, tgt_times, observation_lens, target_lens,
 		model, train_dl, criterion, device, context={"time": obs_times})

@@ -135,11 +135,17 @@ def main():
 
 	if args.load is not None:
 		if args.load == 'load-best':
+			logger.debug(f"Attempting to load best saved model {model.name}")
+
 			model_saved_name = get_last_checkpoint(model.name, MODEL_SAVE_DIR)
 		else:
+			logger.debug(f"Attempting to load saved model {args.load}")
+
 			model_saved_name = args.load
 			
 		if model_saved_name is not None:
+			logger.debug(f"Loading model {model_name}")
+
 			loss, start_epoch = load_checkpoint(model_saved_name,
 											model, optimizer, early_stopper, criterion, lr_scheduler)
 		else:
