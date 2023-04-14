@@ -11,7 +11,7 @@ import os
 from contextlib import nullcontext
 from functools import partial
 
-def get_last_checkpoint(model_name, path):
+def get_last_checkpoint(model_name, path, limit_max_epoch=None):
 	"""Retrieve the latest-saved version of a model with `model_name` name"""
 
 	max_ep = 0
@@ -24,7 +24,7 @@ def get_last_checkpoint(model_name, path):
 		except (IndexError,  ValueError):
 			continue
 	
-		if ep > max_ep:
+		if ep > max_ep and (limit_max_epoch is None or ep <= limit_max_epoch):
 			max_ep = ep
 	
 	return os.path.join(path, f"{model_name}_ep{max_ep}.tar") if max_ep > 0 else None
