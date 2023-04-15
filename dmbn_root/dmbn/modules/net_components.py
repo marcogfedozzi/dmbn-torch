@@ -27,16 +27,18 @@ from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
 ##### EMBEDDER #####
 
 class Embedder(nn.Module):
-    def __init__(self, input_size, hidden_size):
+    def __init__(self, input_size, hidden_size, normed=False, activation=nn.ReLU):
         super().__init__()
         self.input_size = input_size
         self.hidden_size = hidden_size
-        self.network = nn.Linear(input_size, hidden_size)
+        self.network = nn.Sequential(
+            nn.Linear(input_size, hidden_size),
+            activation(),
+            nn.LayerNorm(hidden_size) if normed else nn.Identity() # avoid explosion, might not be needed using tanh
+        )
             
     def forward(self, x):
-        x = self.network(x)
-        x = F.relu(x)
-        return x
+        return self.network(x)
 
 ##### //////// #####
 ##### ENCODERS #####
@@ -44,12 +46,12 @@ class Embedder(nn.Module):
 class Encoder(nn.Module, abc.ABC):
     def __init__(self, 
                 name,
-                input_size, projected_size, hidden_size):
+                input_size, projected_size, hidden_size, embedder_params={}):
         
         super().__init__()
         self.name = name
         self.input_size = input_size
-        self.embedder_t = partial(Embedder, projected_size, hidden_size)
+        self.embedder_t = partial(Embedder, projected_size, hidden_size, **embedder_params)
         self.lc_generator = LayerMultiHeadGenerator()
 
         self.layers = nn.Identity()
@@ -69,7 +71,8 @@ class FrameEncoder(Encoder):
         pre_activation=(nn.Identity,),
         post_activation=(nn.Identity,),
         pre_flattener=nn.Identity,
-        proj_size=None
+        proj_size=None,
+        embedder_params={}
         ):
 
         if not proj_size:
@@ -78,7 +81,7 @@ class FrameEncoder(Encoder):
                 input_size[-1]//(pool_kernel_size[-1]**(len(conv_channels)-1)) * \
                 conv_channels[-1]
         
-        super().__init__(name, input_size, proj_size, hidden_size)
+        super().__init__(name, input_size, proj_size, hidden_size, embedder_params)
 
         layer = partial(nn.Conv2d, kernel_size=conv_kernel_size, padding="same", **conv_layer_params)
         pre_activation=(*pre_activation, partial(nn.MaxPool2d, kernel_size=pool_kernel_size))
@@ -101,10 +104,11 @@ class JointEncoder(Encoder):
         activation=nn.ReLU,
         pre_linear=(nn.Identity,),
         pre_activation=(nn.Identity,),
-        post_activation=(nn.Identity,)
+        post_activation=(nn.Identity,),
+        embedder_params={}
     ):
         
-        super().__init__(name, input_size, n_features[-1], hidden_size)
+        super().__init__(name, input_size, n_features[-1], hidden_size, embedder_params)
         
         layer = partial(nn.Linear, **linear_layer_params)
         
@@ -113,7 +117,6 @@ class JointEncoder(Encoder):
             pre_linear, pre_activation, 
             post_activation, name=f"{self.name}-c")
         self.layers = self.lc_generator.close_chain((self.embedder_t,), name=f"{self.name}-e")
-
 
 ##### //////// #####
 ##### DECODERS #####
@@ -511,11 +514,12 @@ class ProjectorTimeEncoder(TimeEncoder):
     Projects the time to the same dimension as the hidden representations
     of the modalities.
     """
-    def __init__(self, projected_size) -> None:
+    def __init__(self, projected_size, normed=False) -> None:
         super().__init__()
         self.layer = nn.Sequential(
             nn.Linear(1,projected_size),
-            nn.Tanh()
+            nn.Tanh(),
+            nn.LayerNorm(projected_size) if normed else nn.Identity()
         )
         self.projected_size = projected_size
 

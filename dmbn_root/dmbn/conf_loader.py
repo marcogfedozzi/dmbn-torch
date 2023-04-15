@@ -67,12 +67,18 @@ class TrainingParams(yaml.YAMLObject):
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
-    def __init__(self, name, merged_size, split_head, npf, time_encoding):
+    def __init__(self, name, merged_size, split_head, npf, time_encoding, embedding_softness):
         self.name = name
         self.merged_size = merged_size
         self.split_head = split_head
         self.npf = npf
         self.time_encoding = time_encoding
+        self.embedding_softness = embedding_softness
+    
+    def set_softness(self):
+        try: self.embedding_softness
+        except AttributeError:
+            self.embedding_softness = 'hard'
 
 
 class CheckpointManager():
@@ -154,7 +160,7 @@ def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
-    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_encoding, 
+    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_encoding, tp.embedding_softness
 
     
 def main():

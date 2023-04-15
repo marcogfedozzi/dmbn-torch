@@ -2,7 +2,7 @@ __all__ = [
 	"DMBNOriginalFrameFabricator", 
 	"DMBNOriginalJointFabricator", 
 	"DMBNOriginalHiddenFabricator",
-	"DMBNLoss"
+	"DMBNLoss", "_EMB_SOFTNESS"
 	]
 
 def __dir__():
@@ -32,16 +32,22 @@ from dmbn.modules.utils import (
 
 from dmbn.modules.npf_modules import CNP, AttnCNP
 
-from typing import Dict
+from typing import Dict, Literal
 
 from torch.distributions import Independent, Normal
 
 from functools import partial
 from collections import OrderedDict
 
+_EMB_SOFTNESS = Literal['soft', 'cropped', 'hard']
+_emb_activations = {
+	'soft': nn.Tanh,
+	'cropped': nn.ReLU6,
+	'hard': nn.ReLU
+}
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False):
+	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_softness: _EMB_SOFTNESS = 'hard'):
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		kwargs = {}
@@ -84,7 +90,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 				pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
 				pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
 				proj_size=proj_size,
-				pre_flattener=pre_flattener
+				pre_flattener=pre_flattener,
+				embedder_params={'activation': _emb_activations[embedding_softness]}
 			),
 			batch_first=True,
 		)
@@ -158,7 +165,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False):
+	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False, embedding_softness: _EMB_SOFTNESS = 'hard'):
 		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
 		if size == "small":
@@ -177,7 +184,8 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				enc_fcn_features, 
 				linear_layer_params={"bias":False},
 				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
-				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
+				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
+				embedder_params={'activation': _emb_activations[embedding_softness]}
 			),
 			batch_first=True
 		)

@@ -82,11 +82,19 @@ def main():
 		epochs, warmup = args.epochs, args.warmup
 		lr_cycle = args.lr_cycle if args.lr_cycle is not None else args.warmup
 
+	kwargs = {}
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
-		model_name, model_merged_size, model_split_heads, model_np_type, time_enc_type = get_model_params(args.config_model)
+		model_name, model_merged_size, model_split_heads, model_np_type, time_enc_type, emb_soft = get_model_params(args.config_model)
+		kwargs = {'np_type': model_np_type, 'time_encoding_type': time_enc_type, 'mm_embedding_softness': emb_soft}
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
+
+	kwargs.update(
+		{
+			'name': model_name, 'merged_size': model_merged_size, 'split_heads': model_split_heads, 'warmup': warmup
+		}
+	)
 
 	dp = DatasetParams()
 
@@ -98,9 +106,7 @@ def main():
 	model = DMBN(
 		frame_size, joint_size, 
 		output_frame_size, output_joint_size,
-		name=model_name, 
-		merged_size=model_merged_size, split_heads=model_split_heads, 
-		warmup=warmup, np_type=model_np_type, time_encoding_type=time_enc_type
+		**kwargs
 		).to(device=device, dtype=torch.float32)
 
 	optimizer = torch.optim.Adam([
@@ -115,7 +121,7 @@ def main():
 		# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 			#[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
-			[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
+			[1e-3, 1e-2, 1e-9], [1e-3, 1e-9, 1e-2],
 			lr_cycle, mode="triangular2", cycle_momentum=False)
 		logger.info(f"LR Scheduler with lr cycle {lr_cycle}")
 

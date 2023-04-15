@@ -1,9 +1,11 @@
-__all__ = ["wrap_attention_net", "plot_attention"]
+__all__ = ["wrap_attention_net", "wrap_time_encoding", "plot_attention"]
 
 import torch
 from torch import nn
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FormatStrFormatter
+from dmbn.modules.net_components import ProjectorTimeEncoder
+from dmbn.modules.contextualizers import TimeContextualizer
 
 def patch_attention(m):
 	forward_orig = m.forward
@@ -30,7 +32,23 @@ class SaveOutput:
 		
 		def __repr__(self) -> str:
 				return str(self.outputs)
+	
+class SaveTimeOut:
+		def __init__(self, name):
+				self.name = name
+				self.inputs = []
+				self.outputs = []
+
+		def __call__(self, module, module_in, module_out):
+				self.inputs.append(module_in[0].detach())
+				self.outputs.append(module_out[0].detach())
+
+		def clear(self):
+				self.inputs = []
+				self.outputs = []
 		
+		def __repr__(self) -> str:
+				return f"Input times: {self.inputs} || Output times: {self.outputs}"
 		
 def wrap_attention_net(model):
 	# WARN: this won't work to catch the self_attn
@@ -46,6 +64,15 @@ def wrap_attention_net(model):
 			module.register_forward_hook(saved_outputs[name])
 
 	return saved_outputs
+
+def wrap_time_encoding(model):
+	saved_times = {}
+	for name, module in model.named_modules():
+		if isinstance(module, ProjectorTimeEncoder) or isinstance(module, TimeContextualizer):
+			saved_times[name] = SaveTimeOut(name)
+			module.register_forward_hook(saved_times[name])
+	
+	return saved_times
 
 def _format_ticks_(t, dec=2):
 	l_ = []

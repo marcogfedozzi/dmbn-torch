@@ -13,6 +13,7 @@ from functools import partial
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
+from dmbn.modules.dmbn_modules import _EMB_SOFTNESS
 
 
 class DMBN(nn.Module):
@@ -24,14 +25,19 @@ class DMBN(nn.Module):
 				 model_size="large", split_heads=False, 
 				 warmup=0,
 				 np_type='CNP',
-				 time_encoding_type="as_channel"):
+				 time_encoding_type="as_channel",
+				 mm_embedding_softness: _EMB_SOFTNESS = 'hard'):
 		super().__init__()
 		# Submodels
 		self.name = name
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
-		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, output_frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
-		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, output_joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
+		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", 
+									       frame_size, output_frame_size, embedding_size, merged_size, 
+												 size=model_size, split_heads=split_heads, embedding_softness=mm_embedding_softness)()
+		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", 
+									       joint_size, output_joint_size, embedding_size, merged_size, 
+												 size=model_size, split_heads=split_heads, embedding_softness=mm_embedding_softness)()
 		self.verbose = verbose
 		self.counter = 0
 		self.warmup  = warmup
@@ -226,7 +232,9 @@ def main():
 		split_heads=True, 
 		warmup=50, 
 		np_type="AttnCNP", 
-		time_encoding_type="context").to(device, dtype=torch.float32)
+		time_encoding_type="context",
+		mm_embedding_softness='soft'
+		).to(device, dtype=torch.float32)
 
 	
 	to_compile = False

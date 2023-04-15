@@ -98,6 +98,16 @@ def load_checkpoint(
 	if lr_scheduler is not None: lr_scheduler.load_state_dict(checkpoint.get('lr_scheduler_state_dict', {}))
 	return loss, start_epoch
 
+def _rename_embedder_keys_(sd):
+	"""Need to modify keys of older saved models to match neweer embedder architecture"""
+	clean_sd_ = {}
+	for k, v in sd.items():
+		if 'submodel-encoder-e' not in k: clean_sd_[k] = v
+		else:
+			w_t = k.split('.')[-1] # weight or bias
+			clean_sd_[k.replace(f'network.{w_t}', f'network.0.{w_t}')] = v
+	return clean_sd_
+
 def _rename_compiled_model_keys_(sd):
 	"""Need to modify keys if loading compiled models"""
 	clean_sd_ = {}
