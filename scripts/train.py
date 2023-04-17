@@ -121,7 +121,7 @@ def main():
 		# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 			#[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
-			[1e-3, 1e-2, 1e-9], [1e-3, 1e-9, 1e-2],
+			[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
 			lr_cycle, mode="triangular2", cycle_momentum=False)
 		logger.info(f"LR Scheduler with lr cycle {lr_cycle}")
 
