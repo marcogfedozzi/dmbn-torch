@@ -180,7 +180,7 @@ def main():
 			writer=writer, logger=logger, save_dir=MODEL_SAVE_DIR, fig_save_dir=FIG_SAVE_PATH
 		)
 
-	print(model)
+	logger.debug(model)
 
 	for epoch in range(start_epoch+1, start_epoch+epochs+1):
 		stop = False
