@@ -1,4 +1,4 @@
-__all__ = ["wrap_attention_net", "wrap_time_encoding", "plot_attention"]
+__all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_time_encoding", "plot_attention"]
 
 import torch
 from torch import nn
@@ -40,8 +40,8 @@ class SaveTimeOut:
 				self.outputs = []
 
 		def __call__(self, module, module_in, module_out):
-				self.inputs.append(module_in[0].detach())
-				self.outputs.append(module_out[0].detach())
+				self.inputs.append(module_in[0].detach() if isinstance(module_in, tuple) else module_in.detach())
+				self.outputs.append(module_out[0].detach() if isinstance(module_out, tuple) else module_out.detach())
 
 		def clear(self):
 				self.inputs = []
@@ -73,6 +73,29 @@ def wrap_time_encoding(model):
 			module.register_forward_hook(saved_times[name])
 	
 	return saved_times
+
+def wrap_groupnorm(model):
+	saved_vals = {}
+
+	for name, module in model.named_modules():
+		if isinstance(module, nn.GroupNorm):
+			saved_vals[name] = SaveTimeOut(name)
+			module.register_forward_hook(saved_vals[name])
+	
+	return saved_vals
+
+"encoders.frame.module.inner.layers.frame-submodel-encoder-e-1.network.weight"
+
+def wrap_last(model):
+	saved_vals = {}
+
+	for name, module in model.named_modules():
+		if "submodel-encoder-e-1.network" in name:
+			print(name)
+			saved_vals[name] = SaveTimeOut(name)
+			module.register_forward_hook(saved_vals[name])
+	
+	return saved_vals
 
 def _format_ticks_(t, dec=2):
 	l_ = []

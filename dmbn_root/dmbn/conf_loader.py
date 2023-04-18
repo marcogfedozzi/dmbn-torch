@@ -160,6 +160,8 @@ def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
+    tp.set_softness()
+    
     return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_encoding, tp.embedding_softness
 
     
