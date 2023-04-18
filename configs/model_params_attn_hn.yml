@@ -1,0 +1,13 @@
+!ModelParams
+
+name: dmbn-attn-hn
+merged_size: 1024
+split_head: True
+npf: AttnCNP
+time_kwargs:
+  time_encoding: context
+  activation: relu6
+  normed: True
+embedding_kwargs:
+  activation: relu6
+  normed: True

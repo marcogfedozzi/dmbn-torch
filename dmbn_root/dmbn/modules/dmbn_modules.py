@@ -2,7 +2,7 @@ __all__ = [
 	"DMBNOriginalFrameFabricator", 
 	"DMBNOriginalJointFabricator", 
 	"DMBNOriginalHiddenFabricator",
-	"DMBNLoss", "_EMB_SOFTNESS"
+	"DMBNLoss"
 	]
 
 def __dir__():
@@ -39,15 +39,8 @@ from torch.distributions import Independent, Normal
 from functools import partial
 from collections import OrderedDict
 
-_EMB_SOFTNESS = Literal['soft', 'cropped', 'hard']
-_emb_activations = {
-	'soft': nn.Tanh,
-	'cropped': nn.ReLU6,
-	'hard': nn.ReLU
-}
-
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_softness: _EMB_SOFTNESS = 'hard'):
+	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		kwargs = {}
@@ -91,7 +84,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 				pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
 				proj_size=proj_size,
 				pre_flattener=pre_flattener,
-				embedder_params={'activation': _emb_activations[embedding_softness]}
+				embedder_params=embedding_kwargs
 			),
 			batch_first=True,
 		)
@@ -165,7 +158,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False, embedding_softness: _EMB_SOFTNESS = 'hard'):
+	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
 		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
 		if size == "small":
@@ -185,7 +178,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				linear_layer_params={"bias":False},
 				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
 				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
-				embedder_params={'activation': _emb_activations[embedding_softness]}
+				embedder_params=embedding_kwargs
 			),
 			batch_first=True
 		)
@@ -223,19 +216,20 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalHiddenFabricator():
-	def __init__(self, name, hidden_size, output_size, np_type, time_enc_type):
+	def __init__(self, name, hidden_size, output_size, np_type, time_kwargs):
 		self.name =  name
 		self.hidden_size = hidden_size
 		self.output_size = output_size
 
-		time_enc = ProjectorTimeEncoder(hidden_size)
+		time_encoding = time_kwargs.pop('time_encoding', 'as_channel')
+		time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
 
-		if time_enc_type == "as_channel":
+		if time_encoding == "as_channel":
 			contextualizer = EmptyContextualizer()
-		elif time_enc_type == "context":
+		elif time_encoding == "context":
 			contextualizer = TimeContextualizer(time_enc, hidden_size)
 		else:
-			raise AttributeError(f"Unknown time encryption type {time_enc_type}")
+			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
 
 		if np_type == "CNP":
 			time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)

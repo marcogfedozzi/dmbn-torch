@@ -514,11 +514,11 @@ class ProjectorTimeEncoder(TimeEncoder):
     Projects the time to the same dimension as the hidden representations
     of the modalities.
     """
-    def __init__(self, projected_size, normed=False) -> None:
+    def __init__(self, projected_size, activation=nn.Tanh, normed=False) -> None:
         super().__init__()
         self.layer = nn.Sequential(
             nn.Linear(1,projected_size),
-            nn.Tanh(),
+            activation(),
             nn.LayerNorm(projected_size) if normed else nn.Identity()
         )
         self.projected_size = projected_size

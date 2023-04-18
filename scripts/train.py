@@ -85,8 +85,8 @@ def main():
 	kwargs = {}
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
-		model_name, model_merged_size, model_split_heads, model_np_type, time_enc_type, emb_soft = get_model_params(args.config_model)
-		kwargs = {'np_type': model_np_type, 'time_encoding_type': time_enc_type, 'mm_embedding_softness': emb_soft}
+		model_name, model_merged_size, model_split_heads, model_np_type, time_kwargs, emb_kwargs = get_model_params(args.config_model)
+		kwargs = {'np_type': model_np_type, 'time_kwargs': time_kwargs, 'embedding_kwargs': emb_kwargs}
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
 
@@ -122,7 +122,8 @@ def main():
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 			#[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
 			[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
-			lr_cycle, mode="triangular2", cycle_momentum=False)
+			lr_cycle, mode="triangular", cycle_momentum=False)
+	
 		logger.info(f"LR Scheduler with lr cycle {lr_cycle}")
 
 	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
@@ -178,6 +179,8 @@ def main():
 			lr_scheduler=lr_scheduler,train_dl=train_dl, valid_dl=valid_dl,
 			writer=writer, logger=logger, save_dir=MODEL_SAVE_DIR, fig_save_dir=FIG_SAVE_PATH
 		)
+
+	print(model)
 
 	for epoch in range(start_epoch+1, start_epoch+epochs+1):
 		stop = False

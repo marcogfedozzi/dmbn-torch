@@ -13,7 +13,6 @@ from functools import partial
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-from dmbn.modules.dmbn_modules import _EMB_SOFTNESS
 
 
 class DMBN(nn.Module):
@@ -25,8 +24,9 @@ class DMBN(nn.Module):
 				 model_size="large", split_heads=False, 
 				 warmup=0,
 				 np_type='CNP',
-				 time_encoding_type="as_channel",
-				 mm_embedding_softness: _EMB_SOFTNESS = 'hard'):
+				 #time_encoding_type="as_channel",
+				 time_kwargs={},
+				 embedding_kwargs={}):
 		super().__init__()
 		# Submodels
 		self.name = name
@@ -34,10 +34,10 @@ class DMBN(nn.Module):
 		self.decoders = nn.ModuleDict()
 		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", 
 									       frame_size, output_frame_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_heads, embedding_softness=mm_embedding_softness)()
+												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
 		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", 
 									       joint_size, output_joint_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_heads, embedding_softness=mm_embedding_softness)()
+												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose
 		self.counter = 0
 		self.warmup  = warmup
@@ -45,7 +45,7 @@ class DMBN(nn.Module):
 		self.hidden             = DMBNOriginalHiddenFabricator(
 										"hidden", 
 										hidden_size=embedding_size, output_size=merged_size, 
-										np_type=np_type, time_enc_type=time_encoding_type)()
+										np_type=np_type, time_kwargs=time_kwargs)()
 		
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()
@@ -232,8 +232,8 @@ def main():
 		split_heads=True, 
 		warmup=50, 
 		np_type="AttnCNP", 
-		time_encoding_type="context",
-		mm_embedding_softness='soft'
+		time_kwargs={'time_encoding': 'context', 'activation': nn.ReLU6, 'normed': True},
+		embedding_kwargs={'activation': nn.ReLU6, 'normed': True}
 		).to(device, dtype=torch.float32)
 
 	

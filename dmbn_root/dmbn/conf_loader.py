@@ -2,8 +2,10 @@ __all__ = ["CheckpointManager", "get_training_params", "get_model_params"]
 
 import yaml
 from enum import Enum, auto
-from typing import TypedDict
+from typing import TypedDict, Literal
 import inspect
+import torch.nn as nn
+
 
 from dmbn.utils import save_checkpoint, print_stats, valid_checkpoint, plot_frames_save_joints
 
@@ -18,6 +20,16 @@ CP_DICT = {
     CHECKPOINTS.PRINT:  [print_stats,],
     CHECKPOINTS.PLOT:   [plot_frames_save_joints],
     CHECKPOINTS.VALID:  [valid_checkpoint,]
+}
+
+EMB_SOFTNESS = Literal['soft', 'cropped', 'hard']
+_emb_activations = {
+	'soft':     nn.Tanh,
+	'tanh':     nn.Tanh,
+	'cropped':  nn.ReLU6,
+	'relu6':    nn.ReLU6,
+	'hard':     nn.ReLU,
+	'relu':     nn.ReLU
 }
 
 class TrainingParams(yaml.YAMLObject):
@@ -67,19 +79,28 @@ class TrainingParams(yaml.YAMLObject):
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
-    def __init__(self, name, merged_size, split_head, npf, time_encoding, embedding_softness):
+    def __init__(self, name, merged_size, split_head, npf, time_kwargs, embedding_kwargs):
         self.name = name
         self.merged_size = merged_size
         self.split_head = split_head
         self.npf = npf
-        self.time_encoding = time_encoding
-        self.embedding_softness = embedding_softness
+        self.time_kwargs = time_kwargs
+        self.embedding_kwargs = embedding_kwargs
     
-    def set_softness(self):
-        try: self.embedding_softness
-        except AttributeError:
-            self.embedding_softness = 'hard'
+    def set_args(self):
 
+        for d_name in ('embedding_kwargs', 'time_kwargs'):
+            try:
+                self.__getattribute__(d_name)
+            except AttributeError:
+                self.__setattr__(d_name, {})
+                return
+            
+            try:
+                d = self.__getattribute__(d_name)
+                d['activation'] = _emb_activations[d['activation']]
+            except KeyError:
+                return
 
 class CheckpointManager():
     def __init__(self, checkpoints, start_epoch = 0, to_save = True):
@@ -160,9 +181,9 @@ def get_model_params(datapath):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     
-    tp.set_softness()
+    tp.set_args()
     
-    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_encoding, tp.embedding_softness
+    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_kwargs, tp.embedding_kwargs
 
     
 def main():
