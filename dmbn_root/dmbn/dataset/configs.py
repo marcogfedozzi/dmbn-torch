@@ -67,7 +67,7 @@ TestTraining_params = TrainingParamsDict(
 )
 
 class DatasetParams():
-    def __init__(self, logger: logging.Logger):
+    def __init__(self, logger: logging.Logger = None):
         self.dsp = {
             DatasetEnum.DMBN: DMBN_params,
             DatasetEnum.BAIR: BAIR_params
@@ -102,12 +102,12 @@ class DatasetParams():
                     d = dict_p.get(entry, None)
                     if split_time: 
                         d["time_inserter"] = TimeInserterEnum.Split
-                        self.logger.debug("Setting TimeInserter to Split")
+                        if self.logger is not None: self.logger.debug("Setting TimeInserter to Split")
 
                     for k in d.keys():
                         if k in kwargs and kwargs[k] is not None:
                             d[k] = kwargs[k]
 
-                    self.logger.debug(f"[{enum_type.__name__}] params: {d}")
+                    if self.logger is not None:  self.logger.debug(f"[{enum_type.__name__}] params: {d}")
                     return d
         return None

@@ -15,7 +15,7 @@ from dmbn.modules.early_stopper import EMAEarlyStopper
 from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test
 import logging
 import argparse
-from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params
+from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params, get_dataset_params
 
 from torch.utils.tensorboard import SummaryWriter
 
@@ -45,7 +45,7 @@ def main():
 
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
 	parser.add_argument('-d', '--dataset', default='DMBN', choices=['DMBN', 'BAIR'])
-	parser.add_argument('--augmentation', default='DEFAULT', choices=['DEFAULT', 'FULLDS', 'TEST', 'DEFAULT_ST'])
+	parser.add_argument('--augmentation', choices=['DEFAULT', 'FULLDS', 'TEST', 'DEFAULT_ST'])
 	parser.add_argument('-n', '--name', default='dmbn',
 		    help="the model's name (will be used to load the best one)")
 	parser.add_argument('-l', '--load', nargs='?', const="load-best", default=None, 
@@ -61,13 +61,14 @@ def main():
 		    help='specify the path to a config.yml file with in-depth specifics for the training run')
 	parser.add_argument('--config-model',
 		    help='specify the path to a config.yml file with specifics for model')
+	parser.add_argument('--config-dataset',
+		    help='specify the path to a config.yml file with specifics for the dataset')
 	parser.add_argument('--lr-cycle',
 		    help='cycle for the learning rate (default equals warmup)', default=None)
 	parser.add_argument('-b', '--batch', default=None, help='batch size (default value depends on augmentation)', type=int)
 	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
 	args = parser.parse_args()
-
 
 	logger.setLevel(max(40-10*args.verbose, 10))
 
@@ -82,6 +83,13 @@ def main():
 	else:
 		epochs, warmup = args.epochs, args.warmup
 		lr_cycle = args.lr_cycle if args.lr_cycle is not None else args.warmup
+
+	if args.config_dataset is not None:
+		logger.info(f"Loading dataset configuration file at {args.config_dataset}")
+		dataset, augmentation = get_dataset_params(args.config_dataset)
+	else:
+		dataset, augmentation = args.dataset, args.augmentation
+
 
 	kwargs = {}
 	if args.config_model is not None:
@@ -100,7 +108,7 @@ def main():
 	dp = DatasetParams(logger)
 
 	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp(args.dataset, args.augmentation, batch_size=args.batch),
+		*dp(dataset, augmentation, batch_size=args.batch),
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel='.')
 

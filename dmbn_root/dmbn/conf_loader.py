@@ -76,6 +76,10 @@ class TrainingParams(yaml.YAMLObject):
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}: ({self.epochs} {self.warmup} {self.checkpoints})"
 
+    def __call__(self):
+        return vars(self)
+
+
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
@@ -101,6 +105,19 @@ class ModelParams(yaml.YAMLObject):
                 d['activation'] = _emb_activations[d['activation']]
             except KeyError:
                 return
+    
+    def __call__(self):
+        return vars(self)
+            
+class DatasetParams(yaml.YAMLObject):
+    yaml_tag = u'!DatasetParams'
+
+    def __init__(self, name, augmentation):
+        self.name = name
+        self.augmentation = augmentation
+    
+    def __call__(self):
+        return vars(self)
 
 class CheckpointManager():
     def __init__(self, checkpoints, start_epoch = 0, to_save = True):
@@ -185,7 +202,11 @@ def get_model_params(datapath):
     
     return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_kwargs, tp.embedding_kwargs
 
-    
+def get_dataset_params(datapath):
+    with open(datapath, 'r') as f:
+        tp = yaml.load(f, yaml.Loader)
+    return tp.name, tp.augmentation
+
 def main():
     dp = "configs/test_ignr.yml"
 
