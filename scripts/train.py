@@ -63,6 +63,7 @@ def main():
 		    help='specify the path to a config.yml file with specifics for model')
 	parser.add_argument('--lr-cycle',
 		    help='cycle for the learning rate (default equals warmup)', default=None)
+	parser.add_argument('-b', '--batch', default=None, help='batch size (default value depends on augmentation)', type=int)
 	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
 	args = parser.parse_args()
@@ -96,10 +97,10 @@ def main():
 		}
 	)
 
-	dp = DatasetParams()
+	dp = DatasetParams(logger)
 
 	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp(args.dataset, args.augmentation),
+		*dp(args.dataset, args.augmentation, batch_size=args.batch),
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel='.')
 
