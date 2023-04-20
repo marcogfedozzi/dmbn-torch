@@ -164,5 +164,7 @@ class TransformGetter():
 			time_inserter_t = TimeAsChannelTransform()
 		elif time_inserter_type == TimeInserterEnum.Split:
 			time_inserter_t = TimeImageSplitTransform()
+		elif time_inserter_type == TimeInserterEnum.Discrete:
+			time_inserter_t = DiscreteTimeImageSplitTransform()
 
 		return frame_t, sequence_t, ppc_t, obs_tgt_splitter_t, time_inserter_t

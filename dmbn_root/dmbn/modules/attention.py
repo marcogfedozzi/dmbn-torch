@@ -6,6 +6,7 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FormatStrFormatter
 from dmbn.modules.net_components import ProjectorTimeEncoder
 from dmbn.modules.contextualizers import TimeContextualizer
+import math
 
 def patch_attention(m):
 	forward_orig = m.forward

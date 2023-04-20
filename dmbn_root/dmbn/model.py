@@ -215,7 +215,7 @@ def main():
 	dp = DatasetParams()
 
 	train_dl, _, _, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp("DMBN", "DEFAULT_ST"),
+		*dp("DMBN", "DEFAULT_DT"),
 			mod_names=("frame", "joint"), 
 			num_workers=4, data_rel='.')
 	
@@ -232,7 +232,8 @@ def main():
 		split_heads=True, 
 		warmup=50, 
 		np_type="AttnCNP", 
-		time_kwargs={'time_encoding': 'context', 'activation': nn.ReLU6, 'normed': True},
+		time_kwargs={'time_encoding': 'context', 'time_support': 'discrete'},
+		#time_kwargs={'time_encoding': 'context', 'activation': nn.ReLU6, 'normed': True},
 		embedding_kwargs={'activation': nn.ReLU6, 'normed': True}
 		).to(device, dtype=torch.float32)
 

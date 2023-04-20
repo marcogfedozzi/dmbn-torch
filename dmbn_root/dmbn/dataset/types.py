@@ -38,6 +38,7 @@ class ObsTgtSplitterEnum(Enum):
 class TimeInserterEnum(Enum):
     AsChannel   = auto()
     Split       = auto()
+    Discrete    = auto()
 
 class TrainingParamsDict(TypedDict):
     target_include_observation: bool

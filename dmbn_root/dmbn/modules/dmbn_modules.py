@@ -18,7 +18,8 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
 	HiddenTargetRepresenter,
-	TimeConcat, TimeAdd, IdentityTimeEncoder, ProjectorTimeEncoder,
+	TimeConcat, TimeAdd, 
+	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
 	MultimodalHiddenRepresenter
 )
 
@@ -222,7 +223,14 @@ class DMBNOriginalHiddenFabricator():
 		self.output_size = output_size
 
 		time_encoding = time_kwargs.pop('time_encoding', 'as_channel')
-		time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
+		time_support = time_kwargs.pop('time_support', 'continuous')
+
+		if time_support == 'continuous':
+			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
+		elif time_support == 'discrete':
+			time_enc = PositionalTimeEncoder(hidden_size, **time_kwargs)
+		else:
+			raise AttributeError(f"Unknown time support type {time_kwargs['time_support']}")
 
 		if time_encoding == "as_channel":
 			contextualizer = EmptyContextualizer()

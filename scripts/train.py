@@ -52,8 +52,8 @@ def main():
 		    help=
 		    	"specify is this training should resume from a checkpoint. You can specify the path to that "+
 				"`.tar` file as an argument, otherwise the best one with the current name will be loaded")
-	parser.add_argument('-s', '--save', action='store_true', 
-		    help='save the best model')
+	parser.add_argument('-no-save', action='store_true', 
+		    help='avoid saving the models')
 	parser.add_argument('-e', '--epochs', default=10000)
 	parser.add_argument('-w', '--warmup', default=3000)
 	parser.add_argument('--compile', action='store_true', help='try to compile the model using Dynamo (experimental, requires Pytorch2.0.0 installed)')
@@ -78,7 +78,7 @@ def main():
 	validation_epoch = float("inf")
 	if args.config is not None:
 		logger.info(f"Loading training configuration file at {args.config}")
-		epochs, warmup, lr_cycle, checkpoint_manager = get_training_params(args.config, args.save)
+		epochs, warmup, lr_cycle, checkpoint_manager = get_training_params(args.config, not args.no_save)
 		validation_epoch = checkpoint_manager.get_checkpoint_epoch("valid")
 	else:
 		epochs, warmup = args.epochs, args.warmup

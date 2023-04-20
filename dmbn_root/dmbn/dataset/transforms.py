@@ -1,4 +1,4 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "TimeImageSplitTransform", "TimeAsChannelTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
+__all__ = ["Normalize1D", "GaussNoise1D", "TimeImageSplitTransform", "TimeAsChannelTransform", "DiscreteTimeImageSplitTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
 
 import torch
 from torchvision import transforms as T
@@ -63,6 +63,28 @@ class TimeImageSplitTransform(TimeInsertionTransform):
 		
 		def get_transformed_size(self, data_size):
 			return  data_size
+
+
+class DiscreteTimeImageSplitTransform(TimeInsertionTransform):
+		def __call__(self, frame_sequence, indexes=None, max_len=-1):
+			"""
+			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+			"""
+
+			frame_sequence = torch.as_tensor(frame_sequence)
+
+			if max_len <= 0:
+					max_len = frame_sequence.shape[0]
+
+			if indexes is  None:
+				indexes = torch.arange(max_len)
+
+			# frame_sequence shape: [T,C,W,H]
+			return frame_sequence, torch.as_tensor(indexes, dtype=torch.int64)
+		
+		def get_transformed_size(self, data_size):
+			return  data_size
+
 		
 class TimeAsChannelTransform(TimeImageSplitTransform):
 	def __call__(self, frame_sequence, indexes=None, max_len=-1):
