@@ -12,7 +12,7 @@ from dmbn.dataset.dataset import get_dataloaders
 from dmbn.dataset.configs import DatasetParams
 from dmbn.modules import DMBNLoss
 from dmbn.modules.early_stopper import EMAEarlyStopper		
-from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test
+from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test, save_checkpoint
 import logging
 import argparse
 from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params, get_dataset_params
@@ -216,6 +216,8 @@ def main():
 		optimizer.load_state_dict(best_params["optimizer"])
 		epoch 		= best_params["epoch"]
 		loss 			= best_params["loss"]
+		save_checkpoint(MODEL_SAVE_DIR, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler, "_best")
+
 	else:
 		logger.warning("No validation performed, results will refer to training only!")
 

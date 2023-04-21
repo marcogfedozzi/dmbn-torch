@@ -30,10 +30,10 @@ def get_last_checkpoint(model_name, path, limit_max_epoch=None):
 	return os.path.join(path, f"{model_name}_ep{max_ep}.tar") if max_ep > 0 else None
 
 
-def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler=None):
+def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler=None, name_suffix=""):
 	"""Save the current status of stateful operators"""
 
-	model_name = f"{model.name}_ep{epoch}.tar"
+	model_name = f"{model.name}_ep{epoch}{name_suffix}.tar"
 
 	os.makedirs(save_dir, exist_ok=True)
 
