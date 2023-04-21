@@ -3,5 +3,6 @@
 name: dmbn-attn-pet
 merged_size: 1024
 split_head: True
-npf: AttnCNP
+npf_kwargs: 
+  name: AttnCNP
 time_encoding: context

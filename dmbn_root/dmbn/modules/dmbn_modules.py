@@ -217,7 +217,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalHiddenFabricator():
-	def __init__(self, name, hidden_size, output_size, np_type, time_kwargs):
+	def __init__(self, name, hidden_size, output_size, npf_kwargs, time_kwargs):
 		self.name =  name
 		self.hidden_size = hidden_size
 		self.output_size = output_size
@@ -239,7 +239,8 @@ class DMBNOriginalHiddenFabricator():
 		else:
 			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
 
-		if np_type == "CNP":
+		np_type = npf_kwargs.pop('name', 'CNP')
+		if np_type == 'CNP':
 			time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
 			time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
 
@@ -247,7 +248,8 @@ class DMBNOriginalHiddenFabricator():
 				hidden_size, output_size, 
 				time_joiner=time_joiner,
 				time_encoder=time_enc,
-				batch_first=True
+				batch_first=True,
+				**npf_kwargs
 			)
 
 			projector = nn.Sequential(
@@ -261,7 +263,8 @@ class DMBNOriginalHiddenFabricator():
 			npf = AttnCNP(
 				hidden_size, output_size,
 				time_encoder=time_enc,
-				batch_first=True
+				batch_first=True,
+				**npf_kwargs
 			)
 
 			projector = nn.Sequential(

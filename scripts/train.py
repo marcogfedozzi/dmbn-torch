@@ -52,7 +52,7 @@ def main():
 		    help=
 		    	"specify is this training should resume from a checkpoint. You can specify the path to that "+
 				"`.tar` file as an argument, otherwise the best one with the current name will be loaded")
-	parser.add_argument('-no-save', action='store_true', 
+	parser.add_argument('--no-save', action='store_true', 
 		    help='avoid saving the models')
 	parser.add_argument('-e', '--epochs', default=10000)
 	parser.add_argument('-w', '--warmup', default=3000)
@@ -94,8 +94,8 @@ def main():
 	kwargs = {}
 	if args.config_model is not None:
 		logger.info(f"Loading model configuration file at {args.config_model}")
-		model_name, model_merged_size, model_split_heads, model_np_type, time_kwargs, emb_kwargs = get_model_params(args.config_model)
-		kwargs = {'np_type': model_np_type, 'time_kwargs': time_kwargs, 'embedding_kwargs': emb_kwargs}
+		model_name, model_merged_size, model_split_heads, model_npf_kwargs, time_kwargs, emb_kwargs = get_model_params(args.config_model)
+		kwargs = {'npf_kwargs': model_npf_kwargs, 'time_kwargs': time_kwargs, 'embedding_kwargs': emb_kwargs}
 	else:
 		model_name, model_merged_size, model_split_heads = args.name, 1024, True
 

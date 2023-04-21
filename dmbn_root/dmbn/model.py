@@ -23,7 +23,7 @@ class DMBN(nn.Module):
 				 verbose=False, name="",
 				 model_size="large", split_heads=False, 
 				 warmup=0,
-				 np_type='CNP',
+				 npf_kwargs={},
 				 #time_encoding_type="as_channel",
 				 time_kwargs={},
 				 embedding_kwargs={}):
@@ -45,7 +45,7 @@ class DMBN(nn.Module):
 		self.hidden             = DMBNOriginalHiddenFabricator(
 										"hidden", 
 										hidden_size=embedding_size, output_size=merged_size, 
-										np_type=np_type, time_kwargs=time_kwargs)()
+										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
 		
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()

@@ -74,15 +74,20 @@ class AttnCNP(NPF):
     # a batch, perform a weighted sum, where the weights are dependent on both the 
     # query times (cross-attention) as well the other context points (self-attention)
 
-    def __init__(self, input_size, output_size, time_encoder: TimeEncoder, batch_first = False, **kwargs):
+    def __init__(self, input_size, output_size, time_encoder: TimeEncoder, batch_first = False, 
+                 **kwargs):
         super().__init__(input_size, output_size, batch_first, **kwargs)
 
         #self.encoder = AttentionEncoder(emb_dim=input_size, num_heads=8, dropout=0.2, conv_hidden_dim=512, batch_first=batch_first)
         #self.decoder = AttentionDecoder(emb_dim=input_size, num_heads=8, dropout=0.2, conv_hidden_dim=512, batch_first=batch_first)
         self.time_encoder = time_encoder
-        self.num_heads = 8
-        self.transformer = nn.Transformer(d_model=input_size, nhead=self.num_heads, num_encoder_layers=1, num_decoder_layers=1,
-                                          dim_feedforward=512, batch_first=batch_first)
+        self.transformer = nn.Transformer(d_model=input_size,
+                                          nhead=kwargs.get('nhead', 8), 
+                                          num_encoder_layers=kwargs.get('num_encoder_layers', 1), 
+                                          num_decoder_layers=kwargs.get('num_decoder_layers', 1),
+                                          dim_feedforward=kwargs.get('dim_feedforward', 512),
+                                          dropout=kwargs.get('dropout', 0.1),
+                                          batch_first=batch_first)
 
     
     def _ti_(self, x: torch.Tensor, batch_len):

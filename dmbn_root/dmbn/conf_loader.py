@@ -83,17 +83,17 @@ class TrainingParams(yaml.YAMLObject):
 class ModelParams(yaml.YAMLObject):
     yaml_tag = u'!ModelParams'
 
-    def __init__(self, name, merged_size, split_head, npf, time_kwargs, embedding_kwargs):
+    def __init__(self, name, merged_size, split_head, npf_kwargs, time_kwargs, embedding_kwargs):
         self.name = name
         self.merged_size = merged_size
         self.split_head = split_head
-        self.npf = npf
+        self.npf_kwargs = npf_kwargs
         self.time_kwargs = time_kwargs
         self.embedding_kwargs = embedding_kwargs
     
     def set_args(self):
 
-        for d_name in ('embedding_kwargs', 'time_kwargs'):
+        for d_name in ('npf_kwargs', 'embedding_kwargs', 'time_kwargs'):
             try:
                 self.__getattribute__(d_name)
             except AttributeError:
@@ -104,7 +104,7 @@ class ModelParams(yaml.YAMLObject):
                 d = self.__getattribute__(d_name)
                 d['activation'] = _emb_activations[d['activation']]
             except KeyError:
-                return
+                continue
     
     def __call__(self):
         return vars(self)
@@ -200,7 +200,7 @@ def get_model_params(datapath):
     
     tp.set_args()
     
-    return tp.name, tp.merged_size, tp.split_head, tp.npf, tp.time_kwargs, tp.embedding_kwargs
+    return tp.name, tp.merged_size, tp.split_head, tp.npf_kwargs, tp.time_kwargs, tp.embedding_kwargs
 
 def get_dataset_params(datapath):
     with open(datapath, 'r') as f:

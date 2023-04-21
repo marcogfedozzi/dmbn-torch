@@ -3,7 +3,8 @@
 name: dmbn-attn-hn-unrmd
 merged_size: 1024
 split_head: True
-npf: AttnCNP
+npf_kwargs: 
+  name: AttnCNP
 time_kwargs:
   time_encoding: context
   activation: relu6

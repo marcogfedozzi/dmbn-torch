@@ -1,0 +1,19 @@
+!ModelParams
+
+# Unnormed Large
+
+name: dmbn-attn-hn-ul
+merged_size: 1024
+split_head: True
+npf_kwargs: 
+  name: AttnCNP
+  nhead: 4
+  num_encoder_layers: 4
+  num_decoder_layers: 4
+time_kwargs:
+  time_encoding: context
+  activation: relu6
+  normed: False
+embedding_kwargs:
+  activation: relu6
+  normed: False
