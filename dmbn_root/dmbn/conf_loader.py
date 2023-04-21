@@ -98,7 +98,7 @@ class ModelParams(yaml.YAMLObject):
                 self.__getattribute__(d_name)
             except AttributeError:
                 self.__setattr__(d_name, {})
-                return
+                continue
             
             try:
                 d = self.__getattribute__(d_name)

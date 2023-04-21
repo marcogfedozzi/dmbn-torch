@@ -548,7 +548,7 @@ class PositionalTimeEncoder(TimeEncoder):
 		self.register_buffer('pe', pe)
 	
 	def forward(self, indexes):
-		return self.pe[indexes.squeeze(2)]
+		return self.pe[indexes.squeeze(2).to(dtype=torch.long)]
 	
 	def get_output_size(self):
 		return self.d_model
