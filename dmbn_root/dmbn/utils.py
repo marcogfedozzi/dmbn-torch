@@ -91,7 +91,7 @@ def load_checkpoint(
 	checkpoint = torch.load(model_saved_name)
 	start_epoch = checkpoint['epoch']
 	loss = checkpoint['loss']
-	model.load_state_dict(_rename_compiled_model_keys_(checkpoint['model_state_dict']))
+	model.load_state_dict(checkpoint['model_state_dict'])
 	optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
 	early_stopper.load_state_dict(checkpoint.get('early_stopper_state_dict', {}))
 	criterion.load_state_dict(checkpoint.get('criterion_state_dict', {}))

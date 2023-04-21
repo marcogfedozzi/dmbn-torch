@@ -1,6 +1,6 @@
 !TrainingParams
 
-epochs: 15000
+epochs: 30000
 warmup: 5000
 checkpoints: 
   valid: 100

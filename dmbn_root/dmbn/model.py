@@ -13,7 +13,7 @@ from functools import partial
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-
+from dmbn.utils import _rename_compiled_model_keys_, _rename_embedder_keys_
 
 class DMBN(nn.Module):
 	def __init__(self,
@@ -180,7 +180,13 @@ class DMBN(nn.Module):
 		else:               self.unfreeze_variance_layers()
 	
 	def load_state_dict(self, state_dict, strict: bool = True):
-		super().load_state_dict(state_dict, strict)
+		"""Handles loading older versions of the model and sets hot parameters"""
+		super().load_state_dict(
+			_rename_embedder_keys_(
+				_rename_compiled_model_keys_(
+					state_dict
+				)
+			), strict)
 		if not self.hot: self.freeze_variance_layers()
 	
 def main():
