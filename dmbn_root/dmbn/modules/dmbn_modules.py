@@ -241,8 +241,12 @@ class DMBNOriginalHiddenFabricator():
 
 		np_type = npf_kwargs.pop('name', 'CNP')
 		if np_type == 'CNP':
-			time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
-			time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
+			if time_encoding == "as_channel":
+				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
+				time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
+			elif time_encoding == "context":
+				time_joiner = TimeAdd(batch_first=True)
+				time_enc = time_enc
 
 			npf = CNP(
 				hidden_size, output_size, 
