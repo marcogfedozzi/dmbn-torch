@@ -7,6 +7,7 @@ from matplotlib.ticker import FormatStrFormatter
 from dmbn.modules.net_components import ProjectorTimeEncoder
 from dmbn.modules.contextualizers import TimeContextualizer
 import math
+from dmbn.modules.net_components import Embedder
 
 def patch_attention(m):
 	forward_orig = m.forward
@@ -91,7 +92,7 @@ def wrap_last(model):
 	saved_vals = {}
 
 	for name, module in model.named_modules():
-		if "submodel-encoder-e-1.network" in name:
+		if isinstance(module, Embedder):
 			print(name)
 			saved_vals[name] = SaveTimeOut(name)
 			module.register_forward_hook(saved_vals[name])
