@@ -46,7 +46,7 @@ def main():
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
 	parser.add_argument('-d', '--dataset', default='DMBN', choices=['DMBN', 'BAIR'])
 	parser.add_argument('--augmentation', choices=['DEFAULT', 'FULLDS', 'TEST', 'DEFAULT_ST'])
-	parser.add_argument('-n', '--name', default='dmbn',
+	parser.add_argument('-n', '--name', default=None,
 		    help="the model's name (will be used to load the best one)")
 	parser.add_argument('-l', '--load', nargs='?', const="load-best", default=None, 
 		    help=
@@ -65,6 +65,8 @@ def main():
 		    help='specify the path to a config.yml file with specifics for the dataset')
 	parser.add_argument('--lr-cycle',
 		    help='cycle for the learning rate (default equals warmup)', default=None)
+	parser.add_argument('--lr-slow-start', 
+		    help='slowly increase the LR from roughly zero to the desired LR with in the specified number of epochs', default=None)
 	parser.add_argument('-b', '--batch', default=None, help='batch size (default value depends on augmentation)', type=int)
 	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
@@ -97,7 +99,10 @@ def main():
 		model_name, model_merged_size, model_split_heads, model_npf_kwargs, time_kwargs, emb_kwargs = get_model_params(args.config_model)
 		kwargs = {'npf_kwargs': model_npf_kwargs, 'time_kwargs': time_kwargs, 'embedding_kwargs': emb_kwargs}
 	else:
-		model_name, model_merged_size, model_split_heads = args.name, 1024, True
+		model_merged_size, model_split_heads =  1024, True
+
+	if args.name is not None:
+		model_name = args.name # overwrite config name from CMD line
 
 	kwargs.update(
 		{
@@ -121,7 +126,8 @@ def main():
 	optimizer = torch.optim.Adam([
 		{'params': (p for m in model.base_layers.values() for p in m.parameters())},
 		{'params': (p for m in model.mean_layers.values() for p in m.parameters())},
-		{'params': (p for m in model.variance_layers.values() for p in m.parameters()), 'lr': 1e-3, 'weight_decay': 1e-1},
+		{'params': (p for m in model.variance_layers.values() for p in m.parameters()), 
+   			'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1},
 		],
 		lr=1e-3)
 
@@ -131,9 +137,21 @@ def main():
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 			#[1e-3, 1e-3, 1e-4], [1e-3, 1e-4, 1e-3],
 			[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
-			lr_cycle, mode="triangular", cycle_momentum=False)
+			lr_cycle, mode="triangular2", cycle_momentum=False)
 	
 		logger.info(f"LR Scheduler with lr cycle {lr_cycle}")
+	
+	if args.lr_slow_start is not None:
+		milestone = int(args.lr_slow_start)
+		lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
+			[
+				torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-6, end_factor=1, total_iters=milestone),
+				lr_scheduler
+			],
+			[milestone]
+		)
+		logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
+
 
 	criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
 
