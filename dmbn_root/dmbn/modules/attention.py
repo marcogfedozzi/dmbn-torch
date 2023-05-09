@@ -1,4 +1,4 @@
-__all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_time_encoding", "plot_attention"]
+__all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_groupnorm", "wrap_last", "wrap_multimodal", "plot_attention"]
 
 import torch
 from torch import nn
@@ -7,7 +7,9 @@ from matplotlib.ticker import FormatStrFormatter
 from dmbn.modules.net_components import ProjectorTimeEncoder
 from dmbn.modules.contextualizers import TimeContextualizer
 import math
-from dmbn.modules.net_components import Embedder
+from dmbn.modules.net_components import Embedder, MultimodalHiddenRepresenter
+
+from functools import partial
 
 def patch_attention(m):
 	forward_orig = m.forward
@@ -67,37 +69,37 @@ def wrap_attention_net(model):
 
 	return saved_outputs
 
-def wrap_time_encoding(model):
-	saved_times = {}
-	for name, module in model.named_modules():
-		if isinstance(module, ProjectorTimeEncoder) or isinstance(module, TimeContextualizer):
-			saved_times[name] = SaveTimeOut(name)
-			module.register_forward_hook(saved_times[name])
-	
-	return saved_times
+##### WRAPPERS #####
 
-def wrap_groupnorm(model):
+def wrap_layer(model, layer_class):
 	saved_vals = {}
 
+	def _check_(module):
+		try:
+			layer_class[0]
+		except TypeError:
+			return isinstance(module, layer_class)
+		
+		for lc in layer_class:
+			if isinstance(module, lc): return True
+		
+		return False
+ 
+
 	for name, module in model.named_modules():
-		if isinstance(module, nn.GroupNorm):
-			saved_vals[name] = SaveTimeOut(name)
-			module.register_forward_hook(saved_vals[name])
-	
-	return saved_vals
-
-"encoders.frame.module.inner.layers.frame-submodel-encoder-e-1.network.weight"
-
-def wrap_last(model):
-	saved_vals = {}
-
-	for name, module in model.named_modules():
-		if isinstance(module, Embedder):
+		if _check_(module):
 			print(name)
 			saved_vals[name] = SaveTimeOut(name)
 			module.register_forward_hook(saved_vals[name])
 	
 	return saved_vals
+
+wrap_time_encoding 	= partial(wrap_layer, layer_class=(ProjectorTimeEncoder, TimeContextualizer))
+wrap_groupnorm 		= partial(wrap_layer, layer_class=nn.GroupNorm)
+wrap_last 			= partial(wrap_layer, layer_class=Embedder)
+wrap_multimodal 	= partial(wrap_layer, layer_class=MultimodalHiddenRepresenter)
+##### //////// #####
+
 
 def _format_ticks_(t, dec=2):
 	l_ = []
