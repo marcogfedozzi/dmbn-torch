@@ -40,7 +40,7 @@ graph_renders/
 #!results/*
 #!results/**/models/*
 **/models/*
-!results/**/models/*_best*
+#!results/**/models/*_best*
 
 # Animations
 
