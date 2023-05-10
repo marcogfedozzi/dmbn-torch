@@ -1,13 +1,17 @@
 import torch
 import torch.nn as nn
+from abc import ABC
 
-class EmptyContextualizer(nn.Module):
+class MetaContextualizer(nn.Module, ABC):
+    pass
+
+class EmptyContextualizer(MetaContextualizer):
     def forward(self, sequence, context):
         """Return the sequence as-is, without context"""
         
         return sequence
     
-class TimeContextualizer(nn.Module):
+class TimeContextualizer(MetaContextualizer):
     """
     Add observation time to observed sequences.
     

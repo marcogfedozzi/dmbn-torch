@@ -1,11 +1,11 @@
-__all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_groupnorm", "wrap_last", "wrap_multimodal", "plot_attention"]
+__all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_groupnorm", "wrap_last", "wrap_multimodal", "wrap_context", "plot_attention"]
 
 import torch
 from torch import nn
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FormatStrFormatter
 from dmbn.modules.net_components import ProjectorTimeEncoder
-from dmbn.modules.contextualizers import TimeContextualizer
+from dmbn.modules.contextualizers import TimeContextualizer, MetaContextualizer
 import math
 from dmbn.modules.net_components import Embedder, MultimodalHiddenRepresenter
 
@@ -44,7 +44,14 @@ class SaveTimeOut:
 				self.outputs = []
 
 		def __call__(self, module, module_in, module_out):
-				self.inputs.append(module_in[0].detach() if isinstance(module_in, tuple) else module_in.detach())
+				if isinstance(module_in, tuple) or isinstance(module_in, list):
+					if isinstance(module_in[0], tuple) or isinstance(module_in[0], list):
+						self.inputs = torch.cat(module_in[0], dim=1)
+					else:
+						self.inputs = module_in[0].detach()
+				else:
+					self.inputs = module_in.detach()
+				#self.inputs.append(module_in[0].detach() if isinstance(module_in, tuple) else module_in.detach())
 				self.outputs.append(module_out[0].detach() if isinstance(module_out, tuple) else module_out.detach())
 
 		def clear(self):
@@ -98,6 +105,7 @@ wrap_time_encoding 	= partial(wrap_layer, layer_class=(ProjectorTimeEncoder, Tim
 wrap_groupnorm 		= partial(wrap_layer, layer_class=nn.GroupNorm)
 wrap_last 			= partial(wrap_layer, layer_class=Embedder)
 wrap_multimodal 	= partial(wrap_layer, layer_class=MultimodalHiddenRepresenter)
+wrap_context 		= partial(wrap_layer, layer_class=MetaContextualizer)
 ##### //////// #####
 
 

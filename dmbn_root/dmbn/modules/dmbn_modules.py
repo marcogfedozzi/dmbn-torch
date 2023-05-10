@@ -236,6 +236,7 @@ class DMBNOriginalHiddenFabricator():
 			contextualizer = EmptyContextualizer()
 		elif time_encoding == "context":
 			contextualizer = TimeContextualizer(time_enc, hidden_size)
+			#contextualizer = EmptyContextualizer()
 		else:
 			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
 
