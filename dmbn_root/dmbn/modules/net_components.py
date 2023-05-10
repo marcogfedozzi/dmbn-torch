@@ -5,7 +5,7 @@ __all__ = [
 	"JointDecoder", "JointEncoder",
 	"MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
 	"HiddenTargetRepresenter",
-	"TimeConcat", "TimeAdd", "IdentityTimeEncoder", "ProjectorTimeEncoder", "PositionalTimeEncoder"
+	"TimeConcat", "TimeAdd", "TimeSub", "IdentityTimeEncoder", "ProjectorTimeEncoder", "PositionalTimeEncoder"
 	]
 
 def __dir__():
@@ -488,9 +488,13 @@ class TimeConcat(Time_Op):
 	
 class TimeAdd(Time_Op):
 	def forward(self, x: torch.Tensor, t: torch.Tensor):
-
 		return torch.add(x, t)
+	def get_output_size(self, _):
+		return 0
 
+class TimeSub(Time_Op):
+	def forward(self, x: torch.Tensor, t: torch.Tensor):
+		return torch.sub(x, t)
 	def get_output_size(self, _):
 		return 0
 

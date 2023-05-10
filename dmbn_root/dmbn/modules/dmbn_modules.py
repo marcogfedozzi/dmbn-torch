@@ -18,7 +18,7 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
 	HiddenTargetRepresenter,
-	TimeConcat, TimeAdd, 
+	TimeConcat, TimeAdd, TimeSub,
 	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
 	MultimodalHiddenRepresenter
 )
@@ -224,6 +224,7 @@ class DMBNOriginalHiddenFabricator():
 
 		time_encoding = time_kwargs.pop('time_encoding', 'as_channel')
 		time_support = time_kwargs.pop('time_support', 'continuous')
+		tjt_cls = TimeSub if time_kwargs.pop('invert_join', False) else TimeAdd
 
 		if time_support == 'continuous':
 			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
@@ -246,7 +247,7 @@ class DMBNOriginalHiddenFabricator():
 				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
 				time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
 			elif time_encoding == "context":
-				time_joiner = TimeAdd(batch_first=True)
+				time_joiner = tjt_cls(batch_first=True)
 				time_enc = time_enc
 
 			npf = CNP(
