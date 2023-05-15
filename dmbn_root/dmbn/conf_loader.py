@@ -189,9 +189,8 @@ def get_training_params(datapath, to_save=True):
     with open(datapath, 'r') as f:
         tp = yaml.load(f, yaml.Loader)
     tp.set_cycle()
-    cp = CheckpointManager(tp.get_checkpoints(), to_save=to_save)
 
-    return tp.epochs, tp.warmup, tp.lr_cycle, cp
+    return tp()
 
 
 def get_model_params(datapath):
