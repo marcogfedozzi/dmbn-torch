@@ -6,6 +6,8 @@ from dmbn.dataset.types import (
     ImageTEnum,PPCTEnum,
     ObsTgtSplitterEnum,TimeInserterEnum)
 
+import logging
+
 DMBN_params = DatasetParamsDict(
     name="DMBN",
     datapath="data/data_dmbn",
@@ -18,6 +20,7 @@ DMBN_params = DatasetParamsDict(
     ppc_std=(0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267),
     ppc_pattern_name="joint_{0}.txt"
 )
+
 BAIR_params = DatasetParamsDict(
     name="BAIR-robot-push",
     datapath="data/data_bair",
@@ -64,32 +67,57 @@ TestTraining_params = TrainingParamsDict(
 )
 
 class DatasetParams():
-    def __init__(self):
+    def __init__(self, logger: logging.Logger = None):
         self.dsp = {
             DatasetEnum.DMBN: DMBN_params,
             DatasetEnum.BAIR: BAIR_params
             }
         self.trp = {
-            TrainingEnum.DEFAULT:   DefaultTraining_params,
-            TrainingEnum.FULLDS:    FullDSTraining_params,
-            TrainingEnum.TEST:      TestTraining_params
+            TrainingEnum.DEFAULT:       DefaultTraining_params,
+            TrainingEnum.FULLDS:        FullDSTraining_params,
+            TrainingEnum.TEST:          TestTraining_params
         }
+
+        self.logger = logger
     
-    def __call__(self, dataset_type, training_type):
-        dst = self._parse_type_(dataset_type, DatasetEnum, self.dsp)
+    def __call__(self, dataset_type, training_type, **kwargs):
+        print(dataset_type, training_type)
+        dst = self._parse_type_(dataset_type, DatasetEnum, self.dsp, **kwargs)
         if dst is None:
             raise ValueError(f"Unrecognized dataset type/name {dataset_type}")
         
-        trt = self._parse_type_(training_type, TrainingEnum, self.trp)
+        trt = self._parse_type_(training_type, TrainingEnum, self.trp, **kwargs)
         if trt is None:
             raise ValueError(f"Unrecognized training type/name {training_type}")
 
         return dst, trt
     
-    def _parse_type_(self, query, enum_type, dict_p):
+    def _parse_type_(self, query, enum_type, dict_p, **kwargs):
         """Get the DictParams associated to the query, which can be either an enum or a string"""
+        print(query)
         if isinstance(query, enum_type): return dict_p.get(query, None)
         elif isinstance(query, str):
+            split_time      = "_ST" in query
+            discrete_time   = "_DT" in query
+            query = query.replace('_ST', '')
+            query = query.replace('_DT', '')
+
             for entry in enum_type:
-                if entry.name.upper() == query.upper(): return dict_p.get(entry, None)
+                if entry.name.upper() == query.upper(): 
+                    d = dict_p.get(entry, None)
+                    if split_time: 
+                        d["time_inserter"] = TimeInserterEnum.Split
+                        if self.logger is not None: self.logger.debug("Setting TimeInserter to Split")
+
+                    elif discrete_time:
+                        d["time_inserter"] = TimeInserterEnum.Discrete
+                        if self.logger is not None: self.logger.debug("Setting TimeInserter to Discrete")
+
+                    for k in d.keys():
+                        if k in kwargs and kwargs[k] is not None:
+                            d[k] = kwargs[k]
+
+                    if self.logger is not None:  self.logger.debug(f"[{enum_type.__name__}] params: {d}")
+                    
+                    return d
         return None

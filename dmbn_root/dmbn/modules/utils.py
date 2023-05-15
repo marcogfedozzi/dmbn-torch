@@ -7,13 +7,13 @@ import numpy as np
 from collections import OrderedDict
 
 __all__ = ["TimeDistributed",
-					"LayerChainGenerator",
-					"LayerMultiHeadGenerator",
-					"BatchNormSequenceGenerator",
-					"GroupNormSequenceGenerator",
-					"DropoutSequenceGenerator",
-					"expand_time_indexes",
-					"reshape_padded_td"]
+		"LayerChainGenerator",
+		"LayerMultiHeadGenerator",
+		"BatchNormSequenceGenerator",
+		"GroupNormSequenceGenerator",
+		"DropoutSequenceGenerator",
+		"expand_time_indexes",
+		"reshape_padded_td"]
 
 DATA_TYPE_ = torch.float32
 
@@ -40,17 +40,25 @@ class TimeDistributed(nn.Module):
 				self.inner = module
 				self.batch_first = batch_first
 
-		def forward(self, x: torch.Tensor, time_per_batch, t: torch.Tensor = None):
+		def forward(self, x: torch.Tensor, time_per_batch, y: torch.Tensor = None):
+				"""
+				NOTE: if y is not provided, x is assumed to be the padded input to a net:
+							if y is provided, x is assumed to be the target time and y the net
+							input (e.g. used in joining hidden representations and query times
+							in CNP)
+				"""
 
 				# Split de-batching and rebatching into foos to be reused for subclassed instance
 
-				if t is not None:
+				if y is not None:
 						# reshape into [b,t,c=1]
 						# if t is 1d, each means that t there is 1 time frame per batch
 						# t: shape [b,t,c] -> the time might be encoded to higher dim (d)
-						t = torch.atleast_2d(t).unsqueeze(2)
-						# x: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
-						x = x.expand(x.shape[0], t.shape[1], *list(x.shape[2:])) if self.batch_first else x.expand(t.shape[0], x.shape[1], *list(x.shape[2:]))
+
+						if x.ndim < 3: x = torch.atleast_2d(x).unsqueeze(2)
+						if y.ndim < 3: y = y.unsqueeze(1)
+						# y: shape [b,1,c,(w,h)] -> no time dimension, needs to be unsqzs and expndd
+						y = y.expand(y.shape[0], x.shape[1], *list(y.shape[2:])) if self.batch_first else y.expand(x.shape[0], y.shape[1], *list(y.shape[2:]))
 
 				if len(x.size()) <= 2:
 						return self.inner(x)
@@ -70,24 +78,24 @@ class TimeDistributed(nn.Module):
 				# x_reshape   = torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
 				x_reshape   = reshape_padded_td(x, exp_indices)
 				
-				if t is not None:
-						t_reshape   = reshape_padded_td(t, exp_indices)
-						y = self.inner(x_reshape, t_reshape)
+				if y is not None:
+						y_reshape   = reshape_padded_td(y, exp_indices)
+						out = self.inner(x_reshape, y_reshape)
 				else:
-						y = self.inner(x_reshape)
+						out = self.inner(x_reshape)
 
 				# We now need to re-pad the output
 
-				y_pad = torch.zeros((batch_size*pad_time_len, *list(y.shape[1:])), device=x.device)
-				y_pad[exp_indices] = y # grads are passed through the "IndexPut" block
+				out_pad = torch.zeros((batch_size*pad_time_len, *list(out.shape[1:])), device=x.device)
+				out_pad[exp_indices] = out # grads are passed through the "IndexPut" block
 
 				# We have to reshape Y
 				if self.batch_first:
-						y_pad = y_pad.contiguous().view(x.size(0), -1, *list(y_pad.shape[1:]))  # (samples, timesteps, output_size)
+						out_pad = out_pad.contiguous().view(x.size(0), -1, *list(out_pad.shape[1:]))  # (samples, timesteps, output_size)
 				else:
-						y_pad = y_pad.contiguous().view(-1, x.size(1), *list(y_pad.shape[1:]))  # (timesteps, samples, output_size)
+						out_pad = out_pad.contiguous().view(-1, x.size(1), *list(out_pad.shape[1:]))  # (timesteps, samples, output_size)
 
-				return y_pad
+				return out_pad
 		
 		# def __getattr__(self, *args):
 				# return self.inner.__

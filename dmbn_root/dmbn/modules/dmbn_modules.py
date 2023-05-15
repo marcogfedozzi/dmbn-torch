@@ -18,8 +18,12 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
 	HiddenTargetRepresenter,
-	TimeConcat, IdentityTimeEncoder
+	TimeConcat, TimeAdd, TimeSub,
+	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
+	MultimodalHiddenRepresenter
 )
+
+from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
 	
 from dmbn.modules.utils import (
 	reshape_padded_td, expand_time_indexes,
@@ -27,19 +31,18 @@ from dmbn.modules.utils import (
 	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
-from dmbn.modules.npf_modules import CNP
+from dmbn.modules.npf_modules import CNP, AttnCNP
 
-from typing import Dict
+from typing import Dict, Literal
 
 from torch.distributions import Independent, Normal
 
 from functools import partial
 from collections import OrderedDict
 
-
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self, name, frame_size, embedding_size, merged_size, size="large", split_heads=False):
-		super().__init__(name, frame_size, embedding_size, merged_size)
+	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
+		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		kwargs = {}
 
@@ -81,9 +84,9 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 				pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
 				pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
 				proj_size=proj_size,
-				pre_flattener=pre_flattener
+				pre_flattener=pre_flattener,
+				embedder_params=embedding_kwargs
 			),
-			npf_type = CNP,
 			batch_first=True,
 		)
 
@@ -156,8 +159,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-	def __init__(self, name, joint_size, embedding_size, merged_size, size="large", split_heads=False):
-		super().__init__(name, joint_size, embedding_size, merged_size)
+	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
+		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
 		if size == "small":
 			enc_fcn_features = (self.input_size[0], 32, 64)
@@ -175,9 +178,9 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				enc_fcn_features, 
 				linear_layer_params={"bias":False},
 				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
-				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),)
+				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
+				embedder_params=embedding_kwargs
 			),
-			npf_type = CNP,
 			batch_first=True
 		)
 
@@ -214,19 +217,81 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalHiddenFabricator():
-	def __init__(self, name, hidden_size, output_size):
-		self.name = name
-		self.mm_merger = MMWeightedAdder(ConstantWeightGenerator(2,True, weights=(1,1)))
-		self.hidden_repr = TimeDistributed(
-			HiddenTargetRepresenter(
-				hidden_size, output_size,
-				time_joiner=TimeConcat(),
-				time_encoder=IdentityTimeEncoder()),
-			batch_first=True
+	def __init__(self, name, hidden_size, output_size, npf_kwargs, time_kwargs):
+		self.name =  name
+		self.hidden_size = hidden_size
+		self.output_size = output_size
+
+		time_encoding = time_kwargs.pop('time_encoding', 'as_channel')
+		time_support = time_kwargs.pop('time_support', 'continuous')
+		tjt_cls = TimeSub if time_kwargs.pop('invert_join', False) else TimeAdd
+
+		if time_support == 'continuous':
+			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
+		elif time_support == 'discrete':
+			time_enc = PositionalTimeEncoder(hidden_size, **time_kwargs)
+		else:
+			raise AttributeError(f"Unknown time support type {time_kwargs['time_support']}")
+
+		if time_encoding == "as_channel":
+			contextualizer = EmptyContextualizer()
+		elif time_encoding == "context":
+			contextualizer = TimeContextualizer(time_enc, hidden_size)
+			#contextualizer = EmptyContextualizer()
+		else:
+			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
+
+		np_type = npf_kwargs.pop('name', 'CNP')
+		if np_type == 'CNP':
+			if time_encoding == "as_channel":
+				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
+				time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
+			elif time_encoding == "context":
+				time_joiner = tjt_cls(batch_first=True)
+				time_enc = time_enc
+
+			npf = CNP(
+				hidden_size, output_size, 
+				time_joiner=time_joiner,
+				time_encoder=time_enc,
+				batch_first=True,
+				**npf_kwargs
 			)
+
+			projector = nn.Sequential(
+							nn.Linear(
+								in_features=hidden_size+time_joiner.get_output_size(time_enc.get_output_size()), 
+								out_features=output_size), 
+							nn.ReLU()
+						)
+
+		elif np_type == "AttnCNP":
+			npf = AttnCNP(
+				hidden_size, output_size,
+				time_encoder=time_enc,
+				batch_first=True,
+				**npf_kwargs
+			)
+
+			projector = nn.Sequential(
+							nn.Linear(
+								in_features=hidden_size, 
+								out_features=output_size), 
+							nn.ReLU()
+						)
+
+		else:
+			raise AttributeError(f"Unknown NPF type {np_type}")
+		
+		
+		self.module = MultimodalHiddenRepresenter(npf, projector, contextualizer)
 	
 	def __call__(self):
-		return self.mm_merger, self.hidden_repr
+		return self.module
+		
+
+###################################################################################ÀÀ	
+
 	
 class MVND():
 	"""
@@ -246,10 +311,32 @@ class MVND():
 	
 		# mean.dim()-1 is used to consider the generated elements independent 
 		# on the first dimension (combination of batch and time)
+	
+class BetaGaussianNLLLoss(nn.GaussianNLLLoss):
+	def __init__(self, *, full: bool = False, eps: float = 0.000001, reduction: str = 'mean', beta=0.5) -> None:
+		"""
+		En extension of the NLLLoss, using the exponentiated variance as a sort of variable Learning Rate,
+		encouraging to lower the overestimation of the variance [1] 
+
+		beta = 0 -> NLLLoss
+		beta = 1 -> MSE
+		beta in (0,1) -> intermediate
+		---
+		[1] Seitzer, Maximilian, et al. "On the pitfalls of heteroscedastic uncertainty 
+				estimation with probabilistic neural networks." arXiv preprint arXiv:2203.09168 (2022).
+		"""
+
+		super().__init__(full=full, eps=eps, reduction=reduction)
+		assert beta is not None, "If GaussianNLLLoss is chosen, beta must be specified"
+		self.beta = beta
+	
+	def forward(self, input: torch.Tensor, target: torch.Tensor, var: torch.Tensor) -> torch.Tensor:
+		c_ = var.detach().pow(self.beta)
+		return c_ * super().forward(input, target, var) 
 
 class DMBNLoss():
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
-	      			over_channel_op="mean", over_batch_time_op="mean"):
+	      			over_channel_op="mean", over_batch_time_op="mean", beta=None):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
 		"""
@@ -259,9 +346,11 @@ class DMBNLoss():
 		self.over_channel_op_		= over_channel_op
 		self.weights                = weights
 		self.warmup                 = warmup
-
+		self.beta 							= beta
 		self.counter                = 0
-		self.criterion              = MVND(1) 		if criterion_type=="mvnd" 		else nn.GaussianNLLLoss(reduction="none")
+
+		self._init_criterion_(self.criterion_type, self.beta)
+				
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
 		self.variance_processer     = torch.exp 	if variance_type=="log" 		else torch.nn.functional.softplus
@@ -319,9 +408,9 @@ class DMBNLoss():
 			# Reduce
 			l_ = self._reduce_loss_(l_)
 
-			loss.add_(l_.mul(w))
+			loss += l_.mul(w)
 		
-		return loss.mul(gain_).div_(tot_w)
+		return loss.mul(gain_).div(tot_w)
 
 	def step(self):
 		"""Excplicit call to step allows either sample- or batch-referred warmup"""
@@ -335,6 +424,9 @@ class DMBNLoss():
 
 		for k, v in state_dict.items():
 			self.__setattr__(k, v)
+
+		self._init_criterion_(self.criterion_type, self.beta)
+		
 	
 	@property
 	def hot(self):
@@ -343,11 +435,18 @@ class DMBNLoss():
 	def state_dict(self):
 		return {
 			"criterion_type": 		self.criterion_type,
-			"over_batch_time_op": 	self.over_batch_time_op_,
+			"over_batch_time_op": self.over_batch_time_op_,
 			"over_channel_op": 		self.over_channel_op_,
-			"weights": 				self.weights, 
-			"warmup": 				self.warmup 
+			"weights": 						self.weights, 
+			"warmup": 						self.warmup,
+			"beta": 							self.beta 
 		}
+	
+	def _init_criterion_(self, criterion_type, beta=None):
+		if criterion_type=="mvnd": 						self.criterion = MVND(1) 
+		elif criterion_type=="gnllloss": 			self.criterion = nn.GaussianNLLLoss(reduction="none")
+		elif criterion_type=="gnllloss-beta": self.criterion = BetaGaussianNLLLoss(reduction="none", beta=beta)
+		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 
 	
 	def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:

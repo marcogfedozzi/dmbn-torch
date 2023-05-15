@@ -1,0 +1,9 @@
+!ModelParams
+
+name: dmbn-attn-pet-se
+merged_size: 1024
+split_head: True
+npf_kwargs: 
+  name: AttnCNP
+time_encoding: context
+embedding_softness: soft

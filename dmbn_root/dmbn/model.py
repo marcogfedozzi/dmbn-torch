@@ -13,27 +13,40 @@ from functools import partial
 
 # Model structure:
 from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
-
+from dmbn.utils import _rename_compiled_model_keys_, _rename_embedder_keys_
 
 class DMBN(nn.Module):
 	def __init__(self,
 				 frame_size, joint_size,
+				 output_frame_size, output_joint_size,
 				 embedding_size=128, merged_size=1024,
 				 verbose=False, name="",
 				 model_size="large", split_heads=False, 
-				 warmup=0):
+				 warmup=0,
+				 npf_kwargs={},
+				 #time_encoding_type="as_channel",
+				 time_kwargs={},
+				 embedding_kwargs={}):
 		super().__init__()
 		# Submodels
 		self.name = name
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
-		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", frame_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
-		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", joint_size, embedding_size, merged_size, size=model_size, split_heads=split_heads)()
+		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", 
+									       frame_size, output_frame_size, embedding_size, merged_size, 
+												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
+		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", 
+									       joint_size, output_joint_size, embedding_size, merged_size, 
+												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose
 		self.counter = 0
 		self.warmup  = warmup
 
-		self.mm_merger, self.hidden                    = DMBNOriginalHiddenFabricator("hidden", hidden_size=embedding_size, output_size=merged_size)()
+		self.hidden             = DMBNOriginalHiddenFabricator(
+										"hidden", 
+										hidden_size=embedding_size, output_size=merged_size, 
+										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
+		
 		self.base_layers 		= OrderedDict()
 		self.mean_layers 		= OrderedDict()
 		self.variance_layers 	= OrderedDict()
@@ -47,7 +60,7 @@ class DMBN(nn.Module):
 		self.frozen = False
 		if not self.hot: self.freeze_variance_layers()
 
-	def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens):
+	def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens, context=None):
 		"""
 		Expects to have as many input tensors as the networks here present,
 		placed in a dict with the same modality name as key. Available names:
@@ -70,18 +83,9 @@ class DMBN(nn.Module):
 		for mod, obs in mm_input.items():
 			hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
 
-		##### UNI to MULTI MODAL #####
-		# From multiple unimodal repr to a single multimodal repr
-		hidden_mm_repr = self.mm_merger(hidden_modalities)
-
-		# Notice how the hidden representations of each individual modality is
-		# computed only once, despite multiple target points
-		# the decoding however is computed once for each target time, as the
-		# queried time instant is necessary to decode the hidden representation
-
-		##### TARGET TIMES INSERTION #####
+		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_mm_repr, target_time_lens, target_times)
+		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times, target_time_lens, context=context)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch
@@ -176,13 +180,19 @@ class DMBN(nn.Module):
 		else:               self.unfreeze_variance_layers()
 	
 	def load_state_dict(self, state_dict, strict: bool = True):
-		super().load_state_dict(state_dict, strict)
+		"""Handles loading older versions of the model and sets hot parameters"""
+		super().load_state_dict(
+			_rename_embedder_keys_(
+				_rename_compiled_model_keys_(
+					state_dict
+				)
+			), strict)
 		if not self.hot: self.freeze_variance_layers()
 	
 def main():
 	import os
-	#from torchviz import make_dot
-	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to
+	from torchviz import make_dot
+	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to, unique_times
 	from dmbn.modules import DMBNLoss
 	from dmbn.dataset.configs import DatasetParams
 	from contextlib import nullcontext
@@ -201,7 +211,7 @@ def main():
 
 	torch.manual_seed(42) # reproducibility
 
-	device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+	device = "cpu" # torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
 	from torch.profiler import profile, record_function, ProfilerActivity
 
@@ -210,34 +220,45 @@ def main():
 	# not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
 	dp = DatasetParams()
 
-	train_dl, _, _, (frame_size, joint_size) = get_dataloaders(
-		*dp("DMBN", "TEST"),
+	train_dl, _, _, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
+		*dp("DMBN", "DEFAULT_DT"),
 			mod_names=("frame", "joint"), 
 			num_workers=4, data_rel='.')
+	
+	print(f"[DEBUG]: {frame_size=} {joint_size=}")
+	print(f"[DEBUG]: {output_frame_size=} {output_joint_size=}")
 
 	model = DMBN(
-		frame_size, joint_size, 
+		frame_size, joint_size,
+		output_frame_size, output_joint_size,
 		name='dmbn', 
 		merged_size=1024, 
 		model_size="large",
 		verbose=True, 
 		split_heads=True, 
-		warmup=50).to(device, dtype=torch.float32)
+		warmup=50, 
+		np_type="AttnCNP", 
+		time_kwargs={'time_encoding': 'context', 'time_support': 'discrete'},
+		#time_kwargs={'time_encoding': 'context', 'activation': nn.ReLU6, 'normed': True},
+		embedding_kwargs={'activation': nn.ReLU6, 'normed': True}
+		).to(device, dtype=torch.float32)
+
 	
+	to_compile = False
 	compiled = False
+	if to_compile:
+		try:
+			import torch._dynamo as dynamo
 
-	try:
-		import torch._dynamo as dynamo
-
-		model = torch.compile(model, mode='reduce-overhead')
-		#torch._dynamo.config.log_level=logging.WARN
-		#torch._dynamo.config.verbose=True
-		# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
-	except AttributeError as e:
-		print(f"Unable to compile the model, will fall back to eager execution. {e}")
-	else:
-		compiled = True
-	
+			model = torch.compile(model, mode='reduce-overhead')
+			#torch._dynamo.config.log_level=logging.WARN
+			#torch._dynamo.config.verbose=True
+			# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
+		except AttributeError as e:
+			print(f"Unable to compile the model, will fall back to eager execution. {e}")
+		else:
+			compiled = True
+		
 	if PRINT_MODEL_:
 		print("############################")
 		print("Model Structure:")
@@ -254,7 +275,7 @@ def main():
 	optimizer = torch.optim.Adam(model.parameters(), lr=1e-4, weight_decay=1e-2)
 	#optimizer = torch.optim.SGD(model.parameters(), lr=1e-4, momentum=0.9)
 
-	criterion = DMBNLoss(criterion_type="gnlll", weights={'frame': 1.0, 'joint':1.0})
+	criterion = DMBNLoss(criterion_type="gnllloss", weights={'frame': 1.0, 'joint':1.0})
 	
 	# with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA], record_shapes=True) as prof:
 	# print(prof.key_averages(group_by_input_shape=True).table(sort_by="self_cpu_time_total", row_limit=10))
@@ -274,26 +295,31 @@ def main():
 			with_stack=True
 		)
 
+	is_train = False
+
+	model.train(is_train)
+
+	context_info = {"time": None}
+
 	with cntxt() as prof:
 		for epoch in range(EPOCHS):
-			for observation, target, train_labels, observation_lens, target_lens in train_dl:
+			for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in train_dl:
 
-				observation, target = obs_tgt_dict_to(observation, target, device)
-				query_times = train_dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
-
-				model.train()
-
-				y_hat = model(observation, observation_lens, query_times, target_lens)
+				observation, target 	= obs_tgt_dict_to(observation, target, device)
+				obs_times, tgt_times 	= unique_times(obs_times, tgt_times, device)
+				context_info["time"] = obs_times
+				y_hat = model(observation, observation_lens, tgt_times, target_lens, context=context_info)
 
 				optimizer.zero_grad(set_to_none=True)
 				loss = criterion(y_hat, target, target_lens)
-				loss.backward()
-				model.set_grad() # actually not needed, probably only useful if re-freeze
-				optimizer.step()
+				if is_train:
+					loss.backward()
+					model.set_grad() # actually not needed, probably only useful if re-freeze
+					optimizer.step()
 
-				try:
-					prof.step()
-				except AttributeError:  pass
+					try:
+						prof.step()
+					except AttributeError:  pass
 
 			print(f"##### EPOCH {epoch} #####")
 			# for k, v in filter(lambda kv: kv[0] == "joint", y_hat.items()):
@@ -305,26 +331,28 @@ def main():
 			#     print(f"y_hat {k} var grads: {v.grad[0,0,n_c:]}")
 			#     # print(f"Values: {v[0,0]}")
 			# print(f"Loss: {loss.detach()}")
-			try:
-				criterion.step()
-			except AttributeError:  pass
+			if is_train:
+				try:
+					criterion.step()
+				except AttributeError:  pass
 
-			model.warm()
+				model.warm()
 
 			if epoch%20 == 0 or ((epoch >= EPOCHS//2 -1 and epoch <= EPOCHS/2 +1) and EPOCHS>10):
 				plot_observed_target_generated(
 					observation["frame"].detach().clone(), 
 					y_hat["frame"].detach().clone(), 
 					target["frame"].detach().clone(), 
-					query_times.detach().clone(), 
+					obs_times.detach().clone(), 
+					tgt_times.detach().clone(), 
 					title_prefix=str(epoch))
 	
 	if compiled:
 		explanation, out_guards, graphs, ops_per_graph, _, __ = dynamo.explain(
-			model, observation, observation_lens, query_times, target_lens)
+			model, observation, observation_lens, tgt_times, target_lens)
 		print(f"Graph braks explanation: {explanation}")
 	
-	print(query_times)
+	print(tgt_times)
 	
 	print(observation["frame"].type())
 	print(observation["frame"].shape)
@@ -335,7 +363,8 @@ def main():
 		observation["frame"].detach().clone(), 
 		y_hat["frame"].detach().clone(), 
 		target["frame"].detach().clone(), 
-		query_times.detach().clone(), 
+		obs_times.detach().clone(), 
+		tgt_times.detach().clone(), 
 		title_prefix=str(epoch))
 	
 	print("##############################")
@@ -351,7 +380,7 @@ def main():
 	
 
 	print(f"Loss: {loss} [{loss.shape}]")
-	#make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="png")
+	make_dot(loss, params=dict(list(model.named_parameters()))).render("graph_renders/loss", format="pdf")
 
 	####
 

@@ -1,16 +1,21 @@
 name: dmbn-env
 channels:
   - defaults
-  - pytorch
+  - conda-forge
   - nvidia
+  - pytorch
 dependencies:
-  - scikit-image=0.19.3
-  - numpy=1.23.5
-  - pandas=1.5.3
-  - pytorch=2.0.0
-  - torchvision=0.15.0
-  - pytorch-cuda=11.8
   - ipykernel=6.19.2
-  - torchaudio=2.0.0
   - matplotlib=3.7.1
-  - tensorboard=2.11.0
+  - torchaudio=2.0.0
+  - pytorch-cuda=11.8
+  - scikit-image=0.19.3
+  - torchvision=0.15.0
+  - pandas=1.5.3
+  - numpy=1.23.5
+  - pytorch=2.0.0
+  - tensorboard
+  - ipympl
+  - torchmetrics
+  - tsnecuda
+prefix: /home/mfedozzi/anaconda3/envs/dmbn-env

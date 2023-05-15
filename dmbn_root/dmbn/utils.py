@@ -2,7 +2,7 @@ __all__ = ["get_last_checkpoint", "save_checkpoint", "print_stats", "load_checkp
 
 import torch
 import os
-from dmbn.dataset.dataset import  obs_tgt_dict_to
+from dmbn.dataset.dataset import  obs_tgt_dict_to, unique_times
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 
@@ -11,7 +11,7 @@ import os
 from contextlib import nullcontext
 from functools import partial
 
-def get_last_checkpoint(model_name, path):
+def get_last_checkpoint(model_name, path, limit_max_epoch=None):
 	"""Retrieve the latest-saved version of a model with `model_name` name"""
 
 	max_ep = 0
@@ -24,16 +24,16 @@ def get_last_checkpoint(model_name, path):
 		except (IndexError,  ValueError):
 			continue
 	
-		if ep > max_ep:
+		if ep > max_ep and (limit_max_epoch is None or ep <= limit_max_epoch):
 			max_ep = ep
 	
 	return os.path.join(path, f"{model_name}_ep{max_ep}.tar") if max_ep > 0 else None
 
 
-def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler=None):
+def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, criterion, lr_scheduler=None, name_suffix=""):
 	"""Save the current status of stateful operators"""
 
-	model_name = f"{model.name}_ep{epoch}.tar"
+	model_name = f"{model.name}_ep{epoch}{name_suffix}.tar"
 
 	os.makedirs(save_dir, exist_ok=True)
 
@@ -50,14 +50,15 @@ def save_checkpoint(save_dir, model, optimizer, epoch, loss, early_stopper, crit
 		'lr_scheduler_state_dict': 	lr_sd
 	}, os.path.join(save_dir, model_name))
 
-def print_stats(model, train_dl, optimizer, criterion, logger=None):
+def print_stats(model, train_dl, criterion, logger=None):
 	"""Print simple statistics on the target and generated signals"""
 
-	observation, target, _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
-
-	loss, y_hat, _, = _get_loss_(
-		observation, target, observation_lens, target_lens,
-		model, train_dl, optimizer, criterion)
+	observation, target, obs_times, tgt_times , _, observation_lens, target_lens = next(iter(train_dl)) # get one example only
+	device = next(model.parameters()).device
+	obs_times, tgt_times = unique_times(obs_times, tgt_times, device)
+	loss, y_hat = _get_loss_(
+		observation, target, obs_times, tgt_times, observation_lens, target_lens,
+		model, train_dl, criterion, device, context={"time": obs_times})
 	
 	idx = expand_time_indexes(target_lens, target["frame"].shape[1], target["frame"].device)
 	td_tgt = reshape_padded_td(target["frame"], idx).permute((1, 0, 2, 3))
@@ -90,12 +91,22 @@ def load_checkpoint(
 	checkpoint = torch.load(model_saved_name)
 	start_epoch = checkpoint['epoch']
 	loss = checkpoint['loss']
-	model.load_state_dict(_rename_compiled_model_keys_(checkpoint['model_state_dict']))
+	model.load_state_dict(checkpoint['model_state_dict'])
 	optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
 	early_stopper.load_state_dict(checkpoint.get('early_stopper_state_dict', {}))
-	criterion.load_state_dict(checkpoint.get('criterion', {}))
-	if lr_scheduler is not None: lr_scheduler.load_state_dict(checkpoint.get('lr_scheduler', {}))
+	criterion.load_state_dict(checkpoint.get('criterion_state_dict', {}))
+	if lr_scheduler is not None: lr_scheduler.load_state_dict(checkpoint.get('lr_scheduler_state_dict', {}))
 	return loss, start_epoch
+
+def _rename_embedder_keys_(sd):
+	"""Need to modify keys of older saved models to match neweer embedder architecture"""
+	clean_sd_ = {}
+	for k, v in sd.items():
+		if 'submodel-encoder-e' not in k: clean_sd_[k] = v
+		else:
+			w_t = k.split('.')[-1] # weight or bias
+			clean_sd_[k.replace(f'network.{w_t}', f'network.0.{w_t}')] = v
+	return clean_sd_
 
 def _rename_compiled_model_keys_(sd):
 	"""Need to modify keys if loading compiled models"""
@@ -104,20 +115,18 @@ def _rename_compiled_model_keys_(sd):
 		clean_sd_[k.replace('_orig_mod.', '')] = v
 	return clean_sd_
 
-def _get_loss_(observation, target, observation_lens, target_lens,
-		   model, dl, optimizer, criterion):
+def _get_loss_(observation, target, obs_times, tgt_times, observation_lens, target_lens,
+		   model, dl, criterion, device, context=None):
 	"""Utility function to compute the loss given an observation and target set"""
 
-	device = next(model.parameters()).device
 	observation, target = obs_tgt_dict_to(observation, target, device)
 
-	query_times = dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
-	y_hat = model(observation, observation_lens, query_times, target_lens)
+	#query_times = dl.dataset.get_time_instants(target).to(dtype=torch.float32, device=device)
+	y_hat = model(observation, observation_lens, tgt_times, target_lens, context=context)
 
-	optimizer.zero_grad(set_to_none=True) # see [2]  
 	loss = criterion(y_hat, target, target_lens)
 
-	return loss, y_hat, query_times
+	return loss, y_hat
 
 def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = False):
 	""" 
@@ -135,12 +144,24 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 	model.train(is_train)
 	cntx = nullcontext if is_train else torch.no_grad
 	epoch_cumloss = 0.0
+	device = next(model.parameters()).device
+
+	context_info = {"time": None}
+
 	with cntx():
-		for observation, target, train_labels, observation_lens, target_lens in dl:
-			
-			loss, y_hat, query_times = _get_loss_(observation, target, observation_lens, target_lens, model, dl, optimizer, criterion)
+		for observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens in dl:
+			obs_times, tgt_times = unique_times(obs_times, tgt_times, device)
+			context_info["time"] = obs_times
+			loss, y_hat = _get_loss_(
+										observation, target, 
+										obs_times, tgt_times, 
+										observation_lens, target_lens, 
+										model, dl, criterion, device,
+										context_info
+									)
 
 			if is_train:
+				optimizer.zero_grad(set_to_none=True) # see [2]  
 				loss.backward()
 				optimizer.step()
 
@@ -154,7 +175,7 @@ def _run_(model, dl, optimizer, criterion, lr_scheduler=None, is_train: bool = F
 
 			model.warm()
 
-	return epoch_cumloss/len(dl), observation, y_hat, target, query_times, target_lens
+	return epoch_cumloss/len(dl), observation, y_hat, target, tgt_times, target_lens
 
 train 		= partial(_run_, is_train=True)
 validate 	= partial(_run_, is_train=False)
@@ -187,7 +208,7 @@ def valid_checkpoint(model, train_dl, valid_dl, optimizer, criterion, early_stop
 
 	return {'stop': stop}
 
-def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, criterion, epoch, logger=None):
+def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, criterion, epoch, logger=None):
 	"""
 	Plot the generated mean and variance images and save the generated mean and var joints.
 
@@ -196,17 +217,22 @@ def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, 
 	"""
 	if logger is not None:
 		logger.info("Plot of reconstructed images")
+
+	device = next(model.parameters()).device
+	
 	for dl, pfx in zip((train_dl, valid_dl), ("Train", "Valid")):
-		observation, target, _, observation_lens, target_lens = next(iter(dl))
-		loss, y_hat, query_times = _get_loss_(
-			observation, target, observation_lens, target_lens,
-			model, dl, optimizer, criterion)
+		observation, target, obs_times, tgt_times, _, observation_lens, target_lens = next(iter(dl))
+		obs_times, tgt_times = unique_times(obs_times, tgt_times, device)
+		loss, y_hat = _get_loss_(
+			observation, target, obs_times, tgt_times, observation_lens, target_lens,
+			model, dl, criterion, device, context={"time": obs_times})
 		
 		plot_observed_target_generated(
 			observation["frame"].detach().clone(),
 			y_hat["frame"].detach().clone(),
 			target["frame"].detach().clone(),
-			query_times.detach().clone(),
+			obs_times.detach().clone(),
+			tgt_times.detach().clone(),
 			title_prefix=f"{pfx}_Epoch_{epoch}",
 			savepath=fig_save_dir
 		)
@@ -214,7 +240,7 @@ def plot_frames_save_joints(fig_save_dir, model, train_dl, valid_dl, optimizer, 
 		save_joints_target_generated(
 			y_hat["joint"].detach().clone(),
 			target["joint"].detach().clone(),
-			query_times.detach().clone(),
+			tgt_times.detach().clone(),
 			dirname=f"{pfx}_Epoch_{epoch}",
 			savepath=fig_save_dir
 			)

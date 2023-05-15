@@ -1,9 +1,10 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "TimeAsChannelTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
+__all__ = ["Normalize1D", "GaussNoise1D", "TimeImageSplitTransform", "TimeAsChannelTransform", "DiscreteTimeImageSplitTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
 
 import torch
 from torchvision import transforms as T
 from typing import TypedDict, List, Tuple
 from math import ceil, floor
+import abc
 
 ## Transforms ##
 
@@ -27,8 +28,20 @@ class GaussNoise1D():
 		def __call__(self, sample):
 				return torch.as_tensor(sample).add(torch.randn_like(sample).mul(self.std).add(self.mean))
 
+class TimeInsertionTransform(abc.ABC):
 
-class TimeAsChannelTransform():
+	@abc.abstractmethod
+	def __call__(self, frame_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
+			"""
+			Return a copy of the original sequence of frames, with time added somehow, as well as the time entire sequence
+			"""
+
+			pass
+	def get_transformed_size(self, data_size) -> torch.Size:
+		pass
+
+
+class TimeImageSplitTransform(TimeInsertionTransform):
 		def __call__(self, frame_sequence, indexes=None, max_len=-1):
 			"""
 			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
@@ -45,25 +58,54 @@ class TimeAsChannelTransform():
 			else:
 				normalized_time_steps = torch.linspace(0,1,max_len)
 
-
 			# frame_sequence shape: [T,C,W,H]
-			
-			# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
-			# No, but doing things in one line apparently makes it clear you know what you are doing.
-
-			frame_sequence = torch.cat(
-					(
-							frame_sequence,
-							normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
-					),
-					dim=1
-			)
-			return frame_sequence
+			return frame_sequence, normalized_time_steps
 		
 		def get_transformed_size(self, data_size):
-			s = list(data_size)
-			s[0] += 1
-			return torch.Size(s)
+			return  data_size
+
+
+class DiscreteTimeImageSplitTransform(TimeInsertionTransform):
+		def __call__(self, frame_sequence, indexes=None, max_len=-1):
+			"""
+			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+			"""
+
+			frame_sequence = torch.as_tensor(frame_sequence)
+
+			if max_len <= 0:
+					max_len = frame_sequence.shape[0]
+
+			if indexes is  None:
+				indexes = torch.arange(max_len)
+
+			# frame_sequence shape: [T,C,W,H]
+			return frame_sequence, torch.as_tensor(indexes, dtype=torch.int64)
+		
+		def get_transformed_size(self, data_size):
+			return  data_size
+
+		
+class TimeAsChannelTransform(TimeImageSplitTransform):
+	def __call__(self, frame_sequence, indexes=None, max_len=-1):
+		frame_sequence, normalized_time_steps =  super().__call__(frame_sequence, indexes, max_len)
+
+		# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
+		# No, but doing things in one line apparently makes it clear you know what you are doing.
+		frame_sequence = torch.cat(
+			(
+				frame_sequence,
+				normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
+			),
+			dim=1
+		)
+		return frame_sequence, normalized_time_steps
+	
+	def get_transformed_size(self, data_size):
+		s = list(data_size)
+		s[0] += 1
+		return torch.Size(s)
+
 
 class RandomSetSample():
 		def __init__(
@@ -126,38 +168,38 @@ class RandomSetSample():
 						return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
 
 class UncorrelatedObsTgtSampler():
-		"""
-		Can be used for both observations and targets in parallel, as the two sets need not have
-		an empty intersection.
-		"""
+	"""
+	Can be used for both observations and targets in parallel, as the two sets need not have
+	an empty intersection.
+	"""
 
-		def __init__(self, target_include_obs=False, **kwargs):
-				obs_kwargs, tgt_kwargs = {}, {}
-				for key, value in kwargs.items():
-						if "observation" in key or "obs" in key:
-								obs_kwargs[self._clean_key_(key)] = value
-						elif "target" in key or "tgt" in key:
-								tgt_kwargs[self._clean_key_(key)] = value
-				
-				self.observation_sampler    = RandomSetSample(**obs_kwargs)
-				self.target_sampler         = RandomSetSample(**tgt_kwargs)
-				self.target_include_obs 		= target_include_obs
+	def __init__(self, target_include_obs=False, **kwargs):
+		obs_kwargs, tgt_kwargs = {}, {}
+		for key, value in kwargs.items():
+			if "observation" in key or "obs" in key:
+				obs_kwargs[self._clean_key_(key)] = value
+			elif "target" in key or "tgt" in key:
+				tgt_kwargs[self._clean_key_(key)] = value
 		
-		def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
-				observation, idxs_o = self.observation_sampler(sequence)
-				target     , idxs_t = self.target_sampler(sequence)
-				
-				if self.target_include_obs:
-					idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
-					idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
-					for i, mod in enumerate(sequence):
-							target[i] = torch.cat((target[i], mod[idxs_o_to_add].detach().clone()), dim=0)  
+		self.observation_sampler    = RandomSetSample(**obs_kwargs)
+		self.target_sampler         = RandomSetSample(**tgt_kwargs)
+		self.target_include_obs 		= target_include_obs
 
-				return observation, target, idxs_o, idxs_t
+	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
+		observation, idxs_o = self.observation_sampler(sequence)
+		target     , idxs_t = self.target_sampler(sequence)
 		
-		def _clean_key_(self, key):
-				return "_".join(key.split("_")[1:])
+		if self.target_include_obs:
+			idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
+			idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
+			for i, mod in enumerate(sequence):
+					target[i] = torch.cat((target[i], mod[idxs_o_to_add].detach().clone()), dim=0)  
+
+		return observation, target, idxs_o, idxs_t
 	
+	def _clean_key_(self, key):
+		return "_".join(key.split("_")[1:])
+
 class NoSplitObsTgtSampler():
 	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
 		observation = sequence

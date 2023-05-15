@@ -1,4 +1,4 @@
-__all__ = ["DMBNDataset", "get_dataloaders", "obs_tgt_dict_to"]
+__all__ = ["DMBNDataset", "get_dataloaders", "obs_tgt_dict_to", "unique_times"]
 
 def __dir__():
     return __all__
@@ -13,7 +13,7 @@ from dmbn.dataset.configs import DatasetParams
 from dmbn.dataset.types import DatasetParamsDict, TrainingParamsDict
 from copy import copy
 
-from typing import List, Tuple, Dict
+from typing import List, Tuple, Dict, Union
 
 import numpy as np
 
@@ -45,6 +45,11 @@ class DMBNDataset(Dataset):
         self.root = dataset_params["datapath"]
         self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
         
+        self.output_frame_size  = list(dataset_params["frame_size"])
+        self.output_ppc_size    = list(dataset_params["ppc_size"])
+        self.output_frame_size[0]   *= 2 # double channels for mean+var
+        self.output_ppc_size[0]     *= 2
+
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
         self.ppc_size = self.time_inserter.get_transformed_size(dataset_params["ppc_size"]) # RGB + Time
         
@@ -102,7 +107,7 @@ class DMBNDataset(Dataset):
         
         joints = self.ppc_sequence_transform["all"](joints)
 
-        observation, target, idx_o, idx_t = self.observation_target_splitter((frames, joints))
+        observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
             
         # Observation transform
         
@@ -124,13 +129,15 @@ class DMBNDataset(Dataset):
         
         # Time Insertion
 
-        for i_set, idxs in zip((observation, target), (idx_o, idx_t)):
+        observation_times, target_times = [None, None], [None, None]
+
+        for i_set, i_times, idxs in zip((observation, target), (observation_times, target_times), (idx_o, idx_t)):
             for i in range(len(i_set)):
-                i_set[i] = self.time_inserter(i_set[i], idxs, sequence_len)
+                i_set[i], i_times[i] = self.time_inserter(i_set[i], idxs, sequence_len)
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
-        return observation, target, label
+        return observation, target, observation_times, target_times, label
     
     def __len__(self) -> float:
         return self.tot_samples
@@ -172,15 +179,18 @@ class DMBNDataset(Dataset):
     def get_input_sizes(self):
         return self.frame_size, self.ppc_size
     
-    @classmethod
-    def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
-        """
-        Return the time instants of the observation or target. Default modality is `frame`,
-        and in general the other one(s) shoulfd have the same value, unless pruposefully
-        tampered with.
-        """
-
-        return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0]
+    def get_output_size(self):
+        return self.output_frame_size, self.output_ppc_size
+    
+    #@classmethod
+    #def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
+    #    """
+    #    Return the time instants of the observation or target. Default modality is `frame`,
+    #    and in general the other one(s) shoulfd have the same value, unless pruposefully
+    #    tampered with.
+    #    """
+    #
+    #    return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0]
 
 ####################
 
@@ -207,19 +217,20 @@ def get_dataloaders(
         _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), training_params
         )
 
-    train_dl    = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
-    valid_dl    = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    test_dl     = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    input_sizes = train_db.get_input_sizes()
+    train_dl        = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+    valid_dl        = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    test_dl         = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    input_sizes     = train_db.get_input_sizes()
+    output_sizes    = train_db.get_output_size()
 
-    return train_dl, valid_dl, test_dl, input_sizes
+    return train_dl, valid_dl, test_dl, input_sizes, output_sizes
 
 def main():
     torch.manual_seed(0) # reproducibility
 
     dp = DatasetParams()
 
-    train_dl, _, _ = get_dataloaders(*dp("BAIR", "DEFAULT"))
+    train_dl, _, _, _ = get_dataloaders(*dp("BAIR", "DEFAULT"))
 
     # _compute_distributions_(train_dl)
 
@@ -233,7 +244,7 @@ def _compute_distributions_(dl):
     all_jnts = torch.Tensor().requires_grad_(False)
 
     # for train_frames, train_joints, train_labels, train_lens in dl:
-    for (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens in dl:
+    for (observation_frames, observation_joints), (target_frames, target_joints), _, _, train_labels, observation_lens, target_lens in dl:
         all_imgs = torch.cat([
             all_imgs, 
             *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(observation_frames, target_lens)]
@@ -266,7 +277,15 @@ def _plot_images_(dl):
     # Imports only used for unit-testing
     
     import matplotlib.pyplot as plt
-    (observation_frames, observation_joints), (target_frames, target_joints), train_labels, observation_lens, target_lens = next(iter(dl))
+    (observation_frames, observation_joints), (target_frames, target_joints), \
+    obs_times, tgt_times, \
+    train_labels, observation_lens, target_lens = next(iter(dl))
+
+    print(f"[DEBUG] {obs_times=} {tgt_times=}")
+
+    obs_times, tgt_times = unique_times(obs_times, tgt_times, device="cpu")
+
+    print(f"[DEBUG] {obs_times=} {tgt_times=}")
     
     print(f"obs shapes {observation_frames.shape} {observation_joints.shape} target shapes {target_frames.shape} {target_joints.shape}")
 
@@ -287,7 +306,7 @@ def _plot_images_(dl):
 
     # Plotting
 
-    def plot_samples(sample_frames, sample_joints, sample_lens, sample_labels, figtitle, to_denorm=False):
+    def plot_samples(sample_frames, sample_joints, sample_times, sample_lens, sample_labels, figtitle, to_denorm=False):
         n_rows = min(sample_frames.shape[0], 5)
         n_cols =  sample_frames.shape[1] # maximum set cardinality after sampling reduction
         fig, axes = plt.subplots(n_rows, n_cols)
@@ -296,24 +315,21 @@ def _plot_images_(dl):
 
         axes = np.asarray(axes).reshape((n_rows, n_cols))
 
-        tmp = torch.Tensor()
         print(f"batched feature shapes {sample_frames.size()}")
         print(f"batched labels shapes {sample_labels.size()}")
         print(f"batched lens {sample_lens}")
 
         # TODO: plot all samples in subsequent rows, with time as title
 
-        for ax_row, seq, seq_jnt, t_len, t_lbl in zip(axes, sample_frames, sample_joints, sample_lens, sample_labels):
+        for ax_row, seq, seq_jnt, seq_times, t_len, t_lbl in zip(axes, sample_frames, sample_joints, sample_times, sample_lens, sample_labels):
             
-            for ax_col, frame, joints in zip(ax_row, seq, seq_jnt):
+            for ax_col, frame, joints, time in zip(ax_row, seq, seq_jnt, seq_times):
                 # if to_denorm:
                 #     img = anti_transform(frame[:-1]).detach()
                 #     jnt = anti_transform_joints(joints[:-1]).detach()
                 # else:
                 img = frame[:-1].detach()
                 jnt = joints[:-1].detach()
-                     
-                time = frame[-1,0,0]
 
                 ax_col.imshow(img.permute(1,2,0))
                 ax_col.set_title(f"[{t_lbl}] - t: {time:.2f}", fontsize=7)
@@ -321,23 +337,42 @@ def _plot_images_(dl):
                 ax_col.set_yticks([])
                     
     print("Plot Observations")
-    plot_samples(observation_frames, observation_joints, observation_lens, train_labels, "Observation Sets", to_denorm=False)
+    plot_samples(observation_frames, observation_joints, obs_times, observation_lens, train_labels, "Observation Sets", to_denorm=False)
     print(f"Observed joints {observation_joints}")
     print("########################")
     print("Plot Target")
-    plot_samples(target_frames, target_joints, target_lens, train_labels, "Target Sets", to_denorm=False)
+    plot_samples(target_frames, target_joints, tgt_times, target_lens, train_labels, "Target Sets", to_denorm=False)
     print(f"Target joints {target_joints}")
     print("########################")
 
     plt.show()
 
-def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
+def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device: str) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
     # return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
     for k in observation:
         observation[k]  = observation[k].to(device)
         target[k]       = target[k].to(device)
     return observation, target
 
+def unique_times(observation_times: Union[Dict[str, torch.Tensor], List[torch.Tensor]], target_times: Union[Dict[str, torch.Tensor], List[torch.Tensor]], device: str, mode="same") -> Tuple[torch.Tensor, torch.Tensor]:
+    """
+    Return only the times in common across the modalities
+    
+    """
+
+    if mode != "same": raise NotImplementedError("At the moment the observation and query times are only considered equal and" + 
+                                                 "one of the modality-specific time sequence is returned.")
+    
+    # See: https://discuss.pytorch.org/t/intersection-between-to-vectors-tensors/50364/10
+    out = []
+    for seq in (observation_times, target_times):
+        # a_cat_b, counts = torch.cat(list(seq.values() if isinstance(seq, dict) else seq), dim=-1).unique(sorted=False, return_counts=True, dim=-1)
+        # print(a_cat_b)
+        # out.append(a_cat_b[torch.where(counts.gt(1))].to(device))
+        
+        out.append(list(seq.values())[0].to(device) if isinstance(seq, dict) else seq[0].to(device))
+    
+    return out
 
 if __name__ == "__main__":
     main()
