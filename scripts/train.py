@@ -41,6 +41,9 @@ IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 logging.basicConfig()
 logger = logging.getLogger('train')
 
+
+
+
 def main():
 
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
@@ -177,8 +180,6 @@ def main():
 		
 		logger.info(f"Loaded checkpoint at {model_saved_name}") 	 	
 
-			model_saved_name = args.load
-			
 		if model_saved_name is not None:
 			logger.debug(f"Loading model {model_name}")
 
