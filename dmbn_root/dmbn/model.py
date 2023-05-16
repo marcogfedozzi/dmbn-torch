@@ -60,7 +60,7 @@ class DMBN(nn.Module):
 		self.frozen = False
 		if not self.hot: self.freeze_variance_layers()
 
-	def forward(self, mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens, context=None):
+	def forward(self, x, context=None): # mm_input: Dict[str, torch.tensor], input_time_lens, target_times, target_time_lens, context=None):
 		"""
 		Expects to have as many input tensors as the networks here present,
 		placed in a dict with the same modality name as key. Available names:
@@ -80,18 +80,18 @@ class DMBN(nn.Module):
 		# Encode each modality independently of the others
 		hidden_modalities = []
 		
-		for mod, obs in mm_input.items():
-			hidden_modalities.append(self.encoders[mod](obs, input_time_lens))
+		for mod, obs in x['observation'].items():
+			hidden_modalities.append(self.encoders[mod](obs, x['obs_lens']))
 
 		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_modalities, input_time_lens, target_times, target_time_lens, context=context)
+		hidden_target_repr = self.hidden(hidden_modalities, x['obs_lens'], x['tgt_times'], x['tgt_lens'], context=context)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch
 		output_modalities = {}
 		for mod, model in self.decoders.items():
-			output_modalities[mod] = model(hidden_target_repr, target_time_lens)
+			output_modalities[mod] = model(hidden_target_repr, x['tgt_lens'])
 
 		return output_modalities
 	

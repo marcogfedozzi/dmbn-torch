@@ -8,6 +8,7 @@
 import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
 from dmbn.model import DMBN
 from dmbn.dataset.dataset import get_dataloaders
@@ -41,9 +42,7 @@ print(f"TORCH device {device}")
 logging.basicConfig()
 logger = logging.getLogger('train')
 
-
-def main():
-
+def parse_args():
 	parser = argparse.ArgumentParser(description="Train the DMBN model")
 	parser.add_argument('-d', '--dataset', default='DMBN', choices=['DMBN', 'BAIR'])
 	parser.add_argument('--augmentation', choices=['DEFAULT', 'FULLDS', 'TEST', 'DEFAULT_ST'])
@@ -51,7 +50,7 @@ def main():
 		    help="the model's name (will be used to load the best one)")
 	parser.add_argument('-l', '--load', nargs='?', const="load-best", default=None, 
 		    help=
-		    	"specify is this training should resume from a checkpoint. You can specify the path to that "+
+		    	"specify if this training should resume from a checkpoint. You can specify the path to that "+
 				"`.tar` file as an argument, otherwise the best one with the current name will be loaded")
 	parser.add_argument('--no-save', action='store_true', 
 		    help='avoid saving the models')
@@ -71,7 +70,13 @@ def main():
 	parser.add_argument('-b', '--batch', default=None, help='batch size (default value depends on augmentation)', type=int)
 	parser.add_argument('-v', "--verbose", action='count', default=0, help="set verbosity level")
 
-	args = parser.parse_args()
+	return parser.parse_args()
+
+#################################################################################################
+
+def main():
+
+	args = parse_args()	
 
 	logger.setLevel(max(40-10*args.verbose, 10))
 
@@ -106,7 +111,7 @@ def main():
 
 	model_kwargs.update(
 		{
-			'name': model_name, 'merged_size': model_merged_size, 'split_heads': model_split_heads, 'warmup': warmup
+			'name': model_name, 'merged_size': model_merged_size, 'split_heads': model_split_heads, 'warmup': train_kwargs['warmup']
 		}
 	)
 
@@ -124,21 +129,40 @@ def main():
 		}
 	)
 
-	model = LitDMBN_Trainer(model_kwargs, train_kwargs, logger)
-	
-	MODEL_SAVE_DIR = f"results/{model.name}/models"
-	FIG_SAVE_PATH = f"results/{model.name}/images"
+
+	MODEL_SAVE_DIR 	= f"results/{model_kwargs['name']}/models"
+	FIG_SAVE_PATH 	= f"results/{model_kwargs['name']}/images"
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
-	start_epoch = 0
 
-	
+	if args.load:
+		model = LitDMBN_Trainer.load_from_checkpoint(os.path.join(MODEL_SAVE_DIR, "last.ckpt"))
+	else:
+		model = LitDMBN_Trainer(model_kwargs, train_kwargs, logger)
 
-	trainer = Trainer(callbacks=[
-		ModelCheckpoint(MODEL_SAVE_DIR, every_n_epochs=int(train_kwargs["checkpoints"]["save"])),
-		PlotCallback(int(train_kwargs["checkpoints"]["plot"]), FIG_SAVE_PATH),
-		PrintCallback(int(train_kwargs["checkpoints"]["print"]))
-	], check_val_every_n_epoch=int(train_kwargs["checkpoints"]["valid"])
+	callbacks=[
+			
+			PlotCallback(int(train_kwargs["checkpoints"]["plot"]), FIG_SAVE_PATH),
+			PrintCallback(int(train_kwargs["checkpoints"]["print"]), logger),
+			EarlyStopping(monitor="valid_loss", mode="min")
+		]
+
+	if not args.no_save:
+		callbacks.append(ModelCheckpoint(
+				dirpath=MODEL_SAVE_DIR,
+				filename=model.name+"_ep{epoch}",
+		   		every_n_epochs=int(train_kwargs["checkpoints"]["save"]),
+				monitor="valid_loss",
+				save_last=True
+			)
+		)
+
+	trainer = Trainer(callbacks=callbacks,
+		check_val_every_n_epoch=int(train_kwargs["checkpoints"]["valid"]),
+		default_root_dir=MODEL_SAVE_DIR,
+		max_epochs=train_kwargs['epochs']
 	)
+
+	print(model.name)
 
 	trainer.fit(model, train_dl, valid_dl)
 
@@ -147,3 +171,5 @@ def main():
 
 if __name__=='__main__':
 	main()
+
+

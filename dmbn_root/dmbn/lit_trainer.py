@@ -19,31 +19,31 @@ class LitDMBN_Trainer(pl.LightningModule):
 	def __init__(self, model_kwargs, train_kwargs, logger) -> None:
 		super().__init__()
 		self.train_kwargs = train_kwargs
-		self.logger = logger
+		self.print_logger = logger
 
 		self.model = model = DMBN(**model_kwargs)
-
+		self.name = self.model.name
 
 		if IS_PYTORCH_2:
 			torch.set_float32_matmul_precision('high')
-			if self.train_kwargs.compile:
-				self.logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
+			if self.train_kwargs.get('compile', False):
+				self.print_logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
 				try:
 					self.model = torch.compile(self.model, backend='eager', mode='reduce-overhead')
 					torch._dynamo.config.log_level=logging.ERROR
 					#torch._dynamo.config.verbose=True
 					# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
 				except AttributeError as e:
-					self.logger.debug(f"Unable to compile the model, will fall back to eager execution. {e}")
+					self.print_logger.debug(f"Unable to compile the model, will fall back to eager execution. {e}")
 				else:
-					self.logger.debug("Model successfuly compiled")
+					self.print_logger.debug("Model successfuly compiled")
 
 		self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
 
 		self.training_step_outputs = []
 		self.validation_step_outputs = []
 
-		logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
+		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
 		self.save_hyperparameters()
 
@@ -61,11 +61,11 @@ class LitDMBN_Trainer(pl.LightningModule):
 			# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 			lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 				[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
-				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
+				self.train_kwargs['lr_cycle'], mode="triangular2", cycle_momentum=False)
 		
-			self.logger.info(f"LR Scheduler with lr cycle {self.train_kwargs.lr_cycle}")
+			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs['lr_cycle']}")
 		
-		if self.train_kwargs.lr_slow_start is not None:
+		if self.train_kwargs.get('lr_slow_start', None) is not None:
 			milestone = int(self.train_kwargs.lr_slow_start)
 			lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
 				[
@@ -74,51 +74,54 @@ class LitDMBN_Trainer(pl.LightningModule):
 				],
 				[milestone]
 			)
-			self.logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
+			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
 		
 		return [optimizer], [lr_scheduler]
 	
-	def forward(self, observation, observation_lens, tgt_times, target_lens) -> Any:
-		obs_times, tgt_times = unique_times(obs_times, tgt_times, self.device)
+	def forward(self, x) -> Any:
+		#obs_times, tgt_times = unique_times(x['obs_times'], x['tgt_times'], self.device)
 		# observation, target = obs_tgt_dict_to(observation, target, device) ## unneeded in theory
-		context = {"time": obs_times}
+		context = {"time": x['obs_times']}
 
-		return self.model(observation, observation_lens, tgt_times, target_lens, context=context)
+		return self.model(x, context=context)
 	
-	def training_step(self, observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens) -> STEP_OUTPUT:
+	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		
-		y_hat = self(observation, observation_lens, tgt_times, target_lens)
-		loss = self.criterion(y_hat, target, target_lens)
+		y_hat = self(batch)
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 		self.model.warm()
 
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
 
 		self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
-		preds = {'y_hat': y_hat,
-	   			'observation': observation, 'obs_times': obs_times,
-	   			'target': target, 'tgt_times': tgt_times, 'target_lens': target_lens}
+
+		preds = {'y_hat': y_hat}
+		preds.update(batch)
 		self.training_step_outputs.append(preds)
 
 		return loss
 
-	def validation_step(self, observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens) -> STEP_OUTPUT:
+	def on_validation_start(self) -> None:
+		return super().on_validation_start()
+
+	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		
-		y_hat = self(observation, observation_lens, tgt_times, target_lens)
-		loss = self.criterion(y_hat, target, target_lens)
+		y_hat = self(batch)
+
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 
 		self.log("valid_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
-		preds = {'y_hat': y_hat, 'loss': loss,
-	   			'observation': observation, 'obs_times': obs_times,
-	   			'target': target, 'tgt_times': tgt_times, 'target_lens': target_lens}
+		preds = {'y_hat': y_hat}
+		preds.update(batch)
 		self.validation_step_outputs.append(preds)
 
 		return loss
 	
-	def test_step(self, observation, target, obs_times, tgt_times, train_labels, observation_lens, target_lens) -> STEP_OUTPUT | None:
+	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		
-		y_hat = self(observation, observation_lens, tgt_times, target_lens)
-		loss = self.criterion(y_hat, target, target_lens)
+		y_hat = self(batch)
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 
 		return loss
 	
@@ -144,7 +147,7 @@ class PeriodicCallback(pl.Callback):
 		super().on_train_epoch_end(trainer, pl_module)
 
 		if trainer.current_epoch - self.next_step < 0: return		
-		self.next_step += self.periodù
+		self.next_step += self.period
 
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_validation_epoch_end(trainer, pl_module)
@@ -161,19 +164,19 @@ class PlotCallback(PeriodicCallback):
 	def plot(self, prefix, epoch, output):
 
 		plot_observed_target_generated(
-			output['observation']["frame"].detach().clone(),
-			output['y_hat']["frame"].detach().clone(),
-			output['target']["frame"].detach().clone(),
-			output['obs_times'].detach().clone(),
-			output['tgt_times'].detach().clone(),
+			output[-1]['observation']["frame"].detach().clone(),
+			output[-1]['y_hat']["frame"].detach().clone(),
+			output[-1]['target']["frame"].detach().clone(),
+			output[-1]['obs_times'].detach().clone(),
+			output[-1]['tgt_times'].detach().clone(),
 			title_prefix=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir
 		)
 
 		save_joints_target_generated(
-			output['y_hat']["joint"].detach().clone(),
-			output['target']["joint"].detach().clone(),
-			output['tgt_times'].detach().clone(),
+			output[-1]['y_hat']["joint"].detach().clone(),
+			output[-1]['target']["joint"].detach().clone(),
+			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir
 			)
@@ -190,24 +193,24 @@ class PlotCallback(PeriodicCallback):
 class PrintCallback(PeriodicCallback):
 	def __init__(self, period, logger):
 		super().__init__(period)
-		self.logger = logger
+		self.print_logger = logger
 	
 	def print(self, output):
 
-		idx = expand_time_indexes(output['target_lens'], output['target']["frame"].shape[1], output['target']["frame"].device)
-		td_tgt = reshape_padded_td(output['target']["frame"], idx).permute((1, 0, 2, 3))
-		td_gen = reshape_padded_td(output['y_hat']["frame"], idx).permute((1, 0, 2, 3))
+		idx = expand_time_indexes(output[-1]['tgt_lens'], output[-1]['target']["frame"].shape[1], output[-1]['target']["frame"].device)
+		td_tgt = reshape_padded_td(output[-1]['target']["frame"], idx).permute((1, 0, 2, 3))
+		td_gen = reshape_padded_td(output[-1]['y_hat']["frame"], idx).permute((1, 0, 2, 3))
 
 		td_tgt = td_tgt.reshape((td_tgt.shape[0], -1))
 		td_gen = td_gen.reshape((td_gen.shape[0], -1))
 
-		if self.logger is None: return
-		self.logger.debug(f"mean value in frames: " + \
+		if self.print_logger is None: return
+		self.print_logger.debug(f"mean value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
 				f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
 		)
-		self.logger.debug(f"max value in frames: " + \
+		self.print_logger.debug(f"max value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
 				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"

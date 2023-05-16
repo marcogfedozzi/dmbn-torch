@@ -21,7 +21,7 @@ def get_masked_len(x: torch.Tensor, batch_len: torch.Tensor, batch_first=False, 
 	time_dim = 1 if batch_first else 0
 	viewdim_ = 2*time_dim -1 # if batch_first view(1, -1, ...) else view(-1, 1, ...)
 	max_t = batch_len.max()
-	t_1_ = torch.arange(max_t).view(viewdim_, -viewdim_)
+	t_1_ = torch.arange(max_t, device=batch_len.device).view(viewdim_, -viewdim_)
 	t_2_ = torch.as_tensor(batch_len).view(-viewdim_, viewdim_)
 	if full:
 		t_1_ = t_1_.view(viewdim_, -viewdim_, *(1,)*(x.dim()-2)).expand(-1,-1,*list(x.shape[2:]))
