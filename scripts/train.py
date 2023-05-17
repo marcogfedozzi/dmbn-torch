@@ -129,18 +129,13 @@ def main():
 		}
 	)
 
-
 	MODEL_SAVE_DIR 	= f"results/{model_kwargs['name']}/models"
 	FIG_SAVE_PATH 	= f"results/{model_kwargs['name']}/images"
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
 
-	if args.load:
-		model = LitDMBN_Trainer.load_from_checkpoint(os.path.join(MODEL_SAVE_DIR, "last.ckpt"))
-	else:
-		model = LitDMBN_Trainer(model_kwargs, train_kwargs, logger)
+	model = LitDMBN_Trainer(model_kwargs, train_kwargs, logger)
 
-	callbacks=[
-			
+	callbacks = [
 			PlotCallback(int(train_kwargs["checkpoints"]["plot"]), FIG_SAVE_PATH),
 			PrintCallback(int(train_kwargs["checkpoints"]["print"]), logger),
 			EarlyStopping(monitor="valid_loss", mode="min")
@@ -152,7 +147,8 @@ def main():
 				filename=model.name+"_ep{epoch}",
 		   		every_n_epochs=int(train_kwargs["checkpoints"]["save"]),
 				monitor="valid_loss",
-				save_last=True
+				save_last=True,
+				save_top_k=-1
 			)
 		)
 
@@ -162,9 +158,13 @@ def main():
 		max_epochs=train_kwargs['epochs']
 	)
 
-	print(model.name)
+	if args.load:
+		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")
+	else:
+		ckpt_path = None
+	
+	trainer.fit(model, train_dl, valid_dl, ckpt_path=ckpt_path)
 
-	trainer.fit(model, train_dl, valid_dl)
 
 	epoch_cumloss = trainer.test(model, test_dl)
 	logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")

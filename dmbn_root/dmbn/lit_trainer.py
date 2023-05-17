@@ -18,6 +18,7 @@ TO_COMPILE = False # TODO: have yet to optimize the graph of the net
 class LitDMBN_Trainer(pl.LightningModule):
 	def __init__(self, model_kwargs, train_kwargs, logger) -> None:
 		super().__init__()
+		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
 		self.print_logger = logger
 
@@ -45,7 +46,6 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
-		self.save_hyperparameters()
 
 	def configure_optimizers(self) -> Any:
 		optimizer = torch.optim.Adam([
@@ -94,7 +94,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
 
-		self.log("train_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
+		self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
 		preds = {'y_hat': y_hat}
 		preds.update(batch)
@@ -111,7 +111,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 
-		self.log("valid_loss", loss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
+		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 		preds = {'y_hat': y_hat}
 		preds.update(batch)
 		self.validation_step_outputs.append(preds)
@@ -162,6 +162,10 @@ class PlotCallback(PeriodicCallback):
 		self.ne_from_last = 0
 	
 	def plot(self, prefix, epoch, output):
+
+		if len(output) == 0: 
+			print("What")
+			return
 
 		plot_observed_target_generated(
 			output[-1]['observation']["frame"].detach().clone(),

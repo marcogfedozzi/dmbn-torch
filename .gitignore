@@ -53,3 +53,7 @@ graph_renders/
 # Exploratory Analysis
 
 **/model_exploration
+
+# Development Env
+
+.vscode
