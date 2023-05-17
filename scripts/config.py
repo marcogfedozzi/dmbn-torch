@@ -66,6 +66,7 @@ class Time(_ACT_):
 class Dataset:
    name: str
    augmentation: str
+   time_representation: str = "channel"
 
 @dataclass
 class Model:
@@ -82,22 +83,30 @@ class Training:
     warmup: int = 0
     checkpoints: Dict[str, int] = field(default_factory=lambda: {})
     lr_cycle: int = None
+    load: bool = False
+    batch: int = 4
+    compile: bool = False
+    lr_slow_start: int = None
+    no_save: bool = False
+    verbose: int = 2
 
     def __post_init__(self):
         if self.lr_cycle is None:
             self.lr_cycle = self.warmup
+        
+        self.verbose = max(40-10*self.verbose, 10)
 
 @dataclass
-class PippoConfig:
+class InstanceConfig:
     train: Training
     model: Model
     dataset: Dataset
 
 cs = ConfigStore.instance()
-cs.store(name="pippo_config", node=PippoConfig)
+cs.store(name="pippo_config", node=InstanceConfig)
 
 @hydra.main(config_path="tmp_ignr", config_name="config_ignr", version_base='1.1')
-def main(_cfg: PippoConfig):
+def main(_cfg: InstanceConfig):
 
     obj = hydra.utils.instantiate(_cfg)
     print(obj)
