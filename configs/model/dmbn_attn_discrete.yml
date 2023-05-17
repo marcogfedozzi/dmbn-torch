@@ -9,5 +9,5 @@ time_kwargs:
   time_encoding: context
   time_support: discrete
 embedding_kwargs:
-  activation: relu6
+  activation_fn: relu6
   normed: False

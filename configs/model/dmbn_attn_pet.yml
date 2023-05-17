@@ -9,5 +9,5 @@ time_kwargs:
   time_encoding: context
   normed: False
 embedding_kwargs:
-  activation: relu
+  activation_fn: relu
   normed: False

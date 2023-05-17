@@ -8,5 +8,5 @@ npf_kwargs:
 time_kwargs:
   time_encoding: as_channel
 embedding_kwargs:
-  activation: relu
+  activation_fn: relu
   normed: False

@@ -25,36 +25,37 @@ template: |-
 
   = GROUPS =
 
-  train: the name of the dataset config file (to be located under `configs/train`)
-  dataset: the name of the dataset config file (to be located under `configs/dataset`)
-  model: the name of the dataset config file (to be located under `configs/model`)
+    train:                the name of the dataset config file (to be located under `configs/train`)
+    dataset:              the name of the dataset config file (to be located under `configs/dataset`)
+    model:                the name of the dataset config file (to be located under `configs/model`)
 
   = Train =
 
-  train.load: whether to load the best model with the same name
-  train.epochs: the maximum number of epochs to train for
-  train.warmup: whether to add a warmup phase during which only the `mean` subnetworks are trained
-  train.lr_cycle: learning rate cycle for Triangular scheduler (default=warmup)
-  train.lr_slow_start: for how many epochs to increase the lr value from 0 to the desired one (default=0)
-  train.batch: the batch dimension  (default=4)
-  train.no_save: disables saving the model periodically
-  train.compile: whether to compile the model
-  train.verbose: verbosity level [0,3] (default=2, aka INFO)
+    train.load:           whether to load the best model with the same name
+    train.epochs:         the maximum number of epochs to train for
+    train.warmup:         whether to add a warmup phase during which only the `mean` subnetworks are trained
+    train.lr_cycle:       learning rate cycle for Triangular scheduler (default=warmup)
+    train.lr_slow_start:  for how many epochs to increase the lr value from 0 to the desired one (default=0)
+    train.batch:          the batch dimension  (default=4)
+    train.no_save:        disables saving the model periodically
+    train.compile:        whether to compile the model
+    train.verbose:        verbosity level [0,3] (default=2, aka INFO)
 
   = Dataset =
 
-  dataset.name: the dataset name {DMBN, BAIR}
-  dataset.augmentation: how to augment data {DEFAULT, FULLDS, TEST}
-  dataset.time_representation: how time is embedded in the input signal {`channel`, `split`, `discrete`}
+    dataset.name:         the dataset name {DMBN, BAIR}
+    dataset.augmentation: how to augment data {DEFAULT, FULLDS, TEST}
+    dataset.time_representation: how time is embedded in the input signal {`channel`, `split`, `discrete`}
 
 
   = Model =
 
-  model.name: the model name
-  model.npf_kwargs.name: the type of hidden representer {CNP, AttnCNP}
+    model.name: the model name
+    model.npf_kwargs.name: the type of hidden representer {CNP, AttnCNP}
 
 
   Current config
+
   $CONFIG
 
 

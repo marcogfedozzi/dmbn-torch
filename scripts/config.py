@@ -6,6 +6,7 @@ import hydra
 from hydra.core.config_store import ConfigStore
 import inspect
 from omegaconf import OmegaConf, DictConfig
+from typing import Any
 
 from dmbn.utils import save_checkpoint, print_stats, valid_checkpoint, plot_frames_save_joints
 
@@ -35,26 +36,28 @@ _emb_activations = {
 
 @dataclass
 class _ACT_():
-    activation: str = "relu"
-    activation_fn: nn.Module = field(init=False)
+    activation_fn: str = "relu"
+    activation: nn.Module = field(init=False)
     def __post_init__(self):
-        self.activation_fn = _emb_activations[self.activation]
+        self.activation = _emb_activations[self.activation_fn]
 
 ########################
 
 @dataclass
 class NPF:
-    name: str
+    name: str  = "CNP"
     nhead: int = 8
     num_encoder_layers: int = 1
     num_decoder_layers: int = 1
 
 @dataclass
 class Embedding(_ACT_):
+  _target_: str = '__main__.Embedding'
   normed: bool = False
 
 @dataclass
 class Time(_ACT_):
+  _target_: str = '__main__.Time'
   time_encoding: str = "context"
   time_support: str = "continuous"
   normed: bool = False
@@ -64,16 +67,16 @@ class Time(_ACT_):
 
 @dataclass
 class Dataset:
-   name: str
-   augmentation: str
+   name:                str = "DMBN"
+   augmentation:        str = "DEFAULT"
    time_representation: str = "channel"
 
 @dataclass
 class Model:
-    name: str
-    npf_kwargs: NPF
-    time_kwargs: Time
-    embedding_kwargs: Embedding
+    name:               str         = "dmbn"
+    npf_kwargs:         NPF         = field(default_factory=NPF)
+    time_kwargs:        Time        = field(default_factory=Time)
+    embedding_kwargs:   Embedding   = field(default_factory=Embedding)
     merged_size: int = 1024
     split_head: bool = True
 
@@ -82,11 +85,11 @@ class Training:
     epochs: int = 10000
     warmup: int = 0
     checkpoints: Dict[str, int] = field(default_factory=lambda: {})
-    lr_cycle: int = None
+    lr_cycle: int | None = None
     load: bool = False
     batch: int = 4
     compile: bool = False
-    lr_slow_start: int = None
+    lr_slow_start: int | None = None
     no_save: bool = False
     verbose: int = 2
 
@@ -98,14 +101,14 @@ class Training:
 
 @dataclass
 class InstanceConfig:
-    train: Training
-    model: Model
-    dataset: Dataset
+    train:      Training    = field(default_factory=Training)
+    model:      Model       = field(default_factory=Model)
+    dataset:    Dataset     = field(default_factory=Dataset)
 
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)
 
-@hydra.main(config_path="tmp_ignr", config_name="config_ignr", version_base='1.1')
+@hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(_cfg: InstanceConfig):
 
     obj = hydra.utils.instantiate(_cfg)

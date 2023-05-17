@@ -22,6 +22,7 @@ from hydra.core.config_store import ConfigStore
 from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params, get_dataset_params
 from dmbn.lit_trainer import LitDMBN_Trainer, PlotCallback, PrintCallback
 from config import InstanceConfig
+from omegaconf import OmegaConf
 
 from torch.utils.tensorboard import SummaryWriter
 
@@ -54,6 +55,8 @@ cs.store(name="instance_config", node=InstanceConfig)
 def main(cfg: InstanceConfig):
 
 	args = hydra.utils.instantiate(cfg)
+
+	print(OmegaConf.to_yaml(cfg))
 
 	logger.setLevel(args.train.verbosity)
 

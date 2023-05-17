@@ -24,7 +24,6 @@ class DMBN(nn.Module):
 				 model_size="large", split_heads=False, 
 				 warmup=0,
 				 npf_kwargs={},
-				 #time_encoding_type="as_channel",
 				 time_kwargs={},
 				 embedding_kwargs={}):
 		super().__init__()

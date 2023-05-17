@@ -1,6 +1,12 @@
 defaults:
-  - dataset: ${hydra:runtime.cwd}/dmbn
-  - model: ${hydra:runtime.cwd}/dmbn
-  - train: ${hydra:runtime.cwd}/default
+  - dataset: dmbn
+  - model: dmbn
+  - train: default
   - override hydra/help: train_help
   - _self_
+
+model:
+  time_kwargs:
+    _target_: config.Time
+  embedding_kwargs:
+    _target_: config.Embedding

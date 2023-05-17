@@ -12,8 +12,8 @@ npf_kwargs:
   num_decoder_layers: 4
 time_kwargs:
   time_encoding: context
-  activation: relu6
+  activation_fn: relu6
   normed: False
 embedding_kwargs:
-  activation: relu6
+  activation_fn: relu6
   normed: False
