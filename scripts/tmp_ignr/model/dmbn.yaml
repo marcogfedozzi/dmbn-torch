@@ -1,0 +1,11 @@
+name: dmbn
+merged_size: 1024
+split_head: True
+npf_kwargs: 
+  name: CNP
+time_kwargs:
+  time_encoding: context
+  activation: relu6
+  _target_: config.Time
+embedding_kwargs:
+  _target_: config.Embedding
