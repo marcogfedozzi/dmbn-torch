@@ -1,0 +1,6 @@
+defaults:
+  - dataset: ${hydra:runtime.cwd}/dmbn
+  - model: ${hydra:runtime.cwd}/dmbn
+  - train: ${hydra:runtime.cwd}/default
+  - override hydra/help: train_help
+  - _self_
