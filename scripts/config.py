@@ -1,3 +1,5 @@
+__all__=[""]
+
 from dataclasses import dataclass, InitVar, field
 from enum import Enum, auto
 from typing import Dict, Callable
@@ -36,10 +38,15 @@ _emb_activations = {
 
 @dataclass
 class _ACT_():
+    # WARN: notice the slight abuse of notation, as `activation` will contain
+    # a nn.Module, that is not accepted by OmegaConf being not a primary type.
+    # The workaround is to insert the value afterwards, in principle going against
+    # OmegaConf rules and best practices.
     activation_fn: str = "relu"
-    activation: nn.Module = field(init=False)
-    def __post_init__(self):
-        self.activation = _emb_activations[self.activation_fn]
+    activation: Any = None #field(init=False)
+    
+    #def __post_init__(self):
+    #    self.activation = _emb_activations[self.activation_fn]
 
 ########################
 
@@ -82,6 +89,7 @@ class Model:
 
 @dataclass
 class Training:
+    _target_: str = '__main__.Training'
     epochs: int = 10000
     warmup: int = 0
     checkpoints: Dict[str, int] = field(default_factory=lambda: {})
@@ -108,11 +116,36 @@ class InstanceConfig:
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)
 
-@hydra.main(config_path="../configs", config_name="config", version_base='1.1')
+def _update_activation_(cfg_obj: DictConfig):
+    def _recurse_(d):
+        for v in d.values():
+            if isinstance(v, dict) or isinstance(v, DictConfig):
+                if "activation_fn" in v.keys():
+                    v["activation"] = _emb_activations[v["activation_fn"]]
+                else:
+                    _recurse_(v)
+    
+    _recurse_(cfg_obj.model)
+
+def hydra_instantiate(cfg: InstanceConfig):
+    """
+    This workaround forcefully inserts the activation functions classes
+    into the DictConfig, even though their type wouldn't be accepted by
+    OmegaConf on initialization. We lose a bit of control in favor of ease of use.
+    """
+
+    obj = hydra.utils.instantiate(cfg)
+    _update_activation_(obj)
+
+    return obj
+
+
+@hydra.main(config_path="../configs", config_name="config", version_base='1.2')
 def main(_cfg: InstanceConfig):
 
-    obj = hydra.utils.instantiate(_cfg)
+    obj = hydra_instantiate(_cfg)
     print(obj)
+
 
 if __name__=="__main__":
     main()

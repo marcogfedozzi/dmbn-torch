@@ -10,3 +10,6 @@ model:
     _target_: config.Time
   embedding_kwargs:
     _target_: config.Embedding
+  
+train:
+  _target_: config.Training

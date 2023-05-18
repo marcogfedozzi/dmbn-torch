@@ -23,6 +23,8 @@ from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_p
 from dmbn.lit_trainer import LitDMBN_Trainer, PlotCallback, PrintCallback
 from config import InstanceConfig
 from omegaconf import OmegaConf
+from config import hydra_instantiate
+from hydra.utils import get_original_cwd, to_absolute_path
 
 from torch.utils.tensorboard import SummaryWriter
 
@@ -51,24 +53,29 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 #################################################################################################
 
+#hydra.job.chdir=False
+
+
 @hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(cfg: InstanceConfig):
 
-	args = hydra.utils.instantiate(cfg)
+	#args = hydra.utils.instantiate(cfg)
+	args = hydra_instantiate(cfg)
 
 	print(OmegaConf.to_yaml(cfg))
 
-	logger.setLevel(args.train.verbosity)
+	logger.setLevel(args.train.verbose)
 
 	logger.info(f"PyTorch version: {torch.__version__}")
 
 
 	dp = DatasetParams(logger)
+	print(os.getcwd())
 
 	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
 		*dp(args.dataset.name, args.dataset.augmentation, args.dataset.time_representation, batch_size=args.train.batch),
 			mod_names=("frame", "joint"), 
-			num_workers=8, data_rel='.')
+			num_workers=8, data_rel=get_original_cwd())
 	
 	args.model.update(
 		{
@@ -77,8 +84,8 @@ def main(cfg: InstanceConfig):
 		}
 	)
 
-	MODEL_SAVE_DIR 	= f"results/{args.model.name}/models"
-	FIG_SAVE_PATH 	= f"results/{args.model.name}/images"
+	MODEL_SAVE_DIR 	= to_absolute_path(f"results/{args.model.name}/models")
+	FIG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}/images")
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
 
 	model = LitDMBN_Trainer(args.model, args.train, logger)
