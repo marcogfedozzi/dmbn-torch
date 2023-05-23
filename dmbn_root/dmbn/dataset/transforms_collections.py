@@ -90,7 +90,7 @@ ProprioceptionTransform_Default = MultiTransform(
 # Stop Time randomly
 
 StopMotionTranform = MultiTransform(
-				all=T.RandomApply(torch.nn.ModuleList([StopMotion(10)]), p=0.2),
+				all=T.RandomApply(torch.nn.ModuleList([StopMotion(50)]), p=0.2),
 				observation=nn.Identity(),
 				target=nn.Identity()
 			)
