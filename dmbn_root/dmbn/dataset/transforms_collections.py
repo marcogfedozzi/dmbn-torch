@@ -95,6 +95,14 @@ StopMotionTranform = MultiTransform(
 				target=nn.Identity()
 			)
 
+TimeContraction = T.RandomChoice(
+	[
+		ConstantContinuousTimeDeltaGenerator(),
+		SinusoidTimeDeltaGenerator()
+	],
+	p=[0.5, 0.5]
+)
+
 class TransformGetter():
 	def __init__(self, dataset_params: DatasetParamsDict, training_params: TrainingParamsDict):
 		self.dataset_params 	= dataset_params
@@ -110,11 +118,13 @@ class TransformGetter():
 		input_transform_type 	= self.training_params["input_transform"]
 		obs_tgt_split_type 		= self.training_params["obs_tgt_splitter"]
 		time_inserter_type 		= self.training_params["time_inserter"]
+		time_aug_type			= self.training_params["time_augmentation"]
 
 		frame_t 			= None
 		sequence_t 			= None
 		ppc_t 				= None
 		input_t 			= None
+		time_aug_t			= None
 		obs_tgt_splitter_t 	= None
 
 		if image_type == ImageTEnum.Default:
@@ -185,6 +195,13 @@ class TransformGetter():
 			time_inserter_t = TimeImageSplitTransform()
 		elif time_inserter_type == TimeInserterEnum.Discrete:
 			time_inserter_t = DiscreteTimeImageSplitTransform()
+		
+		if time_aug_type == TimeAugTEnum.Default:
+			time_aug_t = ConstantContinuousTimeDeltaGenerator()
+		elif time_aug_type == TimeAugTEnum.RandomContraction:
+			time_aug_t = TimeContraction
+		elif time_aug_type == TimeAugTEnum.Discrete:
+			time_aug_t = ConstantDiscreteTimeDeltaGenerator()
 
 
-		return frame_t, sequence_t, ppc_t, input_t, obs_tgt_splitter_t, time_inserter_t
+		return frame_t, sequence_t, ppc_t, input_t, obs_tgt_splitter_t, time_aug_t, time_inserter_t

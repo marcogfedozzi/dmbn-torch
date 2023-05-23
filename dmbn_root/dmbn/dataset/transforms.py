@@ -1,4 +1,7 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", "TimeImageSplitTransform", "TimeAsChannelTransform", "DiscreteTimeImageSplitTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
+__all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", 
+	   "TimeImageSplitTransform", "TimeAsChannelTransform", 
+	   "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler",
+	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", "SinusoidTimeDeltaGenerator"]
 
 import torch
 from torchvision import transforms as T
@@ -101,13 +104,14 @@ class SinusoidTimeDeltaGenerator(TimeDeltaGenerator):
 
 		# raise the function in order to avoid deltas going to 0
 		min_ = sample_intervals.min()
-		sample_intervals = sample_intervals.sub(min_).add(1e-5)
+		sample_intervals = sample_intervals.sub(min_).add(1e-1)
 
 		integral_ = sample_intervals.sum()
 
 		sample_intervals = sample_intervals.div(integral_)
 
-		return torch.cumsum(sample_intervals)
+
+		return torch.cumsum(sample_intervals, dim=0)
 
 	def _sample_sin_support_(self):
 		"""

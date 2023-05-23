@@ -4,7 +4,7 @@ from dmbn.dataset.types import (
     DatasetEnum,TrainingEnum, TimeSplitDict,
     DatasetParamsDict,TrainingParamsDict,
     ImageTEnum,PPCTEnum,InputTEnum,
-    ObsTgtSplitterEnum,TimeInserterEnum)
+    ObsTgtSplitterEnum,TimeInserterEnum,TimeAugTEnum)
 
 import logging
 
@@ -42,6 +42,7 @@ DefaultTraining_params = TrainingParamsDict(
     ppc_transform=PPCTEnum.Noise,
     input_transform=InputTEnum.Stop,
     obs_tgt_splitter=ObsTgtSplitterEnum.Random,
+    time_augmentation=TimeAugTEnum.RandomContraction,
     time_inserter=TimeInserterEnum.AsChannel
 )
 
@@ -54,6 +55,7 @@ FullDSTraining_params = TrainingParamsDict(
     ppc_transform=PPCTEnum.Default,
     input_transform=InputTEnum.Default,
     obs_tgt_splitter=ObsTgtSplitterEnum.NoSplit,
+    time_augmentation=TimeAugTEnum.Default,
     time_inserter=TimeInserterEnum.AsChannel
 )
 
@@ -66,6 +68,7 @@ TestTraining_params = TrainingParamsDict(
     ppc_transform=PPCTEnum.Default,
     input_transform=InputTEnum.Default,
     obs_tgt_splitter=ObsTgtSplitterEnum.Random,
+    time_augmentation=TimeAugTEnum.Default,
     time_inserter=TimeInserterEnum.AsChannel
 )
 

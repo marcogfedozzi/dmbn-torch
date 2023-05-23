@@ -43,7 +43,9 @@ class DMBNDataset(Dataset):
         super().__init__()
 
         self.root = dataset_params["datapath"]
-        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.input_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
+        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.input_transform, \
+            self.observation_target_splitter, \
+            self.delta_time_generator, self.time_inserter = TransformGetter(dataset_params, training_params)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = list(dataset_params["ppc_size"])
@@ -104,10 +106,13 @@ class DMBNDataset(Dataset):
         sequence_len = joints.shape[0]
         
         frames = self.sequence_transform["all"](frames)
+
         
         joints = self.ppc_sequence_transform["all"](joints)
 
         frames, joints = self.input_transform["all"]([frames, joints])
+        
+        time_seq = self.delta_time_generator(frames)
 
         observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
             
@@ -135,7 +140,7 @@ class DMBNDataset(Dataset):
 
         for i_set, i_times, idxs in zip((observation, target), (observation_times, target_times), (idx_o, idx_t)):
             for i in range(len(i_set)):
-                i_set[i], i_times[i] = self.time_inserter(i_set[i], idxs, sequence_len)
+                i_set[i], i_times[i] = self.time_inserter(i_set[i], time_seq, idxs, sequence_len)
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
