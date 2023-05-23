@@ -1,0 +1,64 @@
+app_name: Train
+
+header: == ${hydra.help.app_name} ==
+
+references: |-
+  [1]: Seker, M. Yunus, et al. "Imitation and mirror systems in robots through 
+  Deep Modality Blending Networks." Neural Networks 146 (2022): 22-35.
+
+footer: |-
+  TODO: Add IIT Copyright
+
+  Powered by Hydra (https://hydra.cc)
+  Use --hydra-help to view Hydra specific help
+
+template: |-
+  ${hydra.help.header}
+
+  This script can be used to train different version of the Deep Modality Blending Network [1].
+  
+  Some preset configurations are provided for the dataset, model, and training episode:
+  $APP_CONFIG_GROUPS
+  But these can be customized to obtain a moltitude of different instances.
+  Below are described a subset of the tunable parameters, but for a complete list of the 
+  possible parameters give a look at the `*.yaml` files under the `configs` folder.
+
+  = GROUPS =
+
+    train:                the name of the dataset config file (to be located under `configs/train`)
+    dataset:              the name of the dataset config file (to be located under `configs/dataset`)
+    model:                the name of the dataset config file (to be located under `configs/model`)
+
+  = Train =
+
+    train.load:           whether to load the best model with the same name
+    train.epochs:         the maximum number of epochs to train for
+    train.warmup:         whether to add a warmup phase during which only the `mean` subnetworks are trained
+    train.lr_cycle:       learning rate cycle for Triangular scheduler (default=warmup)
+    train.lr_slow_start:  for how many epochs to increase the lr value from 0 to the desired one (default=0)
+    train.batch:          the batch dimension  (default=4)
+    train.no_save:        disables saving the model periodically
+    train.compile:        whether to compile the model
+    train.verbose:        verbosity level [0,3] (default=2, aka INFO)
+
+  = Dataset =
+
+    dataset.name:         the dataset name {DMBN, BAIR}
+    dataset.augmentation: how to augment data {DEFAULT, FULLDS, TEST}
+    dataset.time_representation: how time is embedded in the input signal {`channel`, `split`, `discrete`}
+
+
+  = Model =
+
+    model.name: the model name
+    model.npf_kwargs.name: the type of hidden representer {CNP, AttnCNP}
+
+
+  Current config
+
+  $CONFIG
+
+
+  ${hydra.help.references}
+
+  ${hydra.help.footer}

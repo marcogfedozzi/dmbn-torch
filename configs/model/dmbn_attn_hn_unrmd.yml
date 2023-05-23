@@ -1,14 +1,14 @@
 !ModelParams
 
-name: dmbn-attn-hn
+name: dmbn-attn-hn-unrmd
 merged_size: 1024
 split_head: True
 npf_kwargs: 
   name: AttnCNP
 time_kwargs:
   time_encoding: context
-  activation: relu6
-  normed: True
+  activation_fn: relu6
+  normed: False
 embedding_kwargs:
-  activation: relu6
-  normed: True
+  activation_fn: relu6
+  normed: False

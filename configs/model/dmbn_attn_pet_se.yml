@@ -6,4 +6,5 @@ split_head: True
 npf_kwargs: 
   name: AttnCNP
 time_encoding: context
-embedding_softness: soft
+embedding_kwargs: 
+  activatoin_fn: tanh

@@ -1,4 +1,4 @@
-__all__ = ["MultiTransform", "DatasetParamsDict", "TrainingParamsDict", "DatasetEnum", "TrainingEnum", "ImageTEnum", "PPCTEnum", "ObsTgtSplitterEnum", "TimeInserterEnum"]
+__all__ = ["MultiTransform", "DatasetParamsDict", "TrainingParamsDict", "DatasetEnum", "TrainingEnum", "TimeSplitDict", "ImageTEnum", "PPCTEnum", "ObsTgtSplitterEnum", "TimeInserterEnum"]
 
 from typing import TypedDict
 from enum import Enum, auto
@@ -19,6 +19,7 @@ class TrainingEnum(Enum):
     DEFAULT_ST  = 	auto()
     FULLDS      =	auto()
     TEST        =	auto()
+
 
 class ImageTEnum(Enum):
     Default = 	auto()
@@ -60,3 +61,10 @@ class DatasetParamsDict(TypedDict):
     ppc_mean:   tuple
     ppc_std: 	tuple
     ppc_pattern_name: str # pattern for the name of the csv file containing ppc data
+
+
+TimeSplitDict = {
+    "channel": TimeInserterEnum.AsChannel,
+    "split": TimeInserterEnum.Split,
+    "discrete": TimeInserterEnum.Discrete
+}

@@ -181,16 +181,6 @@ class DMBNDataset(Dataset):
     
     def get_output_size(self):
         return self.output_frame_size, self.output_ppc_size
-    
-    #@classmethod
-    #def get_time_instants(cls, t: Dict[str, torch.Tensor], mod="frame"):
-    #    """
-    #    Return the time instants of the observation or target. Default modality is `frame`,
-    #    and in general the other one(s) shoulfd have the same value, unless pruposefully
-    #    tampered with.
-    #    """
-    #
-    #    return t[mod][:,:,-1].view((t[mod].shape[0], t[mod].shape[1], -1))[:,:,0]
 
 ####################
 
@@ -376,11 +366,3 @@ def unique_times(observation_times: Union[Dict[str, torch.Tensor], List[torch.Te
 
 if __name__ == "__main__":
     main()
-
-#######################################
-# TODO:
-# add sampler of frames (image, pose) given a whole sequence
-# Q:    is it better to add this as a Transform or a whole separate process?
-# A:    probably a transform keeps this simple and modular, making the main body 
-#       follow the classic structure
-#######################################

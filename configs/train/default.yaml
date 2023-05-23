@@ -1,5 +1,3 @@
-!TrainingParams
-
 epochs: 30000
 warmup: 5000
 checkpoints: 

@@ -1,0 +1,15 @@
+defaults:
+  - dataset: dmbn
+  - model: dmbn
+  - train: default
+  - override hydra/help: train_help
+  - _self_
+
+model:
+  time_kwargs:
+    _target_: config.Time
+  embedding_kwargs:
+    _target_: config.Embedding
+  
+train:
+  _target_: config.Training

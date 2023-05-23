@@ -1,7 +1,7 @@
 __all__ = ["DatasetParams"]
 
 from dmbn.dataset.types import (
-    DatasetEnum,TrainingEnum,
+    DatasetEnum,TrainingEnum, TimeSplitDict,
     DatasetParamsDict,TrainingParamsDict,
     ImageTEnum,PPCTEnum,
     ObsTgtSplitterEnum,TimeInserterEnum)
@@ -80,11 +80,16 @@ class DatasetParams():
 
         self.logger = logger
     
-    def __call__(self, dataset_type, training_type, **kwargs):
-        print(dataset_type, training_type)
+    def __call__(self, dataset_type, training_type, timesplit_type, **kwargs):
+        print(dataset_type, training_type, timesplit_type)
+
         dst = self._parse_type_(dataset_type, DatasetEnum, self.dsp, **kwargs)
         if dst is None:
             raise ValueError(f"Unrecognized dataset type/name {dataset_type}")
+        
+        assert timesplit_type in TimeSplitDict.keys(), f"time representation {timesplit_type} unknown, must be one of {list(TimeSplitDict.keys())}"
+        
+        dst["time_inserter"] = TimeSplitDict.get(timesplit_type, None)
         
         trt = self._parse_type_(training_type, TrainingEnum, self.trp, **kwargs)
         if trt is None:
@@ -97,21 +102,11 @@ class DatasetParams():
         print(query)
         if isinstance(query, enum_type): return dict_p.get(query, None)
         elif isinstance(query, str):
-            split_time      = "_ST" in query
-            discrete_time   = "_DT" in query
-            query = query.replace('_ST', '')
-            query = query.replace('_DT', '')
 
             for entry in enum_type:
                 if entry.name.upper() == query.upper(): 
                     d = dict_p.get(entry, None)
-                    if split_time: 
-                        d["time_inserter"] = TimeInserterEnum.Split
-                        if self.logger is not None: self.logger.debug("Setting TimeInserter to Split")
-
-                    elif discrete_time:
-                        d["time_inserter"] = TimeInserterEnum.Discrete
-                        if self.logger is not None: self.logger.debug("Setting TimeInserter to Discrete")
+                    
 
                     for k in d.keys():
                         if k in kwargs and kwargs[k] is not None:
