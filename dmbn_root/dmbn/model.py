@@ -21,7 +21,7 @@ class DMBN(nn.Module):
 				 output_frame_size, output_joint_size,
 				 embedding_size=128, merged_size=1024,
 				 verbose=False, name="",
-				 model_size="large", split_heads=False, 
+				 model_size="large", split_head=False, 
 				 warmup=0,
 				 npf_kwargs={},
 				 time_kwargs={},
@@ -33,10 +33,10 @@ class DMBN(nn.Module):
 		self.decoders = nn.ModuleDict()
 		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", 
 									       frame_size, output_frame_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
+												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
 		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", 
 									       joint_size, output_joint_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_heads, embedding_kwargs=embedding_kwargs)()
+												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose
 		self.counter = 0
 		self.warmup  = warmup
@@ -51,7 +51,7 @@ class DMBN(nn.Module):
 		self.variance_layers 	= OrderedDict()
 
 		self.discover_variance_layers()
-		if split_heads:
+		if split_head:
 			self._init_variance_wb_()
 		
 		self.freeze_variance_layers     = partial(self._fuf_variance_layers_, False)

@@ -53,13 +53,9 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 #################################################################################################
 
-#hydra.job.chdir=False
-
-
 @hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(cfg: InstanceConfig):
 
-	#args = hydra.utils.instantiate(cfg)
 	args = hydra_instantiate(cfg)
 
 	print(OmegaConf.to_yaml(cfg))
@@ -96,7 +92,7 @@ def main(cfg: InstanceConfig):
 			EarlyStopping(monitor="valid_loss", mode="min")
 		]
 
-	if not args.no_save:
+	if not args.train.no_save:
 		callbacks.append(ModelCheckpoint(
 				dirpath=MODEL_SAVE_DIR,
 				filename=model.name+"_ep{epoch}",
@@ -113,7 +109,7 @@ def main(cfg: InstanceConfig):
 		max_epochs=args.train.epochs
 	)
 
-	if args.load:
+	if args.train.load:
 		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")
 	else:
 		ckpt_path = None

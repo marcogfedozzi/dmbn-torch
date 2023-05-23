@@ -222,9 +222,9 @@ class DMBNOriginalHiddenFabricator():
 		self.hidden_size = hidden_size
 		self.output_size = output_size
 
-		time_encoding = time_kwargs.pop('time_encoding', 'as_channel')
-		time_support = time_kwargs.pop('time_support', 'continuous')
-		tjt_cls = TimeSub if time_kwargs.pop('invert_join', False) else TimeAdd
+		time_encoding = time_kwargs.time_encoding
+		time_support = time_kwargs.time_support
+		tjt_cls = TimeSub if time_kwargs.invert_join else TimeAdd
 
 		if time_support == 'continuous':
 			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
@@ -241,7 +241,7 @@ class DMBNOriginalHiddenFabricator():
 		else:
 			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
 
-		np_type = npf_kwargs.pop('name', 'CNP')
+		np_type = npf_kwargs.name
 		if np_type == 'CNP':
 			if time_encoding == "as_channel":
 				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)

@@ -10,6 +10,7 @@ from dmbn.dataset.dataset import obs_tgt_dict_to, unique_times
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
+import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 TO_COMPILE = False # TODO: have yet to optimize the graph of the net
@@ -22,12 +23,14 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.train_kwargs = train_kwargs
 		self.print_logger = logger
 
+		print(train_kwargs)
+
 		self.model = model = DMBN(**model_kwargs)
 		self.name = self.model.name
 
 		if IS_PYTORCH_2:
 			torch.set_float32_matmul_precision('high')
-			if self.train_kwargs.get('compile', False):
+			if self.train_kwargs.compile:
 				self.print_logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
 				try:
 					self.model = torch.compile(self.model, backend='eager', mode='reduce-overhead')
@@ -123,6 +126,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 		y_hat = self(batch)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 
+		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+
 		return loss
 	
 	def on_train_epoch_start(self) -> None:
@@ -131,27 +136,33 @@ class LitDMBN_Trainer(pl.LightningModule):
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
 
-# NOTE: should handle automatically the saving and loading
 
-# TODO: use the checkpoints read from config to instantiate the calls
-
-
-
-class PeriodicCallback(pl.Callback):
+class PeriodicCallback(pl.Callback, abc.ABC):
 	def __init__(self, period) -> None:
 		super().__init__()
 		self.period = period
-		self.next_step = 0
+		self.next_step = {'train': 0, 'valid': 0}
 	
 	def on_train_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_train_epoch_end(trainer, pl_module)
 
-		if trainer.current_epoch - self.next_step < 0: return		
-		self.next_step += self.period
+		if trainer.current_epoch - self.next_step['train'] < 0: return
+		self.next_step['train'] += self.period
+
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
 
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_validation_epoch_end(trainer, pl_module)
-		if trainer.current_epoch - self.next_step < 0: return		
+		
+		if trainer.current_epoch - self.next_step['valid'] < 0: return
+		self.next_step['valid'] += self.period
+
+		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)	
+
+
+	@abc.abstractclassmethod
+	def _func_(self, prefix, epoch, output):
+		pass
 
 
 
@@ -161,10 +172,10 @@ class PlotCallback(PeriodicCallback):
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
 	
-	def plot(self, prefix, epoch, output):
+	def _func_(self, prefix, epoch, output):
+		"""Plot"""
 
 		if len(output) == 0: 
-			print("What")
 			return
 
 		plot_observed_target_generated(
@@ -184,22 +195,17 @@ class PlotCallback(PeriodicCallback):
 			dirname=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir
 			)
-	
-	def on_train_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_train_epoch_end(trainer, pl_module)
-		self.plot('Train', trainer.current_epoch, pl_module.training_step_outputs)
-	
-	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_validation_epoch_end(trainer, pl_module)
-		self.plot('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
-
-
+		
 class PrintCallback(PeriodicCallback):
 	def __init__(self, period, logger):
 		super().__init__(period)
 		self.print_logger = logger
 	
-	def print(self, output):
+	def _func_(self, _, __, output):
+		"""Print"""
+
+		if len(output) == 0: 
+			return
 
 		idx = expand_time_indexes(output[-1]['tgt_lens'], output[-1]['target']["frame"].shape[1], output[-1]['target']["frame"].device)
 		td_tgt = reshape_padded_td(output[-1]['target']["frame"], idx).permute((1, 0, 2, 3))
@@ -219,16 +225,3 @@ class PrintCallback(PeriodicCallback):
 				f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
 				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
 		)
-
-	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_validation_epoch_end(trainer, pl_module)
-		self.print(pl_module.validation_step_outputs)
-
-
-
-
-#model = LitModel()
-# trainer = Trainer()
-# 
-# automatically restores model, epoch, step, LR schedulers, etc...
-# trainer.fit(model, ckpt_path="some/path/to/my_checkpoint.ckpt")
