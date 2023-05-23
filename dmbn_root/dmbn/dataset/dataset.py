@@ -37,13 +37,13 @@ from skimage.io import imread_collection
 class DMBNDataset(Dataset):
 
     def __init__(self,
-                dataset_params: DatasetParamsDict,
-                training_params: TrainingParamsDict
+                dataset_params:     DatasetParamsDict,
+                training_params:    TrainingParamsDict
                 ) -> None:
         super().__init__()
 
         self.root = dataset_params["datapath"]
-        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
+        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.input_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = list(dataset_params["ppc_size"])
@@ -106,6 +106,8 @@ class DMBNDataset(Dataset):
         frames = self.sequence_transform["all"](frames)
         
         joints = self.ppc_sequence_transform["all"](joints)
+
+        frames, joints = self.input_transform["all"]([frames, joints])
 
         observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
             

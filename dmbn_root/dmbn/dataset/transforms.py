@@ -1,4 +1,4 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "TimeImageSplitTransform", "TimeAsChannelTransform", "DiscreteTimeImageSplitTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
+__all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", "TimeImageSplitTransform", "TimeAsChannelTransform", "DiscreteTimeImageSplitTransform", "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler"]
 
 import torch
 from torchvision import transforms as T
@@ -28,6 +28,29 @@ class GaussNoise1D():
 		def __call__(self, sample):
 				return torch.as_tensor(sample).add(torch.randn_like(sample).mul(self.std).add(self.mean))
 
+class StopMotion(torch.nn.Module):
+	"""Always repeat at least once, use an external control to enable this or not randomly"""
+
+	def __init__(self, max_num_repetitions=10):
+		super().__init__()
+		self.max_num_repetitions = max_num_repetitions
+
+	def forward(self, mm_sequence):
+		seq_len = mm_sequence[0].shape[0]
+		stop_idx 	= torch.randint(0, seq_len, (1,)).item()
+		num_rep 	= torch.randint(1, self.max_num_repetitions, (1,)).item()
+
+		for i in range(len(mm_sequence)):
+			mm_sequence[i] = torch.cat(
+				[
+					mm_sequence[i][:stop_idx],
+					torch.repeat_interleave(mm_sequence[i][stop_idx].unsqueeze(0), num_rep, dim=0),
+					mm_sequence[i][stop_idx:],
+				]
+			)
+		
+		return mm_sequence
+
 class TimeInsertionTransform(abc.ABC):
 
 	@abc.abstractmethod
@@ -41,7 +64,7 @@ class TimeInsertionTransform(abc.ABC):
 		pass
 
 
-class TimeImageSplitTransform(TimeInsertionTransform):
+class TimeImageSplitTransform():
 		def __call__(self, frame_sequence, indexes=None, max_len=-1):
 			"""
 			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 

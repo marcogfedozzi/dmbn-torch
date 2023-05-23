@@ -87,6 +87,14 @@ ProprioceptionTransform_Default = MultiTransform(
 		target=nn.Identity()
 )
 
+# Stop Time randomly
+
+StopMotionTranform = MultiTransform(
+				all=T.RandomApply(torch.nn.ModuleList([StopMotion(10)]), p=0.2),
+				observation=nn.Identity(),
+				target=nn.Identity()
+			)
+
 class TransformGetter():
 	def __init__(self, dataset_params: DatasetParamsDict, training_params: TrainingParamsDict):
 		self.dataset_params 	= dataset_params
@@ -97,14 +105,16 @@ class TransformGetter():
 		Return standardized transformation collections from a list
 		"""
 
-		image_type 			= self.training_params["image_transform"]
-		ppc_type 			= self.training_params["ppc_transform"]
-		obs_tgt_split_type 	= self.training_params["obs_tgt_splitter"]
-		time_inserter_type 	= self.training_params["time_inserter"]
+		image_type 				= self.training_params["image_transform"]
+		ppc_type 				= self.training_params["ppc_transform"]
+		input_transform_type 	= self.training_params["input_transform"]
+		obs_tgt_split_type 		= self.training_params["obs_tgt_splitter"]
+		time_inserter_type 		= self.training_params["time_inserter"]
 
 		frame_t 			= None
 		sequence_t 			= None
 		ppc_t 				= None
+		input_t 			= None
 		obs_tgt_splitter_t 	= None
 
 		if image_type == ImageTEnum.Default:
@@ -149,6 +159,15 @@ class TransformGetter():
 			)
 		else:
 			raise ValueError(f"Unknown proprioception transform type {ppc_type}")
+
+		if input_transform_type == InputTEnum.Default:
+			input_t = MultiTransform(
+				all=nn.Identity(),
+				observation=nn.Identity(),
+				target=nn.Identity()
+			)
+		elif input_transform_type == InputTEnum.Stop:
+			input_t = StopMotionTranform
 	
 		if obs_tgt_split_type == ObsTgtSplitterEnum.NoSplit:
 			obs_tgt_splitter_t = NoSplitObsTgtSampler()
@@ -167,4 +186,5 @@ class TransformGetter():
 		elif time_inserter_type == TimeInserterEnum.Discrete:
 			time_inserter_t = DiscreteTimeImageSplitTransform()
 
-		return frame_t, sequence_t, ppc_t, obs_tgt_splitter_t, time_inserter_t
+
+		return frame_t, sequence_t, ppc_t, input_t, obs_tgt_splitter_t, time_inserter_t

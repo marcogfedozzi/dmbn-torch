@@ -1,4 +1,4 @@
-__all__ = ["MultiTransform", "DatasetParamsDict", "TrainingParamsDict", "DatasetEnum", "TrainingEnum", "TimeSplitDict", "ImageTEnum", "PPCTEnum", "ObsTgtSplitterEnum", "TimeInserterEnum"]
+__all__ = ["MultiTransform", "DatasetParamsDict", "TrainingParamsDict", "DatasetEnum", "TrainingEnum", "TimeSplitDict", "ImageTEnum", "PPCTEnum", "InputTEnum", "ObsTgtSplitterEnum", "TimeInserterEnum"]
 
 from typing import TypedDict
 from enum import Enum, auto
@@ -32,6 +32,10 @@ class PPCTEnum(Enum):
     Normed  =	auto()
     Noise   =	auto()
 
+class InputTEnum(Enum):
+    Default = auto()
+    Stop    = auto()
+
 class ObsTgtSplitterEnum(Enum):
     NoSplit =	auto()
     Random  =	auto()
@@ -48,8 +52,10 @@ class TrainingParamsDict(TypedDict):
     batch_size:         int
     image_transform:    ImageTEnum
     ppc_transform:      PPCTEnum
+    input_transform:    InputTEnum
     obs_tgt_splitter:   ObsTgtSplitterEnum
     time_inserter:		TimeInserterEnum
+
 
 class DatasetParamsDict(TypedDict):
     name: 		str
@@ -64,7 +70,7 @@ class DatasetParamsDict(TypedDict):
 
 
 TimeSplitDict = {
-    "channel": TimeInserterEnum.AsChannel,
-    "split": TimeInserterEnum.Split,
+    "channel":  TimeInserterEnum.AsChannel,
+    "split":    TimeInserterEnum.Split,
     "discrete": TimeInserterEnum.Discrete
 }

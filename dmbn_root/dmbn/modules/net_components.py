@@ -28,7 +28,7 @@ import math
 ##### EMBEDDER #####
 
 class Embedder(nn.Module):
-	def __init__(self, input_size, hidden_size, normed=False, activation=nn.ReLU):
+	def __init__(self, input_size, hidden_size, normed=False, activation=nn.ReLU, **kwargs):
 		super().__init__()
 		self.input_size = input_size
 		self.hidden_size = hidden_size
@@ -519,7 +519,7 @@ class ProjectorTimeEncoder(TimeEncoder):
 	Projects the time to the same dimension as the hidden representations
 	of the modalities.
 	"""
-	def __init__(self, projected_size, activation=nn.Tanh, normed=False) -> None:
+	def __init__(self, projected_size, activation=nn.Tanh, normed=False, **kwargs) -> None:
 		super().__init__()
 		self.layer = nn.Sequential(
 			nn.Linear(1,projected_size),
