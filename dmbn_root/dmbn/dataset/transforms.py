@@ -2,7 +2,7 @@ __all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", "TimeImageSplitTransform
 
 import torch
 from torchvision import transforms as T
-from typing import TypedDict, List, Tuple
+from typing import Any, TypedDict, List, Tuple
 from math import ceil, floor
 import abc
 
@@ -51,83 +51,146 @@ class StopMotion(torch.nn.Module):
 		
 		return mm_sequence
 
+###################################################################
+		
+class TimeDeltaGenerator(abc.ABC):
+	@abc.abstractmethod
+	def __call__(self, signal: torch.Tensor) -> torch.Tensor:
+		pass
+
+class ConstantContinuousTimeDeltaGenerator(TimeDeltaGenerator):
+	def __call__(self, signal: torch.Tensor) -> torch.Tensor:
+		return torch.linspace(0,1,signal.shape[0])
+	
+class ConstantDiscreteTimeDeltaGenerator(TimeDeltaGenerator):
+	def __call__(self, signal: torch.Tensor) -> torch.Tensor:
+		return torch.arange(0,signal.shape[0])
+
+
+class SinusoidTimeDeltaGenerator(TimeDeltaGenerator):
+	"""
+	Generated delta_t as as a piecewise function
+	"""
+
+	def __init__(self) -> None:
+		super().__init__()
+
+	def __call__(self, signal: torch.Tensor) -> torch.Tensor:
+		"""
+		- sample the support for the sinusoid (start: uniform, end: normal)
+		- sample the support on the time (start: uniform, end: uniform)
+		- generate the piecewise function
+		- compute approx integral and use it to normalize
+		"""
+
+		sample_intervals = torch.zeros(signal.shape[0], dtype=torch.float32)
+		x_a, x_b = self._sample_sin_support_()
+		ind_i, ind_j = torch.randperm(signal.shape[0])[:2].sort()[0] # indexes
+
+		num_sin_samples = int(ind_j - ind_i)
+		sin_subfunc = torch.sin(torch.linspace(float(x_a), float(x_b), num_sin_samples)) # the nonlinear part
+
+		# if ind < ind_i:
+		sample_intervals[:ind_i] = sin_subfunc[0]
+
+		# if ind >= ind_j:
+		sample_intervals[ind_j:] = sin_subfunc[-1]
+
+		# if ind_i < ind < ind_j
+		sample_intervals[ind_i:ind_j] = sin_subfunc
+
+		# raise the function in order to avoid deltas going to 0
+		min_ = sample_intervals.min()
+		sample_intervals = sample_intervals.sub(min_).add(1e-5)
+
+		integral_ = sample_intervals.sum()
+
+		sample_intervals = sample_intervals.div(integral_)
+
+		return torch.cumsum(sample_intervals)
+
+	def _sample_sin_support_(self):
+		"""
+		Start falls anywhere, while end is usually halp a period away from start.
+		"""
+
+		start 	= torch.rand((1,)).mul(2*torch.pi).item()
+		end 	= torch.clamp(torch.randn((1,)), min=-3, max=3).mul(torch.pi/3).add(torch.pi).add(start).item()
+		return start, end
+
+###################################################################
+
 class TimeInsertionTransform(abc.ABC):
 
 	@abc.abstractmethod
-	def __call__(self, frame_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
+	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
 			"""
 			Return a copy of the original sequence of frames, with time added somehow, as well as the time entire sequence
 			"""
 
 			pass
+	
 	def get_transformed_size(self, data_size) -> torch.Size:
 		pass
 
-
 class TimeImageSplitTransform():
-		def __call__(self, frame_sequence, indexes=None, max_len=-1):
-			"""
-			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
-			"""
+		def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):
 
 			frame_sequence = torch.as_tensor(frame_sequence)
-
-			if max_len <= 0:
-					max_len = frame_sequence.shape[0]
 
 			if indexes is not None and len(indexes) > 0:
-				normalized_time_steps = torch.as_tensor(indexes).div(max_len)
-				assert normalized_time_steps.shape[0] == frame_sequence.shape[0], "Only the selected frames should be passed to this transform"
-			else:
-				normalized_time_steps = torch.linspace(0,1,max_len)
+				time_sequence = time_sequence[indexes]
 
 			# frame_sequence shape: [T,C,W,H]
-			return frame_sequence, normalized_time_steps
+			return frame_sequence, time_sequence
 		
 		def get_transformed_size(self, data_size):
 			return  data_size
-
-
-class DiscreteTimeImageSplitTransform(TimeInsertionTransform):
-		def __call__(self, frame_sequence, indexes=None, max_len=-1):
-			"""
-			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
-			"""
-
-			frame_sequence = torch.as_tensor(frame_sequence)
-
-			if max_len <= 0:
-					max_len = frame_sequence.shape[0]
-
-			if indexes is  None:
-				indexes = torch.arange(max_len)
-
-			# frame_sequence shape: [T,C,W,H]
-			return frame_sequence, torch.as_tensor(indexes, dtype=torch.int64)
-		
-		def get_transformed_size(self, data_size):
-			return  data_size
-
 		
 class TimeAsChannelTransform(TimeImageSplitTransform):
-	def __call__(self, frame_sequence, indexes=None, max_len=-1):
-		frame_sequence, normalized_time_steps =  super().__call__(frame_sequence, indexes, max_len)
+	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):
+		"""
+		Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+		"""
+		frame_sequence, time_sequence =  super().__call__(frame_sequence, time_sequence, indexes, max_len)
 
 		# NOTE: is this one-line cat, unsqueezing, and expansion really necessary?
 		# No, but doing things in one line apparently makes it clear you know what you are doing.
 		frame_sequence = torch.cat(
 			(
 				frame_sequence,
-				normalized_time_steps.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
+				time_sequence.view(-1, *(1,)*(frame_sequence.dim()-1)).expand(-1, 1, *list(frame_sequence.shape[2:]))
 			),
 			dim=1
 		)
-		return frame_sequence, normalized_time_steps
+		return frame_sequence, time_sequence
 	
 	def get_transformed_size(self, data_size):
 		s = list(data_size)
 		s[0] += 1
 		return torch.Size(s)
+
+# class DiscreteTimeImageSplitTransform(TimeInsertionTransform):
+# 		def __call__(self, frame_sequence, indexes=None, max_len=-1):
+# 			"""
+# 			Return a copy of the original sequence of frames, where a time index is added as a 4th channel 
+# 			"""
+# 
+# 			frame_sequence = torch.as_tensor(frame_sequence)
+# 
+# 			if max_len <= 0:
+# 					max_len = frame_sequence.shape[0]
+# 
+# 			if indexes is  None:
+# 				indexes = torch.arange(max_len)
+# 
+# 			# frame_sequence shape: [T,C,W,H]
+# 			return frame_sequence, torch.as_tensor(indexes, dtype=torch.int64)
+# 		
+# 		def get_transformed_size(self, data_size):
+# 			return  data_size
+
+
 
 
 class RandomSetSample():
