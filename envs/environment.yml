@@ -1,9 +1,9 @@
 name: dmbn-env
 channels:
   - defaults
-  - conda-forge
-  - nvidia
-  - pytorch
+    - conda-forge
+    - nvidia
+    - pytorch
 dependencies:
   - ipykernel=6.19.2
   - matplotlib=3.7.1
@@ -18,4 +18,12 @@ dependencies:
   - ipympl
   - torchmetrics
   - tsnecuda
-prefix: /home/mfedozzi/anaconda3/envs/dmbn-env
+  - scikit-learn
+  - omegaconf
+  - lightning
+  - pip:
+      - hydra-core==1.3.2
+      - mpmath==1.2.1
+      - pyqt5-sip==12.11.0
+#      - python-graphviz==0.20.1
+#      - torchviz==0.0.2
