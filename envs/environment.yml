@@ -1,9 +1,9 @@
 name: dmbn-env
 channels:
   - defaults
-    - conda-forge
-    - nvidia
-    - pytorch
+  - conda-forge
+  - nvidia
+  - pytorch
 dependencies:
   - ipykernel=6.19.2
   - matplotlib=3.7.1
