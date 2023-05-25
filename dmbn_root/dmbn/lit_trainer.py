@@ -23,8 +23,6 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.train_kwargs = train_kwargs
 		self.print_logger = logger
 
-		print(train_kwargs)
-
 		self.model = model = DMBN(**model_kwargs)
 		self.name = self.model.name
 

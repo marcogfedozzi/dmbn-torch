@@ -10,23 +10,15 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
-from dmbn.model import DMBN
 from dmbn.dataset.dataset import get_dataloaders
-from dmbn.dataset.configs import DatasetParams
-from dmbn.modules import DMBNLoss
-from dmbn.modules.early_stopper import EMAEarlyStopper		
-from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test, save_checkpoint
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params, get_dataset_params
 from dmbn.lit_trainer import LitDMBN_Trainer, PlotCallback, PrintCallback
 from config import InstanceConfig
 from omegaconf import OmegaConf
 from config import hydra_instantiate
 from hydra.utils import get_original_cwd, to_absolute_path
-
-from torch.utils.tensorboard import SummaryWriter
 
 import os
 
@@ -64,14 +56,16 @@ def main(cfg: InstanceConfig):
 
 	logger.info(f"PyTorch version: {torch.__version__}")
 
-
-	dp = DatasetParams(logger)
 	print(os.getcwd())
 
 	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp(args.dataset.name, args.dataset.augmentation, args.dataset.time_representation, batch_size=args.train.batch),
+			dataset_params=args.dataset.params,
+			dataset_augmentation=args.dataset.augmentation,
+			batch_size=args.train.batch,
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel=get_original_cwd())
+	
+	print(args.model.time_kwargs)
 	
 	args.model.update(
 		{

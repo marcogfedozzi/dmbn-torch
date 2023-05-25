@@ -189,11 +189,13 @@ class DMBN(nn.Module):
 		if not self.hot: self.freeze_variance_layers()
 	
 def main():
+
+	# TODO: refactor
+
 	import os
 	from torchviz import make_dot
 	from dmbn.dataset.dataset import get_dataloaders, obs_tgt_dict_to, unique_times
 	from dmbn.modules import DMBNLoss
-	from dmbn.dataset.configs import DatasetParams
 	from contextlib import nullcontext
 	from functools import partial
 	from dmbn.visualize import save_joints_target_generated, plot_observed_target_generated
@@ -208,7 +210,6 @@ def main():
 	torch.set_default_dtype(torch.float32)
 	torch.set_default_tensor_type(torch.FloatTensor)
 
-	torch.manual_seed(42) # reproducibility
 
 	device = "cpu" # torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
@@ -217,12 +218,29 @@ def main():
 	print(device)
 
 	# not setting device, as memory-pinned cpu dataset is pushed to gpu instead of loading it already in gpu
-	dp = DatasetParams()
 
 	train_dl, _, _, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp("DMBN", "DEFAULT_DT"),
-			mod_names=("frame", "joint"), 
-			num_workers=4, data_rel='.')
+		dataset_params={
+			"datapath":   "data/data_dmbn",
+			"frame_size": [3,128,128],
+			"ppc_size":   [7,],
+			"frame_mean": [0.1618, 0.1679, 0.1645],
+			"frame_std":  [0.2066, 0.2188, 0.2173],
+			"ppc_mean":   [-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,8.8437e-04, -1.0152e-02],
+			"ppc_std":    [0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267],
+			"ppc_pattern_name": "joint_{0}.txt"},
+		dataset_augmentation={
+			"target_include_observation": True,
+			"obs_sample_lim":     [1,5],
+			"tgt_sample_lim":     [1,5],
+			"image_transform":    "random",
+			"ppc_transform":      "noise",
+			"input_transform":    "stop",
+			"obs_tgt_splitter":   "random",
+			"time_augmentation":  "random_contraction",
+			"time_inserter":      "channel"},
+		mod_names=("frame", "joint"), 
+		num_workers=4, data_rel='.')
 	
 	print(f"[DEBUG]: {frame_size=} {joint_size=}")
 	print(f"[DEBUG]: {output_frame_size=} {output_joint_size=}")

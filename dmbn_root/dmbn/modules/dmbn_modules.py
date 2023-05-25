@@ -226,14 +226,12 @@ class DMBNOriginalHiddenFabricator():
 		time_support = time_kwargs.time_support
 		tjt_cls = TimeSub if time_kwargs.invert_join else TimeAdd
 
-		if time_support == 'continuous':
-			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
-		elif time_support == 'discrete':
+		if time_support == "discrete":
 			time_enc = PositionalTimeEncoder(hidden_size, **time_kwargs)
 		else:
-			raise AttributeError(f"Unknown time support type {time_kwargs['time_support']}")
+			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
 
-		if time_encoding == "as_channel":
+		if time_encoding == "channel":
 			contextualizer = EmptyContextualizer()
 		elif time_encoding == "context":
 			contextualizer = TimeContextualizer(time_enc, hidden_size)
@@ -243,7 +241,7 @@ class DMBNOriginalHiddenFabricator():
 
 		np_type = npf_kwargs.name
 		if np_type == 'CNP':
-			if time_encoding == "as_channel":
+			if time_encoding == "channel":
 				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
 				time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
 			elif time_encoding == "context":

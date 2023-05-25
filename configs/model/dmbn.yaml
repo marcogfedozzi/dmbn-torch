@@ -4,4 +4,4 @@ split_head: True
 npf_kwargs: 
   name: CNP
 time_kwargs:
-  time_encoding: as_channel 
+  time_encoding: channel 

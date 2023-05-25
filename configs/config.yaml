@@ -5,11 +5,20 @@ defaults:
   - override hydra/help: train_help
   - _self_
 
+# Notice how the time_kwargs of the net depend on the data augmentation
 model:
   time_kwargs:
     _target_: config.Time
+    time_encoding:  ${dataset.augmentation.time_inserter}
+    time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
   
 train:
   _target_: config.Training
+
+dataset:
+  augmentation:
+    _target_: config.Augmentation
+  params:
+    _target_: config.DatasetParams

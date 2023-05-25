@@ -1,13 +1,13 @@
-__all__=[""]
+__all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
 from dataclasses import dataclass, InitVar, field
 from enum import Enum, auto
-from typing import Dict, Callable
+from typing import Dict, Callable, Tuple
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
 import inspect
-from omegaconf import OmegaConf, DictConfig
+from omegaconf import OmegaConf, DictConfig, MISSING
 from typing import Any
 
 from dmbn.utils import save_checkpoint, print_stats, valid_checkpoint, plot_frames_save_joints
@@ -59,24 +59,50 @@ class NPF:
 
 @dataclass
 class Embedding(_ACT_):
-  _target_: str = '__main__.Embedding'
   normed: bool = False
+  _target_: str = '__main__.Embedding'
 
 @dataclass
 class Time(_ACT_):
-  _target_: str = '__main__.Time'
   time_encoding: str = "context"
   time_support: str = "continuous"
   normed: bool = False
   invert_join: bool = False
+  _target_: str = '__main__.Time'
+
+@dataclass
+class Augmentation:
+    target_include_observation: bool = True
+    obs_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
+    tgt_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
+    image_transform:    str = "default" # (default, normed, augmix, random)
+    ppc_transform:      str = "default" # (default, normed, noise)
+    input_transform:    str = "default" # (default, stop)
+    obs_tgt_splitter:   str = "random"  # (no_split, random)
+    time_augmentation:  str = "default" # (default, discrete, random_contraction)
+    time_inserter:      str = "channel" # (channel, split)
+    _target_:           str = '__main__.Augmentation'
+
+@dataclass
+class DatasetParams:
+    name: 		str
+    datapath: 	str
+    frame_size: tuple
+    ppc_size: 	tuple # ppc: proprioception, "joints", "eef", etc
+    frame_mean: tuple # this data is collected only on the training set
+    frame_std: 	tuple
+    ppc_mean:   tuple
+    ppc_std: 	tuple
+    ppc_pattern_name: str # pattern for the name of the csv file containing ppc data
+    _target_:   str = '__main__.DatasetParams'
 
 ########################
 
 @dataclass
 class Dataset:
-   name:                str = "DMBN"
-   augmentation:        str = "DEFAULT"
-   time_representation: str = "channel"
+   params:              DatasetParams   = MISSING # field(default_factory=DatasetParams)
+   name:                str             = "DMBN"
+   augmentation:        Augmentation    = field(default_factory=Augmentation)
 
 @dataclass
 class Model:
