@@ -25,7 +25,8 @@ class DMBN(nn.Module):
 				 warmup=0,
 				 npf_kwargs={},
 				 time_kwargs={},
-				 embedding_kwargs={}):
+				 embedding_kwargs={},
+		):
 		super().__init__()
 		# Submodels
 		self.name = name
@@ -46,8 +47,8 @@ class DMBN(nn.Module):
 										hidden_size=embedding_size, output_size=merged_size, 
 										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
 		
-		self.base_layers 		= OrderedDict()
-		self.mean_layers 		= OrderedDict()
+		self.base_layers 			= OrderedDict()
+		self.mean_layers 			= OrderedDict()
 		self.variance_layers 	= OrderedDict()
 
 		self.discover_variance_layers()

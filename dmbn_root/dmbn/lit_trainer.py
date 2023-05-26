@@ -13,8 +13,6 @@ from dmbn import DMBN
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
-TO_COMPILE = False # TODO: have yet to optimize the graph of the net
-
 
 class LitDMBN_Trainer(pl.LightningModule):
 	def __init__(self, model_kwargs, train_kwargs, logger) -> None:
@@ -23,7 +21,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.train_kwargs = train_kwargs
 		self.print_logger = logger
 
-		self.model = model = DMBN(**model_kwargs)
+		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name
 
 		if IS_PYTORCH_2:
@@ -62,11 +60,11 @@ class LitDMBN_Trainer(pl.LightningModule):
 			# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 			lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 				[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
-				self.train_kwargs['lr_cycle'], mode="triangular2", cycle_momentum=False)
+				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
 		
 			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs['lr_cycle']}")
 		
-		if self.train_kwargs.get('lr_slow_start', None) is not None:
+		if self.train_kwargs.lr_slow_start > 0:
 			milestone = int(self.train_kwargs.lr_slow_start)
 			lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
 				[
@@ -90,10 +88,6 @@ class LitDMBN_Trainer(pl.LightningModule):
 		
 		y_hat = self(batch)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
-		self.model.warm()
-
-		try: self.criterion.step() # for warmup
-		except AttributeError(): pass
 
 		self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
@@ -102,6 +96,14 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.training_step_outputs.append(preds)
 
 		return loss
+
+	def on_train_epoch_end(self) -> None:
+		super().on_train_epoch_end()
+	
+		self.model.warm()
+
+		try: self.criterion.step() # for warmup
+		except AttributeError(): pass
 
 	def on_validation_start(self) -> None:
 		return super().on_validation_start()

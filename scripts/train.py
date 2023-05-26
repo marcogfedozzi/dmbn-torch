@@ -65,8 +65,6 @@ def main(cfg: InstanceConfig):
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel=get_original_cwd())
 	
-	print(args.model.time_kwargs)
-	
 	args.model.update(
 		{
 			'frame_size': frame_size, 'joint_size': joint_size, 
@@ -101,6 +99,7 @@ def main(cfg: InstanceConfig):
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
+		min_epochs=max(args.train.warmup, args.train.lr_cycle, args.train.lr_slow_start),
 		max_epochs=args.train.epochs
 	)
 

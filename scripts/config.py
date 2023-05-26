@@ -123,7 +123,7 @@ class Training:
     load: bool = False
     batch: int = 4
     compile: bool = False
-    lr_slow_start: int | None = None
+    lr_slow_start: int = 0
     no_save: bool = False
     verbose: int = 2
 
