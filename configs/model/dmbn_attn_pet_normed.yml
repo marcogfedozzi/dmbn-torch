@@ -1,5 +1,3 @@
-!ModelParams
-
 name: dmbn-attn-pet
 merged_size: 1024
 split_head: True

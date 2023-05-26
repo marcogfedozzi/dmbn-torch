@@ -1,5 +1,3 @@
-!ModelParams
-
 name: dmbn-attn-b0_5
 merged_size: 1024
 split_head: True

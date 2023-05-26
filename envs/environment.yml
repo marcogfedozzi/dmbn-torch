@@ -17,7 +17,6 @@ dependencies:
   - ipympl
   - torchmetrics
   - scikit-learn
-  - omegaconf
   - lightning
   - pip:
       - hydra-core==1.3.2
