@@ -7,7 +7,7 @@
 
 import torch
 from lightning.pytorch import Trainer
-from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.callbacks import ModelCheckpoint, StochasticWeightAveraging
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
 from dmbn.dataset.dataset import get_dataloaders
@@ -83,7 +83,8 @@ def main(cfg: InstanceConfig):
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, logger),
-			EarlyStopping(monitor="valid_loss", mode="min")
+			EarlyStopping(monitor="valid_loss", mode="min"),
+#			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
 	if not args.train.no_save:

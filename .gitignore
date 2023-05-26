@@ -58,3 +58,6 @@ graph_renders/
 
 .vscode
 outputs
+
+# Running
+nohup.out
