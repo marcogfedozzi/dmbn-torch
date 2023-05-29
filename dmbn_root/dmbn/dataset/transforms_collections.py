@@ -9,6 +9,7 @@ from typing import TypedDict, List, Tuple
 from math import ceil, floor
 from dmbn.dataset.transforms import *
 from dmbn.dataset.types import *
+from typing import Dict
 
 		
 # Image Transformations
@@ -87,30 +88,50 @@ ProprioceptionTransform_Default = MultiTransform(
 		target=nn.Identity()
 )
 
+# Stop Time randomly
+
+StopMotionTranform = MultiTransform(
+				all=T.RandomApply(torch.nn.ModuleList([StopMotion(50)]), p=0.2),
+				observation=nn.Identity(),
+				target=nn.Identity()
+			)
+
+TimeContraction = T.RandomChoice(
+	[
+		ConstantContinuousTimeDeltaGenerator(),
+		SinusoidTimeDeltaGenerator()
+	],
+	p=[0.5, 0.5]
+)
+
 class TransformGetter():
-	def __init__(self, dataset_params: DatasetParamsDict, training_params: TrainingParamsDict):
+	def __init__(self, dataset_params: Dict, augmentation: Dict):
 		self.dataset_params 	= dataset_params
-		self.training_params 	= training_params
+		self.augmentation 	= augmentation
 		
 	def __call__(self):
 		"""
 		Return standardized transformation collections from a list
 		"""
 
-		image_type 			= self.training_params["image_transform"]
-		ppc_type 			= self.training_params["ppc_transform"]
-		obs_tgt_split_type 	= self.training_params["obs_tgt_splitter"]
-		time_inserter_type 	= self.training_params["time_inserter"]
+		image_type 				= self.augmentation["image_transform"]
+		ppc_type 				= self.augmentation["ppc_transform"]
+		input_transform_type 	= self.augmentation["input_transform"]
+		obs_tgt_split_type 		= self.augmentation["obs_tgt_splitter"]
+		time_inserter_type 		= self.augmentation["time_inserter"]
+		time_aug_type			= self.augmentation["time_augmentation"]
 
 		frame_t 			= None
 		sequence_t 			= None
 		ppc_t 				= None
+		input_t 			= None
+		time_aug_t			= None
 		obs_tgt_splitter_t 	= None
 
-		if image_type == ImageTEnum.Default:
+		if image_type == "default":
 			frame_t = FrameTransform_Default
 			sequence_t = SequenceTransform_Default
-		elif image_type == ImageTEnum.Normed:
+		elif image_type == "normed":
 			frame_t = MultiTransform(
 				all=T.Compose([
 							T.ToTensor(),
@@ -124,24 +145,24 @@ class TransformGetter():
 				observation=nn.Identity(),
 				target=nn.Identity()
 			)
-		elif image_type	== ImageTEnum.AugMix:			
+		elif image_type	== "augmix":			
 			frame_t = FrameTransform_AugMix
 			sequence_t = SequenceTransform_AugMix
-		elif image_type	== ImageTEnum.Random:			
+		elif image_type	== "random":			
 			frame_t = FrameTransform_Random
 			sequence_t = SequenceTransform_Random
 		else:
 			raise ValueError(f"Unknown image transform type {image_type}")
 		
-		if ppc_type == PPCTEnum.Default:
+		if ppc_type == "default":
 			ppc_t = ProprioceptionTransform_Default
-		elif ppc_type == PPCTEnum.Normed:
+		elif ppc_type == "normed":
 			ppc_t = MultiTransform(
 				all=T.ConvertImageDtype(torch.float32),
 				observation=Normalize1D(self.dataset_params["ppc_mean"], self.dataset_params["ppc_std"]),
 				target=nn.Identity()
 			)
-		elif ppc_type == PPCTEnum.Noise:
+		elif ppc_type == "noise":
 			ppc_t = MultiTransform(
 				all=T.ConvertImageDtype(torch.float32),
 				observation=GaussNoise1D(torch.zeros(self.dataset_params["ppc_size"][0]), torch.as_tensor(self.dataset_params["ppc_std"]).mul(0.05)),
@@ -149,22 +170,40 @@ class TransformGetter():
 			)
 		else:
 			raise ValueError(f"Unknown proprioception transform type {ppc_type}")
-	
-		if obs_tgt_split_type == ObsTgtSplitterEnum.NoSplit:
-			obs_tgt_splitter_t = NoSplitObsTgtSampler()
-		elif obs_tgt_split_type == ObsTgtSplitterEnum.Random:
-			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
-				target_include_obs 	= 	self.training_params["target_include_observation"],
-				obs_min_samples 	=	self.training_params["obs_sample_lim"][0], 
-				obs_max_samples 	=	self.training_params["obs_sample_lim"][1],
-				tgt_min_samples 	=	self.training_params["tgt_sample_lim"][0], 
-				tgt_max_samples 	=	self.training_params["tgt_sample_lim"][1]
-			)
-		if time_inserter_type == TimeInserterEnum.AsChannel:
-			time_inserter_t = TimeAsChannelTransform()
-		elif time_inserter_type == TimeInserterEnum.Split:
-			time_inserter_t = TimeImageSplitTransform()
-		elif time_inserter_type == TimeInserterEnum.Discrete:
-			time_inserter_t = DiscreteTimeImageSplitTransform()
 
-		return frame_t, sequence_t, ppc_t, obs_tgt_splitter_t, time_inserter_t
+		if input_transform_type == "default":
+			input_t = MultiTransform(
+				all=nn.Identity(),
+				observation=nn.Identity(),
+				target=nn.Identity()
+			)
+		elif input_transform_type == "stop":
+			input_t = StopMotionTranform
+	
+		if obs_tgt_split_type == "no_split":
+			obs_tgt_splitter_t = NoSplitObsTgtSampler()
+		elif obs_tgt_split_type == "random":
+			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
+				target_include_obs 	= 	self.augmentation["target_include_observation"],
+				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
+				obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
+				tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
+				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
+			)
+		if time_inserter_type == "channel":
+			time_inserter_t = TimeAsChannelTransform()
+		elif time_inserter_type == "split":
+			time_inserter_t = TimeImageSplitTransform()
+		else:
+			raise ValueError(f"Unknown {time_inserter_type=}")
+		
+		if time_aug_type == "default":
+			time_aug_t = ConstantContinuousTimeDeltaGenerator()
+		elif time_aug_type == "random_contraction":
+			time_aug_t = TimeContraction
+		elif time_aug_type == "discrete":
+			time_aug_t = ConstantDiscreteTimeDeltaGenerator()
+		else:
+			raise ValueError(f"Unknown {time_aug_type=}")
+
+		return frame_t, sequence_t, ppc_t, input_t, obs_tgt_splitter_t, time_aug_t, time_inserter_t

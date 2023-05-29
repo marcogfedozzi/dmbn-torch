@@ -7,26 +7,18 @@
 
 import torch
 from lightning.pytorch import Trainer
-from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch.callbacks import ModelCheckpoint, StochasticWeightAveraging
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 
-from dmbn.model import DMBN
 from dmbn.dataset.dataset import get_dataloaders
-from dmbn.dataset.configs import DatasetParams
-from dmbn.modules import DMBNLoss
-from dmbn.modules.early_stopper import EMAEarlyStopper		
-from dmbn.utils import load_checkpoint, get_last_checkpoint, train, test, save_checkpoint
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.conf_loader import CheckpointManager, get_training_params, get_model_params, get_dataset_params
 from dmbn.lit_trainer import LitDMBN_Trainer, PlotCallback, PrintCallback
 from config import InstanceConfig
 from omegaconf import OmegaConf
 from config import hydra_instantiate
 from hydra.utils import get_original_cwd, to_absolute_path
-
-from torch.utils.tensorboard import SummaryWriter
 
 import os
 
@@ -53,13 +45,9 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 #################################################################################################
 
-#hydra.job.chdir=False
-
-
 @hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(cfg: InstanceConfig):
 
-	#args = hydra.utils.instantiate(cfg)
 	args = hydra_instantiate(cfg)
 
 	print(OmegaConf.to_yaml(cfg))
@@ -68,12 +56,12 @@ def main(cfg: InstanceConfig):
 
 	logger.info(f"PyTorch version: {torch.__version__}")
 
-
-	dp = DatasetParams(logger)
 	print(os.getcwd())
 
 	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-		*dp(args.dataset.name, args.dataset.augmentation, args.dataset.time_representation, batch_size=args.train.batch),
+			dataset_params=args.dataset.params,
+			dataset_augmentation=args.dataset.augmentation,
+			batch_size=args.train.batch,
 			mod_names=("frame", "joint"), 
 			num_workers=8, data_rel=get_original_cwd())
 	
@@ -93,10 +81,11 @@ def main(cfg: InstanceConfig):
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, logger),
-			EarlyStopping(monitor="valid_loss", mode="min")
+			EarlyStopping(monitor="valid_loss", mode="min"),
+#			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
-	if not args.no_save:
+	if not args.train.no_save:
 		callbacks.append(ModelCheckpoint(
 				dirpath=MODEL_SAVE_DIR,
 				filename=model.name+"_ep{epoch}",
@@ -110,10 +99,11 @@ def main(cfg: InstanceConfig):
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
+		min_epochs=max(args.train.warmup, args.train.lr_cycle, args.train.lr_slow_start),
 		max_epochs=args.train.epochs
 	)
 
-	if args.load:
+	if args.train.load:
 		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")
 	else:
 		ckpt_path = None

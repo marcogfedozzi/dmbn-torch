@@ -1,12 +1,10 @@
-!ModelParams
-
-name: dmbn-attn-b0_5
+name: dmbn-attn-ac6
 merged_size: 1024
 split_head: True
 npf_kwargs: 
   name: AttnCNP
 time_kwargs:
-  time_encoding: as_channel
+  time_encoding: channel
 embedding_kwargs:
-  activation_fn: relu
+  activation_fn: relu6
   normed: False

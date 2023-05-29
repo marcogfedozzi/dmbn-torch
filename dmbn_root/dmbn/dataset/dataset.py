@@ -4,13 +4,10 @@ def __dir__():
     return __all__
 
 import torch
-from torchvision import transforms
 from torchvision.datasets.folder import is_image_file
 from torch.utils.data import Dataset, DataLoader
 from dmbn.dataset.transforms_collections import TransformGetter
 from dmbn.dataset.collators import PerBatchTimePadding
-from dmbn.dataset.configs import DatasetParams
-from dmbn.dataset.types import DatasetParamsDict, TrainingParamsDict
 from copy import copy
 
 from typing import List, Tuple, Dict, Union
@@ -37,13 +34,15 @@ from skimage.io import imread_collection
 class DMBNDataset(Dataset):
 
     def __init__(self,
-                dataset_params: DatasetParamsDict,
-                training_params: TrainingParamsDict
+                dataset_params:         Dict,
+                dataset_augmentation:   Dict
                 ) -> None:
         super().__init__()
 
         self.root = dataset_params["datapath"]
-        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.observation_target_splitter, self.time_inserter = TransformGetter(dataset_params, training_params)()
+        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.input_transform, \
+            self.observation_target_splitter, \
+            self.delta_time_generator, self.time_inserter = TransformGetter(dataset_params, dataset_augmentation)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = list(dataset_params["ppc_size"])
@@ -104,8 +103,13 @@ class DMBNDataset(Dataset):
         sequence_len = joints.shape[0]
         
         frames = self.sequence_transform["all"](frames)
+
         
         joints = self.ppc_sequence_transform["all"](joints)
+
+        frames, joints = self.input_transform["all"]([frames, joints])
+        
+        time_seq = self.delta_time_generator(frames)
 
         observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
             
@@ -133,7 +137,7 @@ class DMBNDataset(Dataset):
 
         for i_set, i_times, idxs in zip((observation, target), (observation_times, target_times), (idx_o, idx_t)):
             for i in range(len(i_set)):
-                i_set[i], i_times[i] = self.time_inserter(i_set[i], idxs, sequence_len)
+                i_set[i], i_times[i] = self.time_inserter(i_set[i], time_seq, idxs, sequence_len)
 
         # NOTE: pad _after_ transformation to not modify the distribution of video features
 
@@ -185,42 +189,42 @@ class DMBNDataset(Dataset):
 ####################
 
 def get_dataloaders(
-        dataset_params: DatasetParamsDict, training_params: TrainingParamsDict,
+        dataset_params: Dict, dataset_augmentation: Dict, batch_size=4,
         mod_names=None, num_workers=1, data_rel='.'
         ):
     """
     Return train, validation, and test dataloaders
     """
 
-    def _add_prefix_suffix_to_path_(dataset_params: DatasetParamsDict, prefix, suffix):
+    def _add_prefix_suffix_to_path_(dataset_params: Dict, prefix, suffix):
         ds = copy(dataset_params)
         ds["datapath"] = os.path.join(prefix,ds["datapath"], suffix)
         return ds
 
     train_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "train"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "train"), dataset_augmentation
         )
     valid_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "valid"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "valid"), dataset_augmentation
         )
     test_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), training_params
+        _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), dataset_augmentation
         )
 
-    train_dl        = DataLoader(train_db, shuffle=True, batch_size=training_params["batch_size"], collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
-    valid_dl        = DataLoader(valid_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    test_dl         = DataLoader(test_db, shuffle=False, batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    train_dl        = DataLoader(train_db,  shuffle=True,   batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+    valid_dl        = DataLoader(valid_db,  shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+    test_dl         = DataLoader(test_db,   shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
     input_sizes     = train_db.get_input_sizes()
     output_sizes    = train_db.get_output_size()
 
     return train_dl, valid_dl, test_dl, input_sizes, output_sizes
 
 def main():
+    # TODO: refactor
     torch.manual_seed(0) # reproducibility
 
-    dp = DatasetParams()
 
-    train_dl, _, _, _ = get_dataloaders(*dp("BAIR", "DEFAULT"))
+    train_dl, _, _, _ = get_dataloaders(None)
 
     # _compute_distributions_(train_dl)
 

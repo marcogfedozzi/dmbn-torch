@@ -1,3 +1,9 @@
+defaults:
+  - augmentation: default
+  - params: dmbn
+  - _self_
+
 name: DMBN
-augmentation: DEFAULT
-time_representation: channel
+
+augmentation:
+  time_inserter: channel

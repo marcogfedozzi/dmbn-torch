@@ -1,13 +1,10 @@
-!ModelParams
-
-name: dmbn-attn-pet
+name: dmbn-attn-b0_5
 merged_size: 1024
 split_head: True
 npf_kwargs: 
   name: AttnCNP
 time_kwargs:
-  time_encoding: context
-  normed: True
+  time_encoding: channel
 embedding_kwargs:
   activation_fn: relu
-  normed: True
+  normed: False

@@ -1,0 +1,9 @@
+target_include_observation: True
+obs_sample_lim:     [-1,-1]
+tgt_sample_lim:     [-1,-1]
+image_transform:    default
+ppc_transform:      default
+input_transform:    default
+obs_tgt_splitter:   no_split
+time_augmentation:  default
+time_inserter:      channel

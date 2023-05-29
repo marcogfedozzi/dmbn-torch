@@ -1,3 +1,10 @@
-name: DMBN
-augmentation: DEFAULT_DT
-time_representation: discrete
+defaults:
+  - augmentation: default
+  - params: dmbn
+  - _self_
+
+name: DMBN_DT
+
+augmentation:
+  time_augmentation:  discrete
+  time_inserter:      split

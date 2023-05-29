@@ -1,0 +1,11 @@
+name: dmbn-attn-pet
+merged_size: 1024
+split_head: True
+npf_kwargs: 
+  name: AttnCNP
+time_kwargs:
+  time_encoding: context
+  normed: False
+embedding_kwargs:
+  activation_fn: relu
+  normed: False

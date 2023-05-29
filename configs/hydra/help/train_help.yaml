@@ -43,9 +43,9 @@ template: |-
 
   = Dataset =
 
-    dataset.name:         the dataset name {DMBN, BAIR}
-    dataset.augmentation: how to augment data {DEFAULT, FULLDS, TEST}
-    dataset.time_representation: how time is embedded in the input signal {`channel`, `split`, `discrete`}
+    dataset.name:         the dataset name
+    dataset/params:       point to the parameters of the chosen dataset (notice the slash instad of the dot)
+    dataset/augmentation: point to one of the premade augmentation strategies (notice the slash instad of the dot)
 
 
   = Model =
