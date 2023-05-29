@@ -42,6 +42,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		self.training_step_outputs = []
 		self.validation_step_outputs = []
+	
+		self.context = {"time": None}
 
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
@@ -77,17 +79,31 @@ class LitDMBN_Trainer(pl.LightningModule):
 		
 		return [optimizer], [lr_scheduler]
 	
-	def forward(self, x) -> Any:
+	def forward(self, batch, variational_model) -> Any:
 		#obs_times, tgt_times = unique_times(x['obs_times'], x['tgt_times'], self.device)
 		# observation, target = obs_tgt_dict_to(observation, target, device) ## unneeded in theory
-		context = {"time": x['obs_times']}
+		
+		e = self.model.encode(batch['observation'], batch['obs_lens'])
 
-		return self.model(x, context=context)
+		self.context['time'] =  batch['obs_times']
+
+		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
+
+		# pz = self.inference_model(e)
+		# z = self.inference_model.sample(pz)
+		# hz = self.inference_model.project(h, z)
+
+		return self.model.decode(h, batch['tgt_lens'])
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
+
+		# in training the variational model is FCN that takes the average embedding as input and produces an output
 		
 		y_hat = self(batch)
+
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+
+		# loss contains also the KDL of the inference model distribution
 
 		self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
@@ -109,7 +125,9 @@ class LitDMBN_Trainer(pl.LightningModule):
 		return super().on_validation_start()
 
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
-		
+
+		# in validation the variational model simply samples from unitary Normal distribution
+
 		y_hat = self(batch)
 
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])

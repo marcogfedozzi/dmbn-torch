@@ -275,11 +275,10 @@ class HiddenTargetRepresenter(nn.Module):
 		return h
 	
 class MultimodalHiddenRepresenter(nn.Module):
-	def __init__(self, NPF_module, projector, contextualizer) -> None:
+	def __init__(self, NPF_module, contextualizer) -> None:
 		super().__init__()
 
 		self.npf = NPF_module
-		self.projector = projector
 		self.contextualizer = contextualizer
 		
 	def forward(self, modalities: List[torch.Tensor], batch_lens, times, target_batch_lens, context: Optional[dict] = None):
@@ -298,9 +297,6 @@ class MultimodalHiddenRepresenter(nn.Module):
 		# 4.    Time-dependent representation: add the time information and generate the output
 		#       hidden representation
 		out = self.npf(sequence, batch_lens, times, target_batch_lens)
-
-		# (5.    Projection) optional
-		out = self.projector(out)
 
 		return out
 

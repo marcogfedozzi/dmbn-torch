@@ -42,10 +42,12 @@ class DMBN(nn.Module):
 		self.counter = 0
 		self.warmup  = warmup
 
-		self.hidden             = DMBNOriginalHiddenFabricator(
+		self.hidden, self.projector = DMBNOriginalHiddenFabricator(
 										"hidden", 
 										hidden_size=embedding_size, output_size=merged_size, 
 										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
+	
+		
 		
 		self.base_layers 			= OrderedDict()
 		self.mean_layers 			= OrderedDict()
@@ -78,22 +80,45 @@ class DMBN(nn.Module):
 
 		##### UNIMODAL ENCODING #####
 		# Encode each modality independently of the others
-		hidden_modalities = []
-		
-		for mod, obs in x['observation'].items():
-			hidden_modalities.append(self.encoders[mod](obs, x['obs_lens']))
-
+		hidden_modalities = self.encode(x['observation'], x['obs_lens'])
 		##### UNI TO MULTIMODAL & TARGET TIMES INSERTION #####
 		# Add the information regarding the target times to the multimodal representation
-		hidden_target_repr = self.hidden(hidden_modalities, x['obs_lens'], x['tgt_times'], x['tgt_lens'], context=context)
+		hidden_target_repr = self.xnp(hidden_modalities, x['obs_lens'], x['tgt_times'], x['tgt_lens'])
+		hidden_target_repr = self.project(hidden_target_repr)
 
 		##### TARGET DECODING #####
 		# Decode targets for each time instant queried in each batch
-		output_modalities = {}
-		for mod, model in self.decoders.items():
-			output_modalities[mod] = model(hidden_target_repr, x['tgt_lens'])
+		output_modalities = self.decode(hidden_target_repr, x['tgt_lens'])
 
 		return output_modalities
+	
+	def encode(self, observation, obs_lens):
+		"""Encode each modality individually"""
+		hidden_modalities = []
+		
+		for mod, obs in observation.items():
+			hidden_modalities.append(self.encoders[mod](obs, obs_lens))
+
+		return hidden_modalities
+
+	def decode(self, hidden_target_repr, tgt_lens):
+		"""Decode from a multimodal encoding to the unimodal signals"""
+		output_modalities = {}
+		for mod, model in self.decoders.items():
+			output_modalities[mod] = model(hidden_target_repr, tgt_lens)
+		
+		return output_modalities
+
+	def xnp(self, hidden_modalities, obs_lens, tgt_times, tgt_lens, context):
+		"""Apply the Neural Process instance"""
+		hidden_target_repr = self.hidden(hidden_modalities, obs_lens, tgt_times, tgt_lens, context=context)
+
+		return hidden_target_repr
+
+	def project(self, hidden_target_repr):
+		"""Project the result of xnp to higher dimension for decoding"""
+		
+		return self.projector(hidden_target_repr)
 	
 	def _init_variance_wb_(self):
 		"""Initialize parameters of variance layers"""

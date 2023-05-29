@@ -282,10 +282,11 @@ class DMBNOriginalHiddenFabricator():
 			raise AttributeError(f"Unknown NPF type {np_type}")
 		
 		
-		self.module = MultimodalHiddenRepresenter(npf, projector, contextualizer)
+		self.module = MultimodalHiddenRepresenter(npf, contextualizer)
+		self.projector = projector
 	
 	def __call__(self):
-		return self.module
+		return self.module, self.projector
 		
 
 ###################################################################################ÀÀ	
