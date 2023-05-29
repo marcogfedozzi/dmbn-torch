@@ -10,6 +10,7 @@ from dmbn.dataset.dataset import obs_tgt_dict_to, unique_times
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
+from dmbn.variational_model import FixedVM, InferenceVM, NullVM
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
@@ -23,6 +24,23 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name
+
+		if model_kwargs.variational_kwargs == None:
+			self.training_variational_model = NullVM(-1, -1, (-1,-1))
+			self.validation_variational_model = self.training_variational_model
+		else:
+			self.training_variational_model = InferenceVM(
+				model_kwargs.variational_kwargs.capacity,
+				model_kwargs.embedding_size,
+				(self.model.emb_len_after_xnp, model_kwargs.merged_size),
+				model_kwargs.variational_kwargs.beta
+			)
+			self.validation_variational_model = FixedVM(
+				model_kwargs.variational_kwargs.capacity,
+				model_kwargs.embedding_size,
+				(self.model.emb_len_after_xnp, model_kwargs.merged_size),
+				model_kwargs.variational_kwargs.beta
+			)
 
 		if IS_PYTORCH_2:
 			torch.set_float32_matmul_precision('high')
@@ -89,23 +107,27 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
 
-		# pz = self.inference_model(e)
-		# z = self.inference_model.sample(pz)
-		# hz = self.inference_model.project(h, z)
+		# (optional) Variational information addition
+		pz = variational_model(e)
+		z =	 variational_model.sample(pz)
+		hz = variational_model.project(h, z)
 
-		return self.model.decode(h, batch['tgt_lens'])
+		return self.model.decode(hz, batch['tgt_lens']), pz
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
 		
-		y_hat = self(batch)
+		y_hat, pz = self(batch, variational_model=self.training_variational_model)
 
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		# Loss is the sum of NLLLoss and KLDiv of the inference model
+		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		kldivloss = self.training_variational_model.loss(pz)
+		loss = nllloss + kldivloss
 
-		# loss contains also the KDL of the inference model distribution
-
-		self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+		self.log("train_nllloss_loss", 	nllloss, 		on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		self.log("train_loss", 					loss, 			on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
 		preds = {'y_hat': y_hat}
 		preds.update(batch)
@@ -128,9 +150,9 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat = self(batch)
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 		preds = {'y_hat': y_hat}
@@ -141,8 +163,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		
-		y_hat = self(batch)
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 

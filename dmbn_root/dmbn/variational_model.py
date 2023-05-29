@@ -1,4 +1,4 @@
-__all__ = ["DMBN"]
+__all__ = ["FixedVM", "InferenceVM", "NullVM"]
 
 def __dir__():
 	return __all__
@@ -49,6 +49,10 @@ class GenericVM(ABC, nn.Module):
 		# shape [batch, time, projector_sizes[1]]
 		self.projector(torch.cat([h, z]), dim=-1)
 
+	@abstractmethod
+	def loss(self, pz):
+		pass
+
 
 class FixedVM(GenericVM):
 	def forward(self, e: List[torch.Tensor], _) -> torch.Tensor:
@@ -60,6 +64,9 @@ class FixedVM(GenericVM):
 	
 	def sample(self, pz) -> torch.Tensor:
 		return torch.randn((pz.shape[0], 1, self.capacity))
+	
+	def loss(self, pz):
+		return torch.as_tensor(0.0)
 	
 
 class InferenceVM(GenericVM):
@@ -87,7 +94,17 @@ class InferenceVM(GenericVM):
 		return pz
 
 	def sample(self, pz):
-		return torch.randn((pz.shape[0], 1, self.capacity)).mul(pz[self.capacity:]).add(pz[:self.capacity])
+		mu = pz[:,:,:self.capacity]
+		logvar = pz[:,:,self.capacity:]
+		return torch.randn((pz.shape[0], 1, self.capacity)).mul(torch.exp(0.5*logvar)).add(mu)
+	
+	def loss(self, pz):
+		"""Simplified KL Divergence Loss between a unitary normal distribution and a non-unitary one"""
+		
+		mu = pz[:,:,:self.capacity]
+		logvar = pz[:,:,self.capacity:]
+
+		return 0.5*self.beta * torch.sum(logvar.exp() - logvar - 1 + mu.pow(2)) 
 	
 class NullVM(GenericVM):
 	"""Placeholder net to be used when no Variational representation is desired, without changing the code"""
@@ -97,3 +114,5 @@ class NullVM(GenericVM):
 		return None
 	def project(self, h, _):
 		return h
+	def loss(self, pz):
+		return torch.as_tensor(0.0)

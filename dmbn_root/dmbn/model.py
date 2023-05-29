@@ -171,6 +171,10 @@ class DMBN(nn.Module):
 	def hot(self):
 		return self.counter >= self.warmup
 
+	@property
+	def emb_len_after_xnp(self):
+		return self.projector[0].in_features
+
 	def warm(self):
 		"""Increase counter and unfreeze variance layers if warmed up"""
 		self.counter += 1
