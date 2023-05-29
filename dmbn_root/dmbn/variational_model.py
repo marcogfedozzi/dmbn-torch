@@ -5,7 +5,7 @@ def __dir__():
 
 import torch
 import torch.nn as nn
-from typing import Dict, List, Union, Tuple
+from typing import Dict, List, Union, Tuple, Optional
 from collections import OrderedDict
 
 import matplotlib.pyplot as plt
@@ -76,7 +76,7 @@ class InferenceVM(GenericVM):
 		Find the representative element of the observation set as the mean one, then
 		project it in order to find the distribution of z
 		"""
-		
+
 		e = torch.cat(e, dim=1)
 		mask = get_masked_len(e, batch_len, self.batch_first, full=True).to(device=e.device)
 
@@ -88,3 +88,12 @@ class InferenceVM(GenericVM):
 
 	def sample(self, pz):
 		return torch.randn((pz.shape[0], 1, self.capacity)).mul(pz[self.capacity:]).add(pz[:self.capacity])
+	
+class NullVM(GenericVM):
+	"""Placeholder net to be used when no Variational representation is desired, without changing the code"""
+	def forward(self, _, __) -> Optional[torch.Tensor]:
+		return None
+	def sample(self, _):
+		return None
+	def project(self, h, _):
+		return h
