@@ -26,6 +26,7 @@ class DMBN(nn.Module):
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
+				 *args, **kwargs
 		):
 		super().__init__()
 		# Submodels
@@ -52,6 +53,10 @@ class DMBN(nn.Module):
 		self.base_layers 			= OrderedDict()
 		self.mean_layers 			= OrderedDict()
 		self.variance_layers 	= OrderedDict()
+
+		self.emb_len_before_xnp = embedding_size
+		self.emb_len_after_xnp 	= self.projector[0].in_features
+		self.emb_len_before_decoding = merged_size
 
 		self.discover_variance_layers()
 		if split_head:
@@ -170,10 +175,6 @@ class DMBN(nn.Module):
 	@property
 	def hot(self):
 		return self.counter >= self.warmup
-
-	@property
-	def emb_len_after_xnp(self):
-		return self.projector[0].in_features
 
 	def warm(self):
 		"""Increase counter and unfreeze variance layers if warmed up"""

@@ -25,22 +25,24 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name
 
-		if model_kwargs.variational_kwargs == None:
-			self.training_variational_model = NullVM(-1, -1, (-1,-1))
+		if model_kwargs.variational_kwargs.beta == None:
+			self.training_variational_model = NullVM(-1, -1, (self.model.emb_len_after_xnp, self.model.emb_len_before_decoding))
 			self.validation_variational_model = self.training_variational_model
+			self.get_vm_input = lambda h_obs, _, __: h_obs
 		else:
 			self.training_variational_model = InferenceVM(
 				model_kwargs.variational_kwargs.capacity,
-				model_kwargs.embedding_size,
-				(self.model.emb_len_after_xnp, model_kwargs.merged_size),
+				self.model.emb_len_before_xnp,
+				(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
 				model_kwargs.variational_kwargs.beta
 			)
 			self.validation_variational_model = FixedVM(
 				model_kwargs.variational_kwargs.capacity,
-				model_kwargs.embedding_size,
-				(self.model.emb_len_after_xnp, model_kwargs.merged_size),
+				self.model.emb_len_before_xnp,
+				(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
 				model_kwargs.variational_kwargs.beta
 			)
+			self.get_vm_input = self._get_variational_input_
 
 		if IS_PYTORCH_2:
 			torch.set_float32_matmul_precision('high')
@@ -96,6 +98,20 @@ class LitDMBN_Trainer(pl.LightningModule):
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
 		
 		return [optimizer], [lr_scheduler]
+
+	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
+		"""
+		Note that the variational inference model should take as input the *target*
+		sequence, in order to have a correct estimation of the posterior distribution
+		of the latent variable.
+		
+		See: 	Denton, Emily, and Rob Fergus. "Stochastic video generation with a learned prior." 
+					International conference on machine learning. PMLR, 2018.
+		"""
+		
+		e = self.model.encode(tgt, tgt_lens)
+
+		return e
 	
 	def forward(self, batch, variational_model) -> Any:
 		#obs_times, tgt_times = unique_times(x['obs_times'], x['tgt_times'], self.device)
@@ -108,9 +124,10 @@ class LitDMBN_Trainer(pl.LightningModule):
 		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
 
 		# (optional) Variational information addition
-		pz = variational_model(e)
-		z =	 variational_model.sample(pz)
-		hz = variational_model.project(h, z)
+		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
+		pz 	= variational_model(e_t, batch['tgt_lens'])
+		z 	=	 variational_model.sample(pz)
+		hz 	= variational_model.project(h, z)
 
 		return self.model.decode(hz, batch['tgt_lens']), pz
 	

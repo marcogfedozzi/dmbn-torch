@@ -2,7 +2,7 @@ __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
 from dataclasses import dataclass, InitVar, field
 from enum import Enum, auto
-from typing import Dict, Callable, Tuple
+from typing import Dict, Callable, Tuple, Optional
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
@@ -96,6 +96,13 @@ class DatasetParams:
     ppc_pattern_name: str # pattern for the name of the csv file containing ppc data
     _target_:   str = '__main__.DatasetParams'
 
+@dataclass
+class Variational:
+    beta:     float | None = None # 1e-4
+    capacity:   int | None = None # 8
+    _target_:   str        = '__main__.Variational'
+
+
 ########################
 
 @dataclass
@@ -110,6 +117,7 @@ class Model:
     npf_kwargs:         NPF         = field(default_factory=NPF)
     time_kwargs:        Time        = field(default_factory=Time)
     embedding_kwargs:   Embedding   = field(default_factory=Embedding)
+    variational_kwargs: Variational = field(default_factory=Variational)
     merged_size: int = 1024
     split_head: bool = True
 

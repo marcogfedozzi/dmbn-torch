@@ -1,0 +1,7 @@
+epochs: 10000
+warmup: 2000
+checkpoints: 
+  valid: 100
+  print: 5000
+  plot:  1000
+  save:  500

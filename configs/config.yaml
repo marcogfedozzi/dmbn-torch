@@ -13,6 +13,8 @@ model:
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
+  variational_kwargs:
+    _target_: config.Variational
   
 train:
   _target_: config.Training
