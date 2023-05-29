@@ -100,6 +100,7 @@ class DatasetParams:
 class Variational:
     beta:     float | None = None # 1e-4
     capacity:   int | None = None # 8
+    warmup:     int        = 0
     _target_:   str        = '__main__.Variational'
 
 

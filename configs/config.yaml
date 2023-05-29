@@ -15,6 +15,7 @@ model:
     _target_: config.Embedding
   variational_kwargs:
     _target_: config.Variational
+    warmup: ${train.warmup}
   
 train:
   _target_: config.Training

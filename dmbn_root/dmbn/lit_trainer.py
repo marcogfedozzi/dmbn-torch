@@ -20,6 +20,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 		super().__init__()
 		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
+		self.variational_kwargs = model_kwargs.variational_kwargs
 		self.print_logger = logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
@@ -65,6 +66,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 	
 		self.context = {"time": None}
 
+		self.automatic_optimization = False
+
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
 
@@ -76,6 +79,7 @@ class LitDMBN_Trainer(pl.LightningModule):
    			'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1},
 		],
 		lr=1e-3)
+
 
 		lr_scheduler = None
 		if IS_PYTORCH_2:
@@ -96,8 +100,23 @@ class LitDMBN_Trainer(pl.LightningModule):
 				[milestone]
 			)
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
+
+		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
+
+		if self.variational_kwargs.warmup > 0:
+			wm_ = self.variational_kwargs.warmup
+			k_ = 0.5
+			v_milestones = (int(wm_), int((1+k_)*wm_))
+			variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
+				[
+					torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wm_),
+					torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=int(k_*wm_)),
+					torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+				],
+				v_milestones
+			)
 		
-		return [optimizer], [lr_scheduler]
+		return [optimizer, variational_optimizer], [lr_scheduler, variational_lr_scheduler]
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
 		"""
@@ -134,13 +153,20 @@ class LitDMBN_Trainer(pl.LightningModule):
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
-		
+		opts = self.optimizers()
+		for opt in opts:
+			opt.zero_grad()
+
 		y_hat, pz = self(batch, variational_model=self.training_variational_model)
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
 		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 		kldivloss = self.training_variational_model.loss(pz)
 		loss = nllloss + kldivloss
+
+		self.manual_backward(loss)
+		for opt in opts:
+			opt.step()
 
 		self.log("train_nllloss_loss", 	nllloss, 		on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
