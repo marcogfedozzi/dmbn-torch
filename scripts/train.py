@@ -99,7 +99,7 @@ def main(cfg: InstanceConfig):
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
-		min_epochs=max(args.train.warmup, args.train.lr_cycle, args.train.lr_slow_start),
+		min_epochs=max(args.train.warmup, args.train.lr_cycle, args.train.lr_slow_start, args.model.variational_kwargs.warmup)*2,
 		max_epochs=args.train.epochs
 	)
 

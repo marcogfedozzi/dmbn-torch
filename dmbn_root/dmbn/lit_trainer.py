@@ -127,6 +127,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 		See: 	Denton, Emily, and Rob Fergus. "Stochastic video generation with a learned prior." 
 					International conference on machine learning. PMLR, 2018.
 		"""
+
+		# TODO: if target includes observations do not pass them through the net twice
 		
 		e = self.model.encode(tgt, tgt_lens)
 
@@ -180,8 +182,14 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 	def on_train_epoch_end(self) -> None:
 		super().on_train_epoch_end()
+
+		scheds = self.lr_schedulers()
+		for sched in scheds:
+			sched.step()
 	
 		self.model.warm()
+		#print(f"######\n{self.model.warmup=} {self.model.counter=} {self.model.hot=}\n######")
+		#print(f"####\n{self.optimizers()[0].optimizer}\n####")
 
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
