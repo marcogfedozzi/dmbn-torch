@@ -233,7 +233,7 @@ class JointDecoder(Decoder):
 
 		if final_heads is None:
 			final_linear = partial(nn.Linear, n_features[-1], output_size)
-			self.layers = self.lc_generator.close_chain((final_linear, out_activation), name=f"{self.name}-end")
+			self.layers = self.lc_generator.close_chain((final_linear, out_activation), name=f"{self.name}-mean")
 		else:
 			self.layers = self.lc_generator.close_chain(final_heads)
 

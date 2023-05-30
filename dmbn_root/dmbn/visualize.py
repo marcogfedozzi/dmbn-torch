@@ -19,7 +19,7 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     to_plot_names = ["O", "T", "G_m"]
     if has_var: to_plot_names.append("G_v")
 
-    n_rows = 4
+    n_rows = 4 if has_var else 3
     n_cols = target_frames.shape[1]
     def _normalize_(t: torch.Tensor):
         t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu().clone()
@@ -76,7 +76,7 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
               *[f"tgt_j_{i}"        for i in range(n_chan)], 
               *[f"gen_j_{i}"        for i in range(n_chan)]]
     if has_var:
-        header.append(*[f"var_gen_j_{i}"    for i in range(n_chan)])
+        header += [f"var_gen_j_{i}"    for i in range(n_chan)]
 
     assert mean_generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
     with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
