@@ -26,6 +26,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name
 
+		has_var = model_kwargs.split_head
+
 		if model_kwargs.variational_kwargs.beta == None:
 			self.training_variational_model = NullVM(-1, -1, (self.model.emb_len_after_xnp, self.model.emb_len_before_decoding))
 			self.validation_variational_model = self.training_variational_model
@@ -54,7 +56,10 @@ class LitDMBN_Trainer(pl.LightningModule):
 				else:
 					self.print_logger.debug("Model successfuly compiled")
 
-		self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
+		if has_var:
+			self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
+		else:
+			self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="mse", variance_type=None)
 
 		self.training_step_outputs = []
 		self.validation_step_outputs = []

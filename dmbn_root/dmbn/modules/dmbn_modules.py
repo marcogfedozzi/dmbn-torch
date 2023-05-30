@@ -358,7 +358,10 @@ class DMBNLoss():
 				
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
-		self.variance_processer     = torch.exp 	if variance_type=="log" 		else torch.nn.functional.softplus
+		
+		if variance_type=="log": 				self.variance_processer = torch.exp 	
+		elif variance_type=="softplus": self.variance_processer = torch.nn.functional.softplus
+		else: 													self.variance_processer = lambda x: x
 
 	def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
 		"""
@@ -449,7 +452,7 @@ class DMBNLoss():
 
 		ch_size = output.shape[1]
 		# size [bt,c,(w,h)]
-		return output, target[:,:ch_size], None
+		return output, None, target[:,:ch_size]
 		
 	
 	@property
