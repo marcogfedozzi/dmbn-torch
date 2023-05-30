@@ -1,9 +1,10 @@
-__all__ = ["FixedVM", "InferenceVM", "NullVM"]
+__all__ = ["FixedVM", "InferenceVM", "NullVM", "get_variational_models"]
 
 def __dir__():
 	return __all__
 
 import torch
+from torch import Tensor
 import torch.nn as nn
 from typing import Dict, List, Union, Tuple, Optional
 from collections import OrderedDict
@@ -13,9 +14,10 @@ from functools import partial
 from abc import ABC, abstractmethod
 
 from dmbn.modules.masking import get_masked_len
+from torch.nn.modules.module import Module
 
 class GenericVM(ABC, nn.Module):
-	def __init__(self, capacity, emb_len, projector_sizes: Tuple[int, int], beta: float=1e-4, batch_first=True) -> None:
+	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True) -> None:
 		super().__init__()
 		#self.capacity = capacity
 		self.register_buffer('capacity', torch.as_tensor(capacity)) # the dimensionality of the variational part, represents the capacity of the net
@@ -26,13 +28,7 @@ class GenericVM(ABC, nn.Module):
 		self.batch_first = batch_first
 		self.emb_len = emb_len
 		
-		self.projector = nn.Sequential(
-			nn.Linear(
-				in_features	=projector_sizes[0]+capacity, 
-				out_features=projector_sizes[1]
-			), 
-			nn.ReLU()
-		)
+		self.projector = projector
 
 	@abstractmethod
 	def forward(self, e: List[torch.Tensor], batch_len) -> torch.Tensor:
@@ -56,6 +52,11 @@ class GenericVM(ABC, nn.Module):
 	def loss(self, pz):
 		pass
 
+class Warmer(ABC):
+	@abstractmethod
+	def warm():
+		pass
+
 
 class FixedVM(GenericVM):
 	def forward(self, e: List[torch.Tensor], _) -> torch.Tensor:
@@ -73,13 +74,17 @@ class FixedVM(GenericVM):
 	
 
 class InferenceVM(GenericVM):
-	def __init__(self, capacity, emb_len, projector_sizes: Tuple[int, int], beta: float = 0.0001) -> None:
-		super().__init__(capacity, emb_len, projector_sizes, beta)
+	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float = 0.0001, batch_first=True) -> None:
+		super().__init__(capacity, emb_len, projector, beta, batch_first)
 
 		self.net = nn.Sequential(
 			nn.Linear(emb_len, 2*capacity),
 			nn.ReLU()
 		)
+
+	def _init_linear_layer_(self):
+		self.net[0].weight.data.normal_(mean=0.0, std=0.1)
+		self.net[0].bias.data.uniform_(from_=-0.1, to_=0.1)
 
 	def forward(self, e: List[torch.Tensor], batch_len) -> torch.Tensor:
 		"""
@@ -109,20 +114,17 @@ class InferenceVM(GenericVM):
 		mu = pz[:,:,:self.capacity]
 		logvar = pz[:,:,self.capacity:]
 
-		return 0.5*self.beta * torch.sum(logvar.exp() - logvar - 1 + mu.pow(2)) 
+		return 0.5*self.beta * torch.sum(logvar.exp() - logvar - 1 + mu.pow(2))
 	
-class NullVM(GenericVM):
+	def warm(self):
+		pass
+	
+class NullVM(GenericVM, Warmer):
 	"""Placeholder net to be used when no Variational representation is desired, without changing the code"""
-	def __init__(self, capacity, emb_len, projector_sizes: Tuple[int, int], beta: float = 0.0001, batch_first=True) -> None:
+	def __init__(self, capacity, emb_len, projector, beta: float = 0.0001, batch_first=True) -> None:
 		nn.Module.__init__(self)
 		
-		self.projector = nn.Sequential(
-			nn.Linear(
-				in_features	=projector_sizes[0], 
-				out_features=projector_sizes[1]
-			), 
-			nn.ReLU()
-		)
+		self.projector = projector
 	
 	def forward(self, _, __) -> Optional[torch.Tensor]:
 		return None
@@ -132,3 +134,60 @@ class NullVM(GenericVM):
 		return self.projector(h)
 	def loss(self, pz):
 		return torch.as_tensor(0.0)
+	def warm(self):
+		pass
+
+class WarmupWrapperVM(GenericVM, Warmer):
+	"""
+	A wrapper class that return the validation model (no training params beside the projector)
+	while still cold (below `warmup` epochs) and the inference model (with learned posterior)
+	afterwards.
+	"""
+
+	def __init__(self, warmup: int, cold_net: GenericVM, hot_net: GenericVM):
+		nn.Module.__init__(self)
+
+		self.warmup = warmup
+		self.register_buffer('counter', torch.as_tensor(0, dtype=torch.int64))
+		self.cold_net = cold_net
+		self.hot_net = hot_net
+		self.frozen = self.counter < self.warmup
+
+		self.net = self.cold_net if self.frozen else self.hot_net
+	
+	@property
+	def hot(self):
+		return self.counter >= self.warmup
+	
+	def warm(self):
+		self.counter += 1
+		if self.frozen and self.hot:
+			self.frozen = False
+			self.net = self.hot_net
+	
+	def forward(self, e: List[Tensor], batch_len) -> Tensor:
+		return self.net.forward(e, batch_len)
+	def sample(self, pz):
+		return self.net.sample(pz)
+	def project(self, h, z):
+		return self.net.project(h, z)
+	def loss(self, pz):
+		return self.net.loss(pz)
+		
+
+###################
+
+def  get_variational_models(capacity, emb_len, projector_sizes: Tuple[int, int], beta: float=1e-4, batch_first=True, warmup=0):
+	projector = nn.Sequential(
+		nn.Linear(
+			in_features	=projector_sizes[0]+capacity, 
+			out_features=projector_sizes[1]
+		), 
+		nn.ReLU()
+	) # shared by the two nets
+
+	inference_net 	= InferenceVM(capacity, emb_len, projector, beta, batch_first)
+	validation_net 	= FixedVM(capacity, emb_len, projector, beta, batch_first)
+
+	return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net
+	#return inference_net, validation_net

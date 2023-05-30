@@ -10,7 +10,7 @@ from dmbn.dataset.dataset import obs_tgt_dict_to, unique_times
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
-from dmbn.variational_model import FixedVM, InferenceVM, NullVM
+from dmbn.variational_model import FixedVM, InferenceVM, NullVM, get_variational_models
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
@@ -31,17 +31,12 @@ class LitDMBN_Trainer(pl.LightningModule):
 			self.validation_variational_model = self.training_variational_model
 			self.get_vm_input = lambda h_obs, _, __: h_obs
 		else:
-			self.training_variational_model = InferenceVM(
+			self.training_variational_model, self.validation_variational_model = get_variational_models(
 				model_kwargs.variational_kwargs.capacity,
 				self.model.emb_len_before_xnp,
 				(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
-				model_kwargs.variational_kwargs.beta
-			)
-			self.validation_variational_model = FixedVM(
-				model_kwargs.variational_kwargs.capacity,
-				self.model.emb_len_before_xnp,
-				(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
-				model_kwargs.variational_kwargs.beta
+				model_kwargs.variational_kwargs.beta,
+				warmup=self.variational_kwargs.warmup
 			)
 			self.get_vm_input = self._get_variational_input_
 
@@ -135,8 +130,6 @@ class LitDMBN_Trainer(pl.LightningModule):
 		return e
 	
 	def forward(self, batch, variational_model) -> Any:
-		#obs_times, tgt_times = unique_times(x['obs_times'], x['tgt_times'], self.device)
-		# observation, target = obs_tgt_dict_to(observation, target, device) ## unneeded in theory
 		
 		e = self.model.encode(batch['observation'], batch['obs_lens'])
 
@@ -188,6 +181,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 			sched.step()
 	
 		self.model.warm()
+		self.training_variational_model.warm()
 		#print(f"######\n{self.model.warmup=} {self.model.counter=} {self.model.hot=}\n######")
 		#print(f"####\n{self.optimizers()[0].optimizer}\n####")
 
