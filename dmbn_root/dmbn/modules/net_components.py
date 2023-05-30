@@ -202,7 +202,7 @@ class FrameDecoder(Decoder):
 							padding="same",
 							dtype=DATA_TYPE_)
 
-			self.layers = self.lc_generator.close_chain((final_conv, out_activation), name=f"{self.name}-end")
+			self.layers = self.lc_generator.close_chain((final_conv, out_activation), name=f"{self.name}-mean")
 		else:
 			self.layers = self.lc_generator.close_chain(final_heads)
 			

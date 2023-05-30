@@ -67,20 +67,28 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 
 	def configure_optimizers(self) -> Any:
-		optimizer = torch.optim.Adam([
-		{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
-		{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())},
-		{'params': (p for m in self.model.variance_layers.values() for p in m.parameters()), 
-   			'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1},
-		],
-		lr=1e-3)
+		has_var = self.model.variance_layers != {}
 
+		pgroups_ = [
+			{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
+			{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())}
+		]
+		trisched_low_ 	= [1e-3, 1e-2]
+		trisched_high_ 	= [1e-3, 1e-4]
+
+		if has_var:
+			pgroups_.append({'params': (p for m in self.model.variance_layers.values() for p in m.parameters()), 
+				'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1})
+			trisched_low_ 	= [1e-3, 1e-3, 1e-9]
+			trisched_high_ 	= [1e-3, 1e-9, 1e-3]
+
+		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
 
 		lr_scheduler = None
 		if IS_PYTORCH_2:
 			# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 			lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
-				[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
+				trisched_low_, trisched_high_,
 				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
 		
 			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs['lr_cycle']}")
@@ -95,7 +103,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 				[milestone]
 			)
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
-
+			
 		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
 
 		if self.variational_kwargs.warmup > 0:
@@ -278,7 +286,8 @@ class PlotCallback(PeriodicCallback):
 			output[-1]['target']["joint"].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
-			savepath=self.fig_save_dir
+			savepath=self.fig_save_dir,
+			has_var=output[-1]['target']["frame"].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
@@ -299,14 +308,16 @@ class PrintCallback(PeriodicCallback):
 		td_tgt = td_tgt.reshape((td_tgt.shape[0], -1))
 		td_gen = td_gen.reshape((td_gen.shape[0], -1))
 
+		has_var = td_gen.shape[0] > 3
+
 		if self.print_logger is None: return
 		self.print_logger.debug(f"mean value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
-				f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
+				f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy() if has_var else 'None'}]" 
 		)
 		self.print_logger.debug(f"max value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
-				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
+				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy() if has_var else 'None'}]"
 		)

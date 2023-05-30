@@ -1,6 +1,6 @@
 name: dmbn
 merged_size: 1024
-split_head: True
+split_head: False
 npf_kwargs: 
   name: CNP
 time_kwargs:

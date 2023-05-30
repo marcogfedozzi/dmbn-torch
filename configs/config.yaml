@@ -25,3 +25,4 @@ dataset:
     _target_: config.Augmentation
   params:
     _target_: config.DatasetParams
+    generate_variance: ${model.split_head}

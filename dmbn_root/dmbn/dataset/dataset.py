@@ -46,8 +46,10 @@ class DMBNDataset(Dataset):
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = list(dataset_params["ppc_size"])
-        self.output_frame_size[0]   *= 2 # double channels for mean+var
-        self.output_ppc_size[0]     *= 2
+        if dataset_params.generate_variance:
+            self.output_frame_size[0]   *= 2 # double channels for mean+var
+            self.output_ppc_size[0]     *= 2
+        # ELSE: the network is not supposed to generate the variance, only the mean signal
 
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
         self.ppc_size = self.time_inserter.get_transformed_size(dataset_params["ppc_size"]) # RGB + Time
