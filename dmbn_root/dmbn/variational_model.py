@@ -6,7 +6,7 @@ def __dir__():
 import torch
 from torch import Tensor
 import torch.nn as nn
-from typing import Dict, List, Union, Tuple, Optional
+from typing import Any, Dict, List, Mapping, Union, Tuple, Optional
 from collections import OrderedDict
 
 import matplotlib.pyplot as plt
@@ -147,13 +147,19 @@ class WarmupWrapperVM(GenericVM, Warmer):
 	def __init__(self, warmup: int, cold_net: GenericVM, hot_net: GenericVM):
 		nn.Module.__init__(self)
 
+
 		self.warmup = warmup
 		self.register_buffer('counter', torch.as_tensor(0, dtype=torch.int64))
 		self.cold_net = cold_net
 		self.hot_net = hot_net
-		self.frozen = self.counter < self.warmup
+		self.register_buffer('frozen', torch.as_tensor(self.counter < self.warmup))
 
-		self.net = self.cold_net if self.frozen else self.hot_net
+		# TODO: modify this to have only a dict to which to point to
+		self.net = None
+		self._set_net_()
+	
+	def _set_net_(self):
+		self.net = self.hot_net if self.hot else self.cold_net
 	
 	@property
 	def hot(self):
@@ -163,7 +169,7 @@ class WarmupWrapperVM(GenericVM, Warmer):
 		self.counter += 1
 		if self.frozen and self.hot:
 			self.frozen = False
-			self.net = self.hot_net
+			self._set_net_()
 	
 	def forward(self, e: List[Tensor], batch_len) -> Tensor:
 		return self.net.forward(e, batch_len)
@@ -173,6 +179,14 @@ class WarmupWrapperVM(GenericVM, Warmer):
 		return self.net.project(h, z)
 	def loss(self, pz):
 		return self.net.loss(pz)
+
+	def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True):
+		print(f"############\n\n{state_dict['net']}\n\n##########")
+		state_dict['net'] = None
+		super().load_state_dict(state_dict, strict)
+
+		self.net = self.hot_net if self.hot else self.cold_net
+
 		
 
 ###################
