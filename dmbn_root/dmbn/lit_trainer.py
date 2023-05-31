@@ -198,9 +198,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 	
 		self.model.warm()
 		self.training_variational_model.warm()
-		#print(f"######\n{self.model.warmup=} {self.model.counter=} {self.model.hot=}\n######")
-		#print(f"####\n{self.optimizers()[0].optimizer}\n####")
-
+	
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
 
@@ -236,15 +234,6 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
-	
-	def on_load_checkpoint(self, checkpoint: Dict[str, Any]) -> None:
-		self.print_logger.debug(f"#######\n{checkpoint['state_dict'].keys()}\n#######")
-		# Tapulling:
-		checkpoint['state_dict']['training_variational_model.net'] = None
-		checkpoint['state_dict']['training_variational_model.net.net.0.weight'] = None
-		checkpoint['state_dict']['training_variational_model.net.net.0.bias'] = None
-		super().on_load_checkpoint(checkpoint)
-		self.training_variational_model._set_net_()
 
 
 class PeriodicCallback(pl.Callback, abc.ABC):

@@ -150,43 +150,24 @@ class WarmupWrapperVM(GenericVM, Warmer):
 
 		self.warmup = warmup
 		self.register_buffer('counter', torch.as_tensor(0, dtype=torch.int64))
-		self.cold_net = cold_net
-		self.hot_net = hot_net
-		self.register_buffer('frozen', torch.as_tensor(self.counter < self.warmup))
 
-		# TODO: modify this to have only a dict to which to point to
-		self.net = None
-		self._set_net_()
-	
-	def _set_net_(self):
-		self.net = self.hot_net if self.hot else self.cold_net
+		self.nets = nn.ModuleDict({'cold': cold_net, 'hot': hot_net})
 	
 	@property
-	def hot(self):
-		return self.counter >= self.warmup
+	def temperature(self):
+		return 'hot' if self.counter >= self.warmup else 'cold'
 	
 	def warm(self):
 		self.counter += 1
-		if self.frozen and self.hot:
-			self.frozen = False
-			self._set_net_()
 	
 	def forward(self, e: List[Tensor], batch_len) -> Tensor:
-		return self.net.forward(e, batch_len)
+		return self.nets[self.temperature].forward(e, batch_len)
 	def sample(self, pz):
-		return self.net.sample(pz)
+		return self.nets[self.temperature].sample(pz)
 	def project(self, h, z):
-		return self.net.project(h, z)
+		return self.nets[self.temperature].project(h, z)
 	def loss(self, pz):
-		return self.net.loss(pz)
-
-	def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True):
-		print(f"############\n\n{state_dict['net']}\n\n##########")
-		state_dict['net'] = None
-		super().load_state_dict(state_dict, strict)
-
-		self.net = self.hot_net if self.hot else self.cold_net
-
+		return self.nets[self.temperature].loss(pz)
 		
 
 ###################
