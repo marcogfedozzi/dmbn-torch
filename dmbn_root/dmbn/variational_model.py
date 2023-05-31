@@ -74,12 +74,13 @@ class FixedVM(GenericVM):
 	
 
 class InferenceVM(GenericVM):
-	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float = 0.0001, batch_first=True) -> None:
+	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
 		super().__init__(capacity, emb_len, projector, beta, batch_first)
 
 		self.net = nn.Sequential(
-			nn.Linear(emb_len, 2*capacity),
-			nn.ReLU()
+			nn.Linear(emb_len, hidden_len),
+			nn.ReLU(),
+			nn.Linear(hidden_len, 2*capacity),
 		)
 
 	def _init_linear_layer_(self):
