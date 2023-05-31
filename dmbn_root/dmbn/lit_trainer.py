@@ -16,12 +16,12 @@ import abc
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
 class LitDMBN_Trainer(pl.LightningModule):
-	def __init__(self, model_kwargs, train_kwargs, logger) -> None:
+	def __init__(self, model_kwargs, train_kwargs, print_logger) -> None:
 		super().__init__()
 		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
 		self.variational_kwargs = model_kwargs.variational_kwargs
-		self.print_logger = logger
+		self.print_logger = print_logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		#self.print_logger.debug(f"#############\n{model}\n#############")
@@ -179,11 +179,11 @@ class LitDMBN_Trainer(pl.LightningModule):
 		for opt in opts:
 			opt.step()
 
-		self.log("train_nllloss_loss", 	nllloss, 		on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		self.log("train_loss", 					loss, 			on_step=False, on_epoch=True, prog_bar=True,  logger=True)
+		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
-		preds = {'y_hat': y_hat}
+		preds = {'y_hat': y_hat, 'pz': pz}
 		preds.update(batch)
 		self.training_step_outputs.append(preds)
 
@@ -198,6 +198,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 	
 		self.model.warm()
 		self.training_variational_model.warm()
+
+		
 	
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
@@ -327,3 +329,44 @@ class PrintCallback(PeriodicCallback):
 				f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
 				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy() if has_var else 'None'}]"
 		)
+
+class LogEmbeddingCallback(PeriodicCallback):
+	def __init__(self, period, logger):
+		super().__init__(period)
+		self.logger = logger.experiment
+	
+	def _func_(self, _, epoch, output):
+		""""""
+
+		time_lens_ = output[-1]['tgt_lens'].cpu()
+
+		tgt_times_, ind = torch.sort(output[-1]['tgt_times'].cpu(), dim=1, descending=True)
+		#print(f"#####\n{ind=}{tgt_times_=}\n#####")
+
+		out_imgs_ 	= output[-1]['target']['frame'][:,:].cpu()
+		#print(f"#####\n{out_imgs_[:,:,3,0,0]=}\n#####")
+
+		out_imgs_ 	= out_imgs_.view(-1, *list(out_imgs_.shape[2:]))
+		indexes_ 	= torch.arange(0, time_lens_.shape[0])*max(time_lens_)+ind[:,0]
+		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
+
+		#print(f"#####\n{indexes_=}\n#####")
+
+		out_imgs_ = torch.index_select(
+				out_imgs_, 0, indexes_
+			).squeeze(1)
+		
+		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
+	
+		#print(f"####\n{output[-1]['target']['frame'].shape=}{out_imgs_.shape=}{output[-1]['tgt_lens']=}\n####")
+
+		self.logger.add_embedding(
+			mat=output[-1]['pz'].squeeze(1),
+			metadata=output[-1]['label'],
+			label_img=out_imgs_[:,:3],
+			global_step=epoch,
+			tag='latent'
+		)
+	
+	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		pass

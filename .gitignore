@@ -34,7 +34,7 @@ graph_renders/
 
 # Training results
 
-#**/results
+**/results
 
 # Un-ignore best results
 

@@ -126,6 +126,7 @@ class Model:
 @dataclass
 class Training:
     _target_: str = '__main__.Training'
+    min_epochs: int = 0
     epochs: int = 10000
     warmup: int = 0
     checkpoints: Dict[str, int] = field(default_factory=lambda: {})
