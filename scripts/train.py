@@ -10,12 +10,13 @@ from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import ModelCheckpoint, StochasticWeightAveraging
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.loggers import TensorBoardLogger
+from lightning import Fabric
 
 from dmbn.dataset.dataset import get_dataloaders
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.lit_trainer import LitDMBN_Trainer, PlotCallback, PrintCallback,LogEmbeddingCallback
+from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
 from config import InstanceConfig
 from omegaconf import OmegaConf
 from config import hydra_instantiate
@@ -26,8 +27,9 @@ import os
 import warnings
 warnings.simplefilter('ignore', UserWarning) # Warning due to pytorch 2.0.0 transformer implementation
 
+fabric = Fabric(precision='bf16-mixed')
 
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+#device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 #torch.autograd.set_detect_anomaly(True)
 
 torch.set_default_dtype(torch.float32)
@@ -35,7 +37,7 @@ torch.set_default_tensor_type(torch.FloatTensor)
 
 torch.backends.cudnn.benchmark = True # see [1] 
 
-print(f"TORCH device {device}")
+#print(f"TORCH device {device}")
 
 logging.basicConfig()
 print_logger = logging.getLogger('train')
@@ -76,17 +78,18 @@ def main(cfg: InstanceConfig):
 
 	MODEL_SAVE_DIR 	= to_absolute_path(f"results/{args.model.name}/models")
 	FIG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}/images")
-	LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}/logs")
+	LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}")
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
 	os.makedirs(LOG_SAVE_PATH, exist_ok=True)
 
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
 
-	model = LitDMBN_Trainer(args.model, args.train, print_logger)
+	model = LitDMBN(args.model, args.train, print_logger)
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, print_logger),
+			#LogGraph(tb_logger, test_dl),
 			EarlyStopping(monitor="valid_loss", mode="min"),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
