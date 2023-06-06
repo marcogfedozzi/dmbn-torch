@@ -89,8 +89,8 @@ def main(cfg: InstanceConfig):
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, print_logger),
-			#LogGraph(tb_logger, test_dl),
 			EarlyStopping(monitor="valid_loss", mode="min"),
+			#LogGraph(tb_logger, test_dl),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
@@ -105,7 +105,10 @@ def main(cfg: InstanceConfig):
 			)
 		)
 	
-	if args.train.checkpoints.get('log_embeddings', None) is not None:
+	if args.train.checkpoints.get('log_embeddings', None) is not None \
+		and \
+		args.train.checkpoints.log_embeddings > 0:
+		
 		callbacks.append(LogEmbeddingCallback(
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)

@@ -127,10 +127,10 @@ class NullVM(GenericVM, Warmer):
 		
 		self.projector = projector
 	
-	def forward(self, _, __) -> Optional[torch.Tensor]:
-		return None
+	def forward(self, _, __) -> torch.Tensor:
+		return torch.empty(0,0)
 	def sample(self, _):
-		return None
+		return torch.empty(0,0)
 	def project(self, h, _):
 		return self.projector(h)
 	def loss(self, pz):

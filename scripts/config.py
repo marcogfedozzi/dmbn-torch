@@ -129,7 +129,7 @@ class Training:
     min_epochs: int = 0
     epochs: int = 10000
     warmup: int = 0
-    checkpoints: Dict[str, int] = field(default_factory=lambda: {})
+    checkpoints: Dict[str, Optional[int]] = field(default_factory=lambda: {})
     lr_cycle: int | None = None
     load: bool = False
     batch: int = 4

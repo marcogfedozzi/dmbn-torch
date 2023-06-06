@@ -342,9 +342,9 @@ class LogEmbeddingCallback(PeriodicCallback):
 		"""
 
 		out_imgs_list_ 	= []
-		mat_list_d_ 			= []
-		mat_list_s_ 			= []
-		labels_list_ 		= []
+		mat_list_d_ 	= []
+		mat_list_s_ 	= []
+		labels_list_ 	= []
 
 		for out in output: # for is slow, but necessary given the different sizes of each time sequence
 
@@ -371,10 +371,10 @@ class LogEmbeddingCallback(PeriodicCallback):
 
 			labels_list_+=out['label'].tolist()
 			
-		mat_d 			= torch.cat(mat_list_d_)
-		mat_s 			= torch.cat(mat_list_s_)
 		metadata	= labels_list_
-		label_img = torch.cat(out_imgs_list_)[:,:3]
+		mat_d 		= torch.cat(mat_list_d_)
+		mat_s 		= torch.cat(mat_list_s_)
+		label_img 	= torch.cat(out_imgs_list_)[:,:3]
 		
 		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
 	
