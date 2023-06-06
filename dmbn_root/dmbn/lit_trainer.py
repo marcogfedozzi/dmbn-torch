@@ -23,7 +23,7 @@ class LitDMBN(pl.LightningModule):
 		self.print_logger = print_logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
-		#self.print_logger.debug(f"#############\n{model}\n#############")
+		self.print_logger.debug(f"#############\n{model}\n#############")
 		self.name = self.model.name
 
 		has_var = model_kwargs.split_head
@@ -169,6 +169,7 @@ class LitDMBN(pl.LightningModule):
 
 		y_hat, pz, z = self(batch, variational_model=self.training_variational_model)
 
+
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
 		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 		kldivloss = self.training_variational_model.loss(pz)
@@ -249,6 +250,9 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		if trainer.current_epoch - self.next_step['train'] < 0: return
 		self.next_step['train'] += self.period
 
+		if len(pl_module.training_step_outputs) == 0: 
+			return
+
 		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
 
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
@@ -256,6 +260,9 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		
 		if trainer.current_epoch - self.next_step['valid'] < 0: return
 		self.next_step['valid'] += self.period
+		
+		if len(pl_module.validation_step_outputs) == 0: 
+			return
 
 		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)	
 
@@ -274,9 +281,6 @@ class PlotCallback(PeriodicCallback):
 	
 	def _func_(self, prefix, epoch, output):
 		"""Plot"""
-
-		if len(output) == 0: 
-			return
 
 		plot_observed_target_generated(
 			output[-1]['observation']["frame"].detach().clone(),
@@ -304,9 +308,6 @@ class PrintCallback(PeriodicCallback):
 	
 	def _func_(self, _, __, output):
 		"""Print"""
-
-		if len(output) == 0: 
-			return
 
 		idx = expand_time_indexes(output[-1]['tgt_lens'], output[-1]['target']["frame"].shape[1], output[-1]['target']["frame"].device)
 		td_tgt = reshape_padded_td(output[-1]['target']["frame"], idx).permute((1, 0, 2, 3))
