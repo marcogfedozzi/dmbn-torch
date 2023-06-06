@@ -63,6 +63,7 @@ def main(cfg: InstanceConfig):
 	(frame_size, joint_size) = datamodule.get_input_sizes() 
 	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
 	
+
 	args.model.update(
 		{
 			'frame_size': frame_size, 'joint_size': joint_size, 

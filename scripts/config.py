@@ -136,6 +136,11 @@ class InstanceConfig:
     model:      Model       = field(default_factory=Model)
     dataset:    Dataset     = field(default_factory=Dataset)
 
+    def __post_init__(self):
+        # If has variational path do not generate variance
+        print("GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG")
+        self.dataset.params.generate_variance = self.model.variational_kwargs.beta is None
+
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)
 

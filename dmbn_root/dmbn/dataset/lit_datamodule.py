@@ -31,6 +31,8 @@ class LitDMBNDataModule(pl.LightningDataModule):
 
         self.output_frame_size  = list(dataset_params.frame_size)
         self.output_ppc_size    = list(dataset_params.ppc_size)
+
+
         if dataset_params.generate_variance:
             self.output_frame_size[0]   *= 2 # double channels for mean+var
             self.output_ppc_size[0]     *= 2

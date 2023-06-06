@@ -97,7 +97,7 @@ class LitDMBN(pl.LightningModule):
 				trisched_low_, trisched_high_,
 				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
 		
-			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs['lr_cycle']}")
+			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs.lr_cycle}")
 		
 		if self.train_kwargs.lr_slow_start > 0:
 			milestone = int(self.train_kwargs.lr_slow_start)
@@ -294,7 +294,7 @@ class PlotCallback(PeriodicCallback):
 			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir,
-			has_var=output[-1]['target']["frame"].shape[-3]>3
+			has_var=output[-1]['y_hat']["frame"].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
