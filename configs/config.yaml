@@ -9,7 +9,7 @@ defaults:
 model:
   time_kwargs:
     _target_: config.Time
-    time_encoding:  ${dataset.augmentation.time_inserter}
+    time_encoding:  ${dataset.augmentation.time_inserter
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
@@ -23,6 +23,7 @@ train:
 dataset:
   augmentation:
     _target_: config.Augmentation
+    time_inserter: ${model.time_kwargs.time_encoding}
   params:
     _target_: config.DatasetParams
     generate_variance: ${model.split_head}
