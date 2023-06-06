@@ -10,21 +10,6 @@ import inspect
 from omegaconf import OmegaConf, DictConfig, MISSING
 from typing import Any
 
-from dmbn.utils import save_checkpoint, print_stats, valid_checkpoint, plot_frames_save_joints
-
-class CHECKPOINTS(Enum):
-    SAVE    = auto()
-    PRINT   = auto()
-    PLOT    = auto()
-    VALID   = auto()
-
-CP_DICT = {
-    CHECKPOINTS.SAVE:   [save_checkpoint,],
-    CHECKPOINTS.PRINT:  [print_stats,],
-    CHECKPOINTS.PLOT:   [plot_frames_save_joints],
-    CHECKPOINTS.VALID:  [valid_checkpoint,]
-}
-
 _emb_activations = {
 	'soft':     nn.Tanh,
 	'tanh':     nn.Tanh,
@@ -93,8 +78,9 @@ class DatasetParams:
     frame_std: 	tuple
     ppc_mean:   tuple
     ppc_std: 	tuple
-    ppc_pattern_name: str # pattern for the name of the csv file containing ppc data
-    generate_variance: bool = True
+    ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
+    generate_variance:  bool = True
+    modality_names:     Tuple[str] = field(default_factory=lambda: ())
     _target_:   str = '__main__.DatasetParams'
 
 @dataclass

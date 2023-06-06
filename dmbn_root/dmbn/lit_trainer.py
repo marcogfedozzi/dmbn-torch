@@ -6,11 +6,10 @@ import lightning.pytorch as pl
 import logging
 
 from dmbn.modules.dmbn_modules import DMBNLoss
-from dmbn.dataset.dataset import obs_tgt_dict_to, unique_times
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
-from dmbn.variational_model import FixedVM, InferenceVM, NullVM, get_variational_models
+from dmbn.variational_model import get_variational_models
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2

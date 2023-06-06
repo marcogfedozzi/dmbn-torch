@@ -206,4 +206,10 @@ class TransformGetter():
 		else:
 			raise ValueError(f"Unknown {time_aug_type=}")
 
-		return frame_t, sequence_t, ppc_t, input_t, obs_tgt_splitter_t, time_aug_t, time_inserter_t
+		return {"frame_transform": 				frame_t, 
+	  			"sequence_transform": 			sequence_t, 
+				"ppc_sequence_transform": 		ppc_t, 
+				"input_transform": 				input_t, 
+				"observation_target_splitter": 	obs_tgt_splitter_t, 
+				"delta_time_generator": 		time_aug_t, 
+				"time_inserter": 				time_inserter_t}

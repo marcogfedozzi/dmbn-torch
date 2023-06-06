@@ -12,11 +12,12 @@ from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
-from dmbn.dataset.dataset import get_dataloaders
+from dmbn.dataset.lit_datamodule import LitDMBNDataModule
+from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
+
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
 from config import InstanceConfig
 from omegaconf import OmegaConf
 from config import hydra_instantiate
@@ -29,15 +30,7 @@ warnings.simplefilter('ignore', UserWarning) # Warning due to pytorch 2.0.0 tran
 
 fabric = Fabric(precision='bf16-mixed')
 
-#device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-#torch.autograd.set_detect_anomaly(True)
-
-torch.set_default_dtype(torch.float32)
-torch.set_default_tensor_type(torch.FloatTensor)
-
 torch.backends.cudnn.benchmark = True # see [1] 
-
-#print(f"TORCH device {device}")
 
 logging.basicConfig()
 print_logger = logging.getLogger('train')
@@ -59,15 +52,16 @@ def main(cfg: InstanceConfig):
 
 	print_logger.info(f"PyTorch version: {torch.__version__}")
 
-
-	print(os.getcwd())
-
-	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-			dataset_params=args.dataset.params,
-			dataset_augmentation=args.dataset.augmentation,
-			batch_size=args.train.batch,
-			mod_names=("frame", "joint"), 
-			num_workers=8, data_rel=get_original_cwd())
+	data = LitDMBNDataModule(
+		args.dataset.params, 
+		args.dataset.augmentation, 
+		data_rel=get_original_cwd(), 
+		num_workers=8,
+		batch_size=args.train.batch
+	)
+	
+	(frame_size, joint_size) = data.get_input_sizes() 
+	(output_frame_size, output_joint_size) = data.get_output_sizes()
 	
 	args.model.update(
 		{
@@ -105,7 +99,9 @@ def main(cfg: InstanceConfig):
 			)
 		)
 	
-	if args.train.checkpoints.get('log_embeddings', None) is not None \
+	if 	args.model.variational_kwargs.beta is not None \
+		and \
+		args.train.checkpoints.get('log_embeddings', None) is not None \
 		and \
 		args.train.checkpoints.log_embeddings > 0:
 		
@@ -134,13 +130,11 @@ def main(cfg: InstanceConfig):
 	else:
 		ckpt_path = None
 	
-	trainer.fit(model, train_dl, valid_dl, ckpt_path=ckpt_path)
+	trainer.fit(model, data, ckpt_path=ckpt_path)
 
 
-	epoch_cumloss = trainer.test(model, test_dl)
+	epoch_cumloss = trainer.test(model, data)
 	print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 
 if __name__=='__main__':
 	main()
-
-
