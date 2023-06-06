@@ -29,18 +29,17 @@ class LitDMBN(pl.LightningModule):
 
 		has_var = model_kwargs.split_head
 
+		self.training_variational_model, self.validation_variational_model = get_variational_models(
+			model_kwargs.variational_kwargs.capacity,
+			self.model.emb_len_before_xnp,
+			(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
+			model_kwargs.variational_kwargs.beta,
+			warmup=self.variational_kwargs.warmup
+		)
+
 		if model_kwargs.variational_kwargs.beta == None:
-			self.training_variational_model = NullVM(-1, -1, (self.model.emb_len_after_xnp, self.model.emb_len_before_decoding))
-			self.validation_variational_model = self.training_variational_model
 			self.get_vm_input = lambda h_obs, _, __: h_obs
 		else:
-			self.training_variational_model, self.validation_variational_model = get_variational_models(
-				model_kwargs.variational_kwargs.capacity,
-				self.model.emb_len_before_xnp,
-				(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
-				model_kwargs.variational_kwargs.beta,
-				warmup=self.variational_kwargs.warmup
-			)
 			self.get_vm_input = self._get_variational_input_
 		
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
@@ -113,6 +112,7 @@ class LitDMBN(pl.LightningModule):
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
 			
 		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
+
 
 		if self.variational_kwargs.warmup > 0:
 			wm_ = self.variational_kwargs.warmup

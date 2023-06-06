@@ -174,6 +174,12 @@ class WarmupWrapperVM(GenericVM, Warmer):
 ###################
 
 def  get_variational_models(capacity, emb_len, projector_sizes: Tuple[int, int], beta: float=1e-4, batch_first=True, warmup=0):
+
+	if beta == None:
+		projector = projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
+		net = NullVM(-1, -1, projector, batch_first=batch_first)
+		return net, net
+
 	projector = nn.Sequential(
 		nn.Linear(
 			in_features	=projector_sizes[0]+capacity, 
