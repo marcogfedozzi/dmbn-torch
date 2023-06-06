@@ -52,7 +52,7 @@ def main(cfg: InstanceConfig):
 
 	print_logger.info(f"PyTorch version: {torch.__version__}")
 
-	data = LitDMBNDataModule(
+	datamodule = LitDMBNDataModule(
 		args.dataset.params, 
 		args.dataset.augmentation, 
 		data_rel=get_original_cwd(), 
@@ -60,8 +60,8 @@ def main(cfg: InstanceConfig):
 		batch_size=args.train.batch
 	)
 	
-	(frame_size, joint_size) = data.get_input_sizes() 
-	(output_frame_size, output_joint_size) = data.get_output_sizes()
+	(frame_size, joint_size) = datamodule.get_input_sizes() 
+	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
 	
 	args.model.update(
 		{
@@ -130,10 +130,10 @@ def main(cfg: InstanceConfig):
 	else:
 		ckpt_path = None
 	
-	trainer.fit(model, data, ckpt_path=ckpt_path)
+	trainer.fit(model, datamodule, ckpt_path=ckpt_path)
 
 
-	epoch_cumloss = trainer.test(model, data)
+	epoch_cumloss = trainer.test(model, datamodule)
 	print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 
 if __name__=='__main__':

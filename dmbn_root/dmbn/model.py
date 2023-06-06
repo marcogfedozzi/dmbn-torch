@@ -195,8 +195,8 @@ class DMBN(nn.Module):
 		
 		self._gradnone_variance_layers_()
 	
-	def set_extra_state(self, state):
-		# freeze if needed, after properly initializing
-		# the counter 
-		if not self.hot:    self.freeze_variance_layers()
-		else:               self.unfreeze_variance_layers()
+	#def set_extra_state(self, state):
+	#	# freeze if needed, after properly initializing
+	#	# the counter 
+	#	if not self.hot:    self.freeze_variance_layers()
+	#	else:               self.unfreeze_variance_layers()
