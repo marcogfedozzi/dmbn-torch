@@ -16,6 +16,11 @@ from abc import ABC, abstractmethod
 from dmbn.modules.masking import get_masked_len
 from torch.nn.modules.module import Module
 
+from dmbn.modules.net_components import SetRepresenter, FrameEncoder, JointEncoder
+from dmbn.modules.utils import (
+	GroupNormSequenceGenerator, DropoutSequenceGenerator,BatchNormSequenceGenerator
+)
+
 class GenericVM(ABC, nn.Module):
 	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True) -> None:
 		super().__init__()
@@ -71,39 +76,21 @@ class FixedVM(GenericVM):
 	
 	def loss(self, pz):
 		return torch.as_tensor(0.0)
-	
 
-class InferenceVM(GenericVM):
-	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
+class InferenceVM(GenericVM, ABC):
+	def __init__(self, capacity, emb_len, input_channels, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
 		super().__init__(capacity, emb_len, projector, beta, batch_first)
 
 		self.net = nn.Sequential(
 			nn.Linear(emb_len, hidden_len),
 			nn.ReLU(),
-			nn.Linear(hidden_len, 2*capacity),
+			nn.Linear(hidden_len, 2*capacity)
 		)
-
+	
 	def _init_linear_layer_(self):
 		self.net[0].weight.data.normal_(mean=0.0, std=0.1)
 		self.net[0].bias.data.uniform_(from_=-0.1, to_=0.1)
-
-	def forward(self, e: List[torch.Tensor], batch_len) -> torch.Tensor:
-		"""
-		Find the representative element of the observation set as the mean one, then
-		project it in order to find the distribution of z.
-		Warn: the input e should be the set of *target* elements, as this net is used
-		only at training time to model the dependency on the variational part.
-		"""
-
-		e = torch.cat(e, dim=1)
-		mask = get_masked_len(e, batch_len, self.batch_first, full=True).to(device=e.device)
-
-		e_mean = e.masked_fill(~mask, torch.nan).nanmean(dim=1, keepdim=True)
-
-		pz = self.net(e_mean)
-
-		return pz
-
+	
 	def sample(self, pz):
 		mu = pz[:,:,:self.capacity]
 		logvar = pz[:,:,self.capacity:]
@@ -119,6 +106,83 @@ class InferenceVM(GenericVM):
 	
 	def warm(self):
 		pass
+
+	@abstractmethod
+	def _prepare_input_(self, e, batch_len):
+		pass
+
+	def forward(self, e: List[torch.Tensor], batch_len) -> torch.Tensor:
+		"""
+		Find the representative element of the observation set as the mean one, then
+		project it in order to find the distribution of z.
+		Warn: the input e should be the set of *target* elements, as this net is used
+		only at training time to model the dependency on the variational part.
+		"""
+
+		e = self._prepare_input_(e, batch_len)
+
+		# e = torch.cat(e, dim=1)
+		mask = get_masked_len(e, batch_len, self.batch_first, full=True).to(device=e.device)
+
+		e_mean = e.masked_fill(~mask, torch.nan).nanmean(dim=1, keepdim=True)
+
+		pz = self.net(e_mean)
+
+		return pz
+
+
+class DeepInferenceVM(InferenceVM):
+	def __init__(self, capacity, emb_len, input_channels, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
+		super().__init__(capacity, emb_len, input_channels, projector, beta, batch_first)
+
+		self.input_channels = input_channels
+
+		enc_conv_channels = (self.input_channels[0], 32, 64) # small net
+		enc_pool_kernel_size = (8,8)
+		enc_conv_kernel_size = (3,3)
+
+		proj_size = enc_conv_channels[-1]
+		pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+		
+		# First version: predict only using image information
+		self.encoder = SetRepresenter(
+				FrameEncoder(
+					f"variational-encoder",
+					self.input_channels[0], emb_len,
+					enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
+					conv_layer_params={"bias":False},
+					pre_linear=(DropoutSequenceGenerator(2, enc_conv_channels[:-1]),),
+					pre_activation=(GroupNormSequenceGenerator(enc_conv_channels[1:]),),
+					proj_size=proj_size,
+					pre_flattener=pre_flattener
+				),
+				batch_first=True
+		)
+
+		#enc_fcn_features = (self.input_sizes[0], 32, 64)
+		#SetRepresenter(
+		#module=JointEncoder(
+		#	f"variational-encoder",
+		#	self.input_size, self.embedding_size,
+		#	enc_fcn_features, 
+		#	linear_layer_params={"bias":False},
+		#	pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
+		#	pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
+		#),
+		#batch_first=True
+		#)
+	
+	def _prepare_input_(self, e, batch_len):
+		return self.encoder(e[0], batch_len)
+
+
+class ShallowInferenceVM(InferenceVM):
+	def __init__(self, capacity, emb_len, input_channels, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
+		super().__init__(capacity, emb_len, input_channels, projector, beta, batch_first)
+	
+	def _prepare_input_(self, e, _):
+		return torch.cat(e, dim=1)
+
 	
 class NullVM(GenericVM, Warmer):
 	"""Placeholder net to be used when no Variational representation is desired, without changing the code"""
@@ -173,7 +237,11 @@ class WarmupWrapperVM(GenericVM, Warmer):
 
 ###################
 
-def  get_variational_models(capacity, emb_len, projector_sizes: Tuple[int, int], beta: float=1e-4, batch_first=True, warmup=0):
+def  get_variational_models(capacity, emb_len,
+			    input_channels: Tuple[torch.Tensor],
+				projector_sizes: Tuple[int, int],
+				beta: float=1e-4, deep=False,
+				batch_first=True, warmup=0):
 
 	if beta == None:
 		projector = projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
@@ -188,7 +256,9 @@ def  get_variational_models(capacity, emb_len, projector_sizes: Tuple[int, int],
 		nn.ReLU()
 	) # shared by the two nets
 
-	inference_net 	= InferenceVM(capacity, emb_len, projector, beta, batch_first)
+	XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
+
+	inference_net 	= XInferenceVM(capacity, emb_len, input_channels, projector, beta, batch_first)
 	validation_net 	= FixedVM(capacity, emb_len, projector, beta, batch_first)
 
 	return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net

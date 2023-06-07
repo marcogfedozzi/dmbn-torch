@@ -23,7 +23,6 @@ class LitDMBN(pl.LightningModule):
 		self.print_logger = print_logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
-		self.print_logger.debug(f"#############\n{model}\n#############")
 		self.name = self.model.name
 
 		has_var = model_kwargs.split_head
@@ -31,15 +30,20 @@ class LitDMBN(pl.LightningModule):
 		self.training_variational_model, self.validation_variational_model = get_variational_models(
 			model_kwargs.variational_kwargs.capacity,
 			self.model.emb_len_before_xnp,
+			(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
 			(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
-			model_kwargs.variational_kwargs.beta,
+			beta=model_kwargs.variational_kwargs.beta,
+			deep=model_kwargs.variational_kwargs.deep,
 			warmup=self.variational_kwargs.warmup
 		)
 
 		if model_kwargs.variational_kwargs.beta == None:
 			self.get_vm_input = lambda h_obs, _, __: h_obs
-		else:
+		elif model_kwargs.variational_kwargs.deep==False:
 			self.get_vm_input = self._get_variational_input_
+		else:
+			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
+
 		
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
@@ -68,6 +72,8 @@ class LitDMBN(pl.LightningModule):
 		self.context = {"time": None}
 
 		self.automatic_optimization = False
+
+		self.print_logger.debug(f"#############\n{model}\n#############\n{self.training_variational_model}\n#############")
 
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
