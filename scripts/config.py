@@ -80,7 +80,7 @@ class DatasetParams:
     ppc_std: 	tuple
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
     generate_variance:  bool = True
-    modality_names:     Tuple[str] = field(default_factory=lambda: ())
+    modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     _target_:   str = '__main__.DatasetParams'
 
 @dataclass

@@ -427,7 +427,7 @@ class DMBNLoss(nn.Module):
 		"""Excplicit call to step allows either sample- or batch-referred warmup"""
 		self.counter += 1
 	
-	def load_state_dict(self, state_dict):
+	def set_extra_state(self, state_dict):
 		"""
 		Given the possible warmup, this element is stateful and needs
 		therefore to be saved and restored.
@@ -477,7 +477,7 @@ class DMBNLoss(nn.Module):
 	def hot(self):
 		return self.counter > self.warmup
 
-	def state_dict(self):
+	def get_extra_state(self):
 		return {
 			"criterion_type": 		self.criterion_type,
 			"over_batch_time_op": self.over_batch_time_op_,

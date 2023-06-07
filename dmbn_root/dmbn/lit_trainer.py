@@ -44,7 +44,6 @@ class LitDMBN(pl.LightningModule):
 		else:
 			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
 
-		
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
 		if IS_PYTORCH_2:
@@ -68,7 +67,7 @@ class LitDMBN(pl.LightningModule):
 			)
 		else:
 			self.criterion = DMBNLoss(
-				weights={'frame':1.0, 'joint':1.0}, criterion_type="perceptualloss", 
+				weights={'frame':1.0, 'joint':1.0}, criterion_type="mse", #"perceptualloss", 
 				variance_type=None, modalities=modalities
 			)
 
