@@ -15,7 +15,7 @@ import abc
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
 class LitDMBN(pl.LightningModule):
-	def __init__(self, model_kwargs, train_kwargs, print_logger) -> None:
+	def __init__(self, model_kwargs, train_kwargs, print_logger, modalities=('frame', 'joint')) -> None:
 		super().__init__()
 		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
@@ -62,9 +62,16 @@ class LitDMBN(pl.LightningModule):
 					self.print_logger.debug("Model successfuly compiled")
 
 		if has_var:
-			self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
+			self.criterion = DMBNLoss(
+				weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", 
+				beta=0.5, variance_type="log", modalities=modalities
+			)
 		else:
-			self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="mse", variance_type=None)
+			self.criterion = DMBNLoss(
+				weights={'frame':1.0, 'joint':1.0}, criterion_type="perceptualloss", 
+				variance_type=None, modalities=modalities
+			)
+
 
 		self.training_step_outputs = []
 		self.validation_step_outputs = []
@@ -79,6 +86,7 @@ class LitDMBN(pl.LightningModule):
 
 
 	def configure_optimizers(self) -> Any:
+
 		has_var = self.model.variance_layers != {}
 
 		pgroups_ = [
@@ -167,7 +175,6 @@ class LitDMBN(pl.LightningModule):
 		return self.model.decode(hz, batch['tgt_lens']), pz, z
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
-
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
 		opts = self.optimizers()
 		for opt in opts:
@@ -214,6 +221,7 @@ class LitDMBN(pl.LightningModule):
 		return super().on_validation_start()
 
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
+
 
 		# in validation the variational model simply samples from unitary Normal distribution
 

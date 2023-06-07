@@ -79,7 +79,7 @@ def main(cfg: InstanceConfig):
 
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
 
-	model = LitDMBN(args.model, args.train, print_logger)
+	model = LitDMBN(args.model, args.train, print_logger, modalities=args.dataset.params.modality_names)
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
