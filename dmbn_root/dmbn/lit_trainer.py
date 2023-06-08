@@ -138,6 +138,8 @@ class LitDMBN(pl.LightningModule):
 				],
 				v_milestones
 			)
+		else:
+			variational_lr_scheduler = torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
 		
 		return [optimizer, variational_optimizer], [lr_scheduler, variational_lr_scheduler]
 
