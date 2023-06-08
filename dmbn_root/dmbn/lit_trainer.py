@@ -290,7 +290,6 @@ class PlotCallback(PeriodicCallback):
 	
 	def _func_(self, prefix, epoch, output):
 		"""Plot"""
-
 		plot_observed_target_generated(
 			output[-1]['observation']["frame"].detach().clone(),
 			output[-1]['y_hat']["frame"].detach().clone(),

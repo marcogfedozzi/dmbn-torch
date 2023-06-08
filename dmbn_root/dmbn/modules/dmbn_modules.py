@@ -348,7 +348,6 @@ class WrapLPIPSLoss(nn.Module):
 		self.lossnet = lpips.LPIPS(net='alex')
 
 	def forward(self, in0, in1, _):
-		print()
 		return self.lossnet.forward(in0, in1, False, True)
 
 class DMBNLoss(nn.Module):

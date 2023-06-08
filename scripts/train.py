@@ -27,6 +27,7 @@ import os
 
 import warnings
 warnings.simplefilter('ignore', UserWarning) # Warning due to pytorch 2.0.0 transformer implementation
+warnings.filterwarnings("ignore", module="matplotlib")
 
 fabric = Fabric(precision='bf16-mixed')
 
@@ -110,10 +111,6 @@ def main(cfg: InstanceConfig):
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)
 
-	enable_progress_bar = True
-	if args.train.loss == "perceptualloss": # FIX: Progress Bar incorrect behavior with perceptual loss ent
-		enable_progress_bar = False
-
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
@@ -127,8 +124,7 @@ def main(cfg: InstanceConfig):
 			),
 		max_epochs=args.train.epochs,
 		logger=tb_logger,
-		enable_progress_bar=enable_progress_bar,
-		profiler="simple"
+		#profiler="simple"
 	)
 
 		
