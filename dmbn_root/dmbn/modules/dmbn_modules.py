@@ -370,16 +370,13 @@ class DMBNLoss(nn.Module):
 		self.get_t 					= None
 		self.modalities				= modalities
 
-		self.criterion: nn.ModuleDict
-
-		self._init_criterion_(self.criterion_type, self.beta)
 				
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
+
+		self.criterion 				= self._init_criterion_(self.criterion_type, self.beta)
+		self.variance_processer 	= self._init_variance_processor_(variance_type, criterion_type)
 		
-		if variance_type=="log": 				self.variance_processer = torch.exp 	
-		elif variance_type=="softplus": self.variance_processer = torch.nn.functional.softplus
-		else: 													self.variance_processer = lambda x: x
 
 	def forward(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
 		"""
@@ -505,7 +502,15 @@ class DMBNLoss(nn.Module):
 
 		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 
-		self.criterion = nn.ModuleDict({self.modalities[0]: c_, self.modalities[1]: d_})
+		return nn.ModuleDict({self.modalities[0]: c_, self.modalities[1]: d_})
+	
+	def _init_variance_processor_(self, variance_type, criterion_type):
+		
+		if 'gnllloss' in criterion_type:
+			if 		variance_type=="log": 		return torch.exp 	
+			elif 	variance_type=="softplus": 	return torch.nn.functional.softplus
+
+		return lambda x: x
 
 	
 	def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:

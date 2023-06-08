@@ -110,6 +110,9 @@ def main(cfg: InstanceConfig):
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)
 
+	enable_progress_bar = True
+	if args.train.loss == "perceptualloss": # FIX: Progress Bar incorrect behavior with perceptual loss ent
+		enable_progress_bar = False
 
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
@@ -123,8 +126,12 @@ def main(cfg: InstanceConfig):
 				args.model.variational_kwargs.warmup)*2
 			),
 		max_epochs=args.train.epochs,
-		logger=tb_logger
+		logger=tb_logger,
+		enable_progress_bar=enable_progress_bar,
+		profiler="simple"
 	)
+
+		
 
 	if args.train.load:
 		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")

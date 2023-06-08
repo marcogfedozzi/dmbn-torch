@@ -60,16 +60,10 @@ class LitDMBN(pl.LightningModule):
 				else:
 					self.print_logger.debug("Model successfuly compiled")
 
-		if has_var:
-			self.criterion = DMBNLoss(
-				weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", 
-				beta=0.5, variance_type="log", modalities=modalities
-			)
-		else:
-			self.criterion = DMBNLoss(
-				weights={'frame':1.0, 'joint':1.0}, criterion_type="mse", #"perceptualloss", 
-				variance_type=None, modalities=modalities
-			)
+		self.criterion = DMBNLoss(
+			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
+			beta=0.5, variance_type="log", modalities=modalities
+		)
 
 
 		self.training_step_outputs = []
@@ -170,7 +164,7 @@ class LitDMBN(pl.LightningModule):
 		# (optional) Variational information addition
 		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
 		pz 	= variational_model(e_t, batch['tgt_lens'])
-		z 	=	 variational_model.sample(pz)
+		z 	= variational_model.sample(pz)
 		hz 	= variational_model.project(h, z)
 
 		return self.model.decode(hz, batch['tgt_lens']), pz, z

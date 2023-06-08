@@ -79,7 +79,7 @@ class DatasetParams:
     ppc_mean:   tuple
     ppc_std: 	tuple
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
-    generate_variance:  bool = True
+    generate_variance:  Optional[bool]  = None
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     _target_:   str = '__main__.DatasetParams'
 
@@ -124,6 +124,7 @@ class Training:
     lr_slow_start: int = 0
     no_save: bool = False
     verbose: int = 2
+    loss:    Optional[str] = None
 
     def __post_init__(self):
         if self.lr_cycle is None:
@@ -133,6 +134,7 @@ class Training:
 
 @dataclass
 class InstanceConfig:
+    _target_:   str         = '__main__.InstanceConfig'
     train:      Training    = field(default_factory=Training)
     model:      Model       = field(default_factory=Model)
     dataset:    Dataset     = field(default_factory=Dataset)
@@ -140,6 +142,9 @@ class InstanceConfig:
     def __post_init__(self):
         # If has variational path do not generate variance
         self.dataset.params.generate_variance = self.model.variational_kwargs.beta is None
+        
+        if self.train.loss == None:
+            self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
 
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)
