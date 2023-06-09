@@ -17,8 +17,6 @@ from dmbn.modules.net_components import (
 	SingleModalityFabricator,
 	FrameDecoder, FrameEncoder,
 	JointDecoder, JointEncoder,
-	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-	HiddenTargetRepresenter,
 	TimeConcat, TimeAdd, TimeSub,
 	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
 	MultimodalHiddenRepresenter
@@ -34,7 +32,7 @@ from dmbn.modules.utils import (
 
 from dmbn.modules.npf_modules import CNP, AttnCNP
 
-from typing import Dict, Literal
+from typing import Dict
 
 from torch.distributions import Independent, Normal
 
@@ -342,13 +340,19 @@ class WrapMSELoss(nn.MSELoss):
 		return super().forward(input, target)
 	
 class WrapLPIPSLoss(nn.Module):
-	def __init__(self):
+	def __init__(self, beta):
+		"""
+		beta: relative weight between Perceptual and MSE loss
+		"""
+
 		super().__init__()
 
 		self.lossnet = lpips.LPIPS(net='alex')
+		self.beta = beta
 
-	def forward(self, in0, in1, _):
-		return self.lossnet.forward(in0, in1, False, True)
+	def forward(self, input, target, _):
+		return 	self.beta*self.lossnet.forward(input, target, False, True) + \
+				(1-self.beta)*nn.functional.mse_loss(input, target)
 
 class DMBNLoss(nn.Module):
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
@@ -495,7 +499,7 @@ class DMBNLoss(nn.Module):
 			self.get_t = self._get_ot_
 			# WARN: assumes that MSE will be selected only if the variance is not computed
 		elif criterion_type=="perceptualloss": 					
-			c_ = WrapLPIPSLoss()
+			c_ = WrapLPIPSLoss(beta=self.beta)
 			d_ = WrapMSELoss(reduction="none")
 			self.get_t = self._get_ot_
 

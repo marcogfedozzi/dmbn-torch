@@ -85,7 +85,7 @@ def main(cfg: InstanceConfig):
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, print_logger),
-			EarlyStopping(monitor="valid_loss", mode="min"),
+			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
 			#LogGraph(tb_logger, test_dl),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
@@ -116,12 +116,9 @@ def main(cfg: InstanceConfig):
 		default_root_dir=MODEL_SAVE_DIR,
 		min_epochs=max(
 			args.train.min_epochs,
-			max(
-				args.train.warmup, 
-				args.train.lr_cycle, 
-				args.train.lr_slow_start, 
-				args.model.variational_kwargs.warmup)*2
-			),
+			args.train.lr_slow_start+args.train.warmup,
+			args.model.variational_kwargs.wait+args.model.variational_kwargs.warmup
+		),
 		max_epochs=args.train.epochs,
 		logger=tb_logger,
 		#profiler="simple"

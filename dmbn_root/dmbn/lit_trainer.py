@@ -62,7 +62,7 @@ class LitDMBN(pl.LightningModule):
 
 		self.criterion = DMBNLoss(
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
-			beta=0.5, variance_type="log", modalities=modalities
+			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
 
 
@@ -119,22 +119,22 @@ class LitDMBN(pl.LightningModule):
 			
 		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
 
+		# Variational Net scheduler:
+		# - constant at 0 until `wait` epochs
+		# - grows from zero to `lr` in warmup epochs
+		# - decays exponantially afterwards
 
-		if self.variational_kwargs.warmup > 0:
-			wm_ = self.variational_kwargs.warmup
-			k_ = 0.5
-			v_milestones = (int(wm_), int((1+k_)*wm_))
-			variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
-				[
-					torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wm_),
-					torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=int(k_*wm_)),
-					torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
-				],
-				v_milestones
-			)
-		else:
-			variational_lr_scheduler = torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
-		
+		wt_ = self.variational_kwargs.wait
+		wm_ = self.variational_kwargs.warmup
+		variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
+			[
+				torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
+				torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_),
+				torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+			],
+			(wt_, wm_)
+		)
+
 		return [optimizer, variational_optimizer], [lr_scheduler, variational_lr_scheduler]
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):

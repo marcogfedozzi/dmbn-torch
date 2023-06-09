@@ -88,6 +88,7 @@ class Variational:
     beta:     float | None = None # 1e-4
     capacity:   int | None = None # 8
     warmup:     int        = 0
+    wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
     deep:       bool       = False
     _target_:   str        = '__main__.Variational'
 
@@ -125,6 +126,7 @@ class Training:
     no_save: bool = False
     verbose: int = 2
     loss:    Optional[str] = None
+    loss_beta: float = 0.5
 
     def __post_init__(self):
         if self.lr_cycle is None:
