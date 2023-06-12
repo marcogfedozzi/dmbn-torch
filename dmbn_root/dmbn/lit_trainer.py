@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 import torch
 import torch.nn as nn
@@ -6,23 +6,45 @@ import lightning.pytorch as pl
 import logging
 
 from dmbn.modules.dmbn_modules import DMBNLoss
-from dmbn.dataset.dataset import obs_tgt_dict_to, unique_times
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
+from dmbn.variational_model import get_variational_models
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
-class LitDMBN_Trainer(pl.LightningModule):
-	def __init__(self, model_kwargs, train_kwargs, logger) -> None:
+class LitDMBN(pl.LightningModule):
+	def __init__(self, model_kwargs, train_kwargs, print_logger, modalities=('frame', 'joint')) -> None:
 		super().__init__()
 		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
-		self.print_logger = logger
+		self.variational_kwargs = model_kwargs.variational_kwargs
+		self.print_logger = print_logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name
+
+		has_var = model_kwargs.split_head
+
+		self.training_variational_model, self.validation_variational_model = get_variational_models(
+			model_kwargs.variational_kwargs.capacity,
+			self.model.emb_len_before_xnp,
+			(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
+			(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
+			beta=model_kwargs.variational_kwargs.beta,
+			deep=model_kwargs.variational_kwargs.deep,
+			warmup=self.variational_kwargs.warmup
+		)
+
+		if model_kwargs.variational_kwargs.beta == None:
+			self.get_vm_input = lambda h_obs, _, __: h_obs
+		elif model_kwargs.variational_kwargs.deep==False:
+			self.get_vm_input = self._get_variational_input_
+		else:
+			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
+
+		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
 		if IS_PYTORCH_2:
 			torch.set_float32_matmul_precision('high')
@@ -38,31 +60,51 @@ class LitDMBN_Trainer(pl.LightningModule):
 				else:
 					self.print_logger.debug("Model successfuly compiled")
 
-		self.criterion = DMBNLoss(weights={'frame':1.0, 'joint':1.0}, criterion_type="gnllloss-beta", beta=0.5, variance_type="log")
+		self.criterion = DMBNLoss(
+			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
+			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
+		)
+
 
 		self.training_step_outputs = []
 		self.validation_step_outputs = []
+	
+		self.context = {"time": None}
+
+		self.automatic_optimization = False
+
+		self.print_logger.debug(f"#############\n{model}\n#############\n{self.training_variational_model}\n#############")
 
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
 
 	def configure_optimizers(self) -> Any:
-		optimizer = torch.optim.Adam([
-		{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
-		{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())},
-		{'params': (p for m in self.model.variance_layers.values() for p in m.parameters()), 
-   			'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1},
-		],
-		lr=1e-3)
+
+		has_var = self.model.variance_layers != {}
+
+		pgroups_ = [
+			{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
+			{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())}
+		]
+		trisched_low_ 	= [1e-3, 1e-2]
+		trisched_high_ 	= [1e-3, 1e-4]
+
+		if has_var:
+			pgroups_.append({'params': (p for m in self.model.variance_layers.values() for p in m.parameters()), 
+				'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1})
+			trisched_low_ 	= [1e-3, 1e-3, 1e-9]
+			trisched_high_ 	= [1e-3, 1e-9, 1e-3]
+
+		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
 
 		lr_scheduler = None
 		if IS_PYTORCH_2:
 			# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
 			lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
-				[1e-3, 1e-3, 1e-9], [1e-3, 1e-9, 1e-3],
+				trisched_low_, trisched_high_,
 				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
 		
-			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs['lr_cycle']}")
+			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs.lr_cycle}")
 		
 		if self.train_kwargs.lr_slow_start > 0:
 			milestone = int(self.train_kwargs.lr_slow_start)
@@ -74,24 +116,82 @@ class LitDMBN_Trainer(pl.LightningModule):
 				[milestone]
 			)
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
-		
-		return [optimizer], [lr_scheduler]
-	
-	def forward(self, x) -> Any:
-		#obs_times, tgt_times = unique_times(x['obs_times'], x['tgt_times'], self.device)
-		# observation, target = obs_tgt_dict_to(observation, target, device) ## unneeded in theory
-		context = {"time": x['obs_times']}
+			
+		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
 
-		return self.model(x, context=context)
+		# Variational Net scheduler:
+		# - constant at 0 until `wait` epochs
+		# - grows from zero to `lr` in warmup epochs
+		# - decays exponantially afterwards
+
+		wt_ = self.variational_kwargs.wait
+		wm_ = self.variational_kwargs.warmup
+		variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
+			[
+				torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
+				torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_),
+				torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+			],
+			(wt_, wm_)
+		)
+
+		return [optimizer, variational_optimizer], [lr_scheduler, variational_lr_scheduler]
+
+	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
+		"""
+		Note that the variational inference model should take as input the *target*
+		sequence, in order to have a correct estimation of the posterior distribution
+		of the latent variable.
+		
+		See: 	Denton, Emily, and Rob Fergus. "Stochastic video generation with a learned prior." 
+					International conference on machine learning. PMLR, 2018.
+		"""
+
+		# TODO: if target includes observations do not pass them through the net twice
+		
+		e = self.model.encode(tgt, tgt_lens)
+
+		return e
+	
+	def forward(self, batch, variational_model) -> Any:
+		
+		e = self.model.encode(batch['observation'], batch['obs_lens'])
+
+		self.context['time'] =  batch['obs_times']
+
+		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
+
+		# (optional) Variational information addition
+		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
+		pz 	= variational_model(e_t, batch['tgt_lens'])
+		z 	= variational_model.sample(pz)
+		hz 	= variational_model.project(h, z)
+
+		return self.model.decode(hz, batch['tgt_lens']), pz, z
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
-		
-		y_hat = self(batch)
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		# in training the variational model is FCN that takes the average embedding as input and produces an output
+		opts = self.optimizers()
+		for opt in opts:
+			opt.zero_grad()
 
-		self.log("train_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+		y_hat, pz, z = self(batch, variational_model=self.training_variational_model)
 
-		preds = {'y_hat': y_hat}
+
+		# Loss is the sum of NLLLoss and KLDiv of the inference model
+		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		kldivloss = self.training_variational_model.loss(pz)
+		loss = nllloss + kldivloss
+
+		self.manual_backward(loss)
+		for opt in opts:
+			opt.step()
+
+		self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
+
+		preds = {'y_hat': y_hat, 'pz': pz, 'z': z}
 		preds.update(batch)
 		self.training_step_outputs.append(preds)
 
@@ -99,9 +199,16 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 	def on_train_epoch_end(self) -> None:
 		super().on_train_epoch_end()
+
+		scheds = self.lr_schedulers()
+		for sched in scheds:
+			sched.step()
 	
 		self.model.warm()
+		self.training_variational_model.warm()
 
+		
+	
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
 
@@ -109,10 +216,13 @@ class LitDMBN_Trainer(pl.LightningModule):
 		return super().on_validation_start()
 
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
-		
-		y_hat = self(batch)
 
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+
+		# in validation the variational model simply samples from unitary Normal distribution
+
+		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 		preds = {'y_hat': y_hat}
@@ -123,8 +233,8 @@ class LitDMBN_Trainer(pl.LightningModule):
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		
-		y_hat = self(batch)
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
@@ -135,6 +245,7 @@ class LitDMBN_Trainer(pl.LightningModule):
 
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
+	
 
 
 class PeriodicCallback(pl.Callback, abc.ABC):
@@ -149,6 +260,9 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		if trainer.current_epoch - self.next_step['train'] < 0: return
 		self.next_step['train'] += self.period
 
+		if len(pl_module.training_step_outputs) == 0: 
+			return
+
 		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
 
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
@@ -156,8 +270,19 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		
 		if trainer.current_epoch - self.next_step['valid'] < 0: return
 		self.next_step['valid'] += self.period
+		
+		if len(pl_module.validation_step_outputs) == 0: 
+			return
 
-		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)	
+		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
+	
+	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		super().on_train_end(trainer, pl_module)
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
+
+	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		super().on_validation_end(trainer, pl_module)
+		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
 
 
 	@abc.abstractclassmethod
@@ -174,10 +299,6 @@ class PlotCallback(PeriodicCallback):
 	
 	def _func_(self, prefix, epoch, output):
 		"""Plot"""
-
-		if len(output) == 0: 
-			return
-
 		plot_observed_target_generated(
 			output[-1]['observation']["frame"].detach().clone(),
 			output[-1]['y_hat']["frame"].detach().clone(),
@@ -193,7 +314,8 @@ class PlotCallback(PeriodicCallback):
 			output[-1]['target']["joint"].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
-			savepath=self.fig_save_dir
+			savepath=self.fig_save_dir,
+			has_var=output[-1]['y_hat']["frame"].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
@@ -204,9 +326,6 @@ class PrintCallback(PeriodicCallback):
 	def _func_(self, _, __, output):
 		"""Print"""
 
-		if len(output) == 0: 
-			return
-
 		idx = expand_time_indexes(output[-1]['tgt_lens'], output[-1]['target']["frame"].shape[1], output[-1]['target']["frame"].device)
 		td_tgt = reshape_padded_td(output[-1]['target']["frame"], idx).permute((1, 0, 2, 3))
 		td_gen = reshape_padded_td(output[-1]['y_hat']["frame"], idx).permute((1, 0, 2, 3))
@@ -214,14 +333,96 @@ class PrintCallback(PeriodicCallback):
 		td_tgt = td_tgt.reshape((td_tgt.shape[0], -1))
 		td_gen = td_gen.reshape((td_gen.shape[0], -1))
 
+		has_var = td_gen.shape[0] > 3
+
 		if self.print_logger is None: return
 		self.print_logger.debug(f"mean value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().mean(1).numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().mean(1).numpy()}] " + \
-				f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy()}]"
+				f"VAR[{td_gen[3:].detach().clone().cpu().mean(1).numpy() if has_var else 'None'}]" 
 		)
 		self.print_logger.debug(f"max value in frames: " + \
 				f"TGT[{td_tgt[:3].detach().clone().cpu().max(1)[0].numpy()}] vs " + \
 				f"GEN[{td_gen[:3].detach().clone().cpu().max(1)[0].numpy()}] " + \
-				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy()}]"
+				f"VAR[{td_gen[3:].detach().clone().cpu().max(1)[0].numpy() if has_var else 'None'}]"
 		)
+
+class LogEmbeddingCallback(PeriodicCallback):
+	def __init__(self, period, logger):
+		super().__init__(period)
+		self.logger = logger.experiment
+	
+	def _func_(self, _, epoch, output):
+		"""
+		Add all the variational embeddings found in this training epoch, together
+		with their action label and last target frame, to Tensorboard logger.
+		"""
+
+		out_imgs_list_ 	= []
+		mat_list_d_ 	= []
+		mat_list_s_ 	= []
+		labels_list_ 	= []
+
+		for out in output: # for is slow, but necessary given the different sizes of each time sequence
+
+			time_lens_ = out['tgt_lens'].cpu()
+
+			tgt_times_, ind = torch.sort(out['tgt_times'].cpu(), dim=1, descending=True)
+			#print(f"#####\n{ind=}{tgt_times_=}\n#####")
+
+			out_imgs_ 	= out['target']['frame'][:,:].cpu()
+			#print(f"#####\n{out_imgs_[:,:,3,0,0]=}\n#####")
+
+			out_imgs_ 	= out_imgs_.view(-1, *list(out_imgs_.shape[2:]))
+			indexes_ 	= torch.arange(0, time_lens_.shape[0])*max(time_lens_)+ind[:,0]
+			#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
+
+			#print(f"#####\n{indexes_=}\n#####")
+
+			out_imgs_list_.append(torch.index_select(
+					out_imgs_, 0, indexes_
+				).squeeze(1))
+			
+			mat_list_d_.append(out['pz'].squeeze(1))
+			mat_list_s_.append(out['z'].squeeze(1))
+
+			labels_list_+=out['label'].tolist()
+			
+		metadata	= labels_list_
+		mat_d 		= torch.cat(mat_list_d_)
+		mat_s 		= torch.cat(mat_list_s_)
+		label_img 	= torch.cat(out_imgs_list_)[:,:3]
+		
+		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
+	
+		#print(f"####\n{output[-1]['target']['frame'].shape=}{out_imgs_.shape=}{output[-1]['tgt_lens']=}\n####")
+
+		self.logger.add_embedding(
+			mat=mat_d,
+			metadata=metadata,
+			label_img=label_img,
+			global_step=epoch,
+			tag='latent-distribution'
+		)
+		self.logger.add_embedding(
+			mat=mat_s,
+			metadata=metadata,
+			label_img=label_img,
+			global_step=epoch,
+			tag='latent-sample'
+		)
+	
+	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		pass
+	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		pass
+
+# WARN: not yat implemented due to torch complaining about Dict input
+class LogGraph(pl.Callback):
+	def __init__(self, logger, dataloader) -> None:
+		super().__init__()
+		self.logger = logger.experiment
+		self.fake_data = next(iter(dataloader))
+
+	def on_sanity_check_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		self.logger.add_graph(pl_module, self.fake_data)

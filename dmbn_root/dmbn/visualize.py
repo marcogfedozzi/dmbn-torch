@@ -15,7 +15,11 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     target_frames = target_frames[:generated_frames.shape[0]]
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
-    n_rows = 4
+    has_var = generated_frames.shape[-3] > 3
+    to_plot_names = ["O", "T", "G_m"]
+    if has_var: to_plot_names.append("G_v")
+
+    n_rows = 4 if has_var else 3
     n_cols = target_frames.shape[1]
     def _normalize_(t: torch.Tensor):
         t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu().clone()
@@ -40,8 +44,9 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
         fig, axes = plt.subplots(n_rows, n_cols)
         fig.suptitle(f"{title_prefix} - batch {b}")
         axes = np.asarray(axes).reshape((n_rows, n_cols))
-        generated_var_seq = torch.exp(generated_frame_seq[:,3:])
-        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), ("O", "T", "G_m", "G_v")):
+        generated_var_seq = torch.exp(generated_frame_seq[:,3:]) if has_var else None
+        # Var won't be plotted if not present
+        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), to_plot_names):
             if frame_name=="O":
                 t_ = o_time_seq
             else:
@@ -58,21 +63,22 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
 
     #plt.show(block=True) # <- not needed as we set interactive mode
 
-def save_joints_target_generated(generated_joints, target_joints, times, savepath, dirname="tmp"):
-
+def save_joints_target_generated(generated_joints, target_joints, times, savepath, dirname="tmp", has_var=True):
     target_joints = target_joints[:generated_joints.shape[0]]
-    n_chan = int(generated_joints.shape[-1]//2)
+    n_chan = int(generated_joints.shape[-1]//2) if has_var else int(generated_joints.shape[-1])
     target_joints = target_joints[:,:,:n_chan]
     mean_generated_joints = generated_joints[:,:,:n_chan]
-    var_generated_joints = torch.exp(generated_joints[:,:,n_chan:])
-    mat = torch.cat((times.unsqueeze(2), target_joints, mean_generated_joints, var_generated_joints), dim=2).cpu().numpy()
+    var_generated_joints = torch.exp(generated_joints[:,:,n_chan:]) if has_var else torch.as_tensor(())
+    
+    mat = torch.cat((times.cpu().unsqueeze(2), target_joints.cpu(), mean_generated_joints.cpu(), var_generated_joints.cpu()), dim=2).numpy()
 
     header = ["time", 
               *[f"tgt_j_{i}"        for i in range(n_chan)], 
-              *[f"gen_j_{i}"        for i in range(n_chan)], 
-              *[f"var_gen_j_{i}"    for i in range(n_chan)]]
+              *[f"gen_j_{i}"        for i in range(n_chan)]]
+    if has_var:
+        header += [f"var_gen_j_{i}"    for i in range(n_chan)]
 
-    assert mean_generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
+    assert mean_generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target joints should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
     with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
         wrtr = csv.writer(f)
         wrtr.writerow(header)

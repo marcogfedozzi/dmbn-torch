@@ -7,3 +7,4 @@ frame_std:  [0.3030, 0.3096, 0.3128]
 ppc_mean:   [0.6368, -0.0334,  0.2232]
 ppc_std:    [0.1237, 0.1359, 0.0373]
 ppc_pattern_name: eef_{0}.csv
+modality_names: ['frame', 'eef']

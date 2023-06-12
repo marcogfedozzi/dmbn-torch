@@ -1,4 +1,4 @@
-__all__ = ["dataset", "transforms", "collators", "transforms_collections", "types"]
+__all__ = ["dataset", "transforms", "collators", "transforms_collections", "types", "lit_datamodule"]
 
 def __dir__():
     return __all__
@@ -8,3 +8,4 @@ from .collators import *
 from .transforms import *
 from .transforms_collections import *
 from .types import *
+from .lit_datamodule import *

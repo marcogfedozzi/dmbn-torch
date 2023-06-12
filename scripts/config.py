@@ -2,28 +2,13 @@ __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
 from dataclasses import dataclass, InitVar, field
 from enum import Enum, auto
-from typing import Dict, Callable, Tuple
+from typing import Dict, Callable, Tuple, Optional
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
 import inspect
 from omegaconf import OmegaConf, DictConfig, MISSING
 from typing import Any
-
-from dmbn.utils import save_checkpoint, print_stats, valid_checkpoint, plot_frames_save_joints
-
-class CHECKPOINTS(Enum):
-    SAVE    = auto()
-    PRINT   = auto()
-    PLOT    = auto()
-    VALID   = auto()
-
-CP_DICT = {
-    CHECKPOINTS.SAVE:   [save_checkpoint,],
-    CHECKPOINTS.PRINT:  [print_stats,],
-    CHECKPOINTS.PLOT:   [plot_frames_save_joints],
-    CHECKPOINTS.VALID:  [valid_checkpoint,]
-}
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -93,8 +78,20 @@ class DatasetParams:
     frame_std: 	tuple
     ppc_mean:   tuple
     ppc_std: 	tuple
-    ppc_pattern_name: str # pattern for the name of the csv file containing ppc data
+    ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
+    generate_variance:  Optional[bool]  = None
+    modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     _target_:   str = '__main__.DatasetParams'
+
+@dataclass
+class Variational:
+    beta:     float | None = None # 1e-4
+    capacity:   int | None = None # 8
+    warmup:     int        = 0
+    wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
+    deep:       bool       = False
+    _target_:   str        = '__main__.Variational'
+
 
 ########################
 
@@ -110,15 +107,17 @@ class Model:
     npf_kwargs:         NPF         = field(default_factory=NPF)
     time_kwargs:        Time        = field(default_factory=Time)
     embedding_kwargs:   Embedding   = field(default_factory=Embedding)
+    variational_kwargs: Variational = field(default_factory=Variational)
     merged_size: int = 1024
     split_head: bool = True
 
 @dataclass
 class Training:
     _target_: str = '__main__.Training'
+    min_epochs: int = 0
     epochs: int = 10000
     warmup: int = 0
-    checkpoints: Dict[str, int] = field(default_factory=lambda: {})
+    checkpoints: Dict[str, Optional[int]] = field(default_factory=lambda: {})
     lr_cycle: int | None = None
     load: bool = False
     batch: int = 4
@@ -126,6 +125,8 @@ class Training:
     lr_slow_start: int = 0
     no_save: bool = False
     verbose: int = 2
+    loss:    Optional[str] = None
+    loss_beta: float = 0.5
 
     def __post_init__(self):
         if self.lr_cycle is None:
@@ -135,9 +136,17 @@ class Training:
 
 @dataclass
 class InstanceConfig:
+    _target_:   str         = '__main__.InstanceConfig'
     train:      Training    = field(default_factory=Training)
     model:      Model       = field(default_factory=Model)
     dataset:    Dataset     = field(default_factory=Dataset)
+
+    def __post_init__(self):
+        # If has variational path do not generate variance
+        self.dataset.params.generate_variance = self.model.variational_kwargs.beta is None
+        
+        if self.train.loss == None:
+            self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
 
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)

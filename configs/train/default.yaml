@@ -5,3 +5,4 @@ checkpoints:
   print: 5000
   plot:  1000
   save:  1000
+  log_embeddings: 2500

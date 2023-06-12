@@ -17,10 +17,14 @@ dependencies:
   - ipympl
   - torchmetrics
   - scikit-learn
-  - lightning
   - pip:
       - hydra-core==1.3.2
       - mpmath==1.2.1
       - pyqt5-sip==12.11.0
+      - lightning
+      - lpips
 #      - python-graphviz==0.20.1
 #      - torchviz==0.0.2
+
+# for unknown reasons the conda lightning install fails to
+# install the `model` command of `lightning run` 
