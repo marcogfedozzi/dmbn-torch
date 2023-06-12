@@ -414,6 +414,8 @@ class LogEmbeddingCallback(PeriodicCallback):
 	
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
+	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		pass
 
 # WARN: not yat implemented due to torch complaining about Dict input
 class LogGraph(pl.Callback):
