@@ -236,6 +236,7 @@ class LitDMBN(pl.LightningModule):
 
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
+	
 
 
 class PeriodicCallback(pl.Callback, abc.ABC):
@@ -258,7 +259,15 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		if trainer.current_epoch - self.next_step['valid'] < 0: return
 		self.next_step['valid'] += self.period
 
-		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)	
+		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
+	
+	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		super().on_train_end(trainer, pl_module)
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
+
+	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		super().on_validation_end(trainer, pl_module)
+		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
 
 
 	@abc.abstractclassmethod
