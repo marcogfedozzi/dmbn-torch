@@ -17,8 +17,6 @@ from dmbn.modules.net_components import (
 	SingleModalityFabricator,
 	FrameDecoder, FrameEncoder,
 	JointDecoder, JointEncoder,
-	MMWeightedAdder, ConstantWeightGenerator, MMAdder,
-	HiddenTargetRepresenter,
 	TimeConcat, TimeAdd, TimeSub,
 	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
 	MultimodalHiddenRepresenter
@@ -34,12 +32,14 @@ from dmbn.modules.utils import (
 
 from dmbn.modules.npf_modules import CNP, AttnCNP
 
-from typing import Dict, Literal
+from typing import Dict
 
 from torch.distributions import Independent, Normal
 
 from functools import partial
 from collections import OrderedDict
+
+import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
@@ -293,7 +293,7 @@ class DMBNOriginalHiddenFabricator():
 ###################################################################################ÀÀ	
 
 	
-class MVND():
+class MVND(nn.Module):
 	"""
 	See https://github.com/pytorch/pytorch/issues/73582
 	"""
@@ -302,10 +302,11 @@ class MVND():
 		"""
 		dim_to_keep = 1: consider only batch and time as independent (teoretically correct, numerically less stable)
 		"""
+		super().__init__()
 
 		self.d2k = dim_to_keep
 		
-	def __call__(self, mean, target, var):
+	def forward(self, mean, target, var):
 		c_ = torch.as_tensor(mean.shape[self.d2k:]).prod() # normalizing factor taking into account the dimension of the generated value
 		return -Independent(Normal(mean, var.sqrt()), mean.dim()-self.d2k).log_prob(target).div(c_)
 	
@@ -337,33 +338,50 @@ class BetaGaussianNLLLoss(nn.GaussianNLLLoss):
 class WrapMSELoss(nn.MSELoss):
 	def forward(self, input: Tensor, target: Tensor, _) -> Tensor:
 		return super().forward(input, target)
+	
+class WrapLPIPSLoss(nn.Module):
+	def __init__(self, beta):
+		"""
+		beta: relative weight between Perceptual and MSE loss
+		"""
 
-class DMBNLoss():
+		super().__init__()
+
+		self.lossnet = lpips.LPIPS(net='alex')
+		self.beta = beta
+
+	def forward(self, input, target, _):
+		return 	self.beta*self.lossnet.forward(input, target, False, True) + \
+				(1-self.beta)*nn.functional.mse_loss(input, target)
+
+class DMBNLoss(nn.Module):
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
-	      			over_channel_op="mean", over_batch_time_op="mean", beta=None):
+	      			over_channel_op="mean", over_batch_time_op="mean", beta=None,
+					modalities=('frame, joint')):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
 		"""
+		super().__init__()
 
-		self.criterion_type 			= criterion_type
+		self.criterion_type 		= criterion_type
 		self.over_batch_time_op_	= over_batch_time_op
-		self.over_channel_op_			= over_channel_op
-		self.weights              = weights
-		self.warmup               = warmup
-		self.beta 								= beta
-		self.counter              = 0
-		self.get_t 								= None
+		self.over_channel_op_		= over_channel_op
+		self.weights              	= weights
+		self.warmup               	= warmup
+		self.beta 					= beta
+		self.counter             	= 0
+		self.get_t 					= None
+		self.modalities				= modalities
 
-		self._init_criterion_(self.criterion_type, self.beta)
 				
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
-		
-		if variance_type=="log": 				self.variance_processer = torch.exp 	
-		elif variance_type=="softplus": self.variance_processer = torch.nn.functional.softplus
-		else: 													self.variance_processer = lambda x: x
 
-	def __call__(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
+		self.criterion 				= self._init_criterion_(self.criterion_type, self.beta)
+		self.variance_processer 	= self._init_variance_processor_(variance_type, criterion_type)
+		
+
+	def forward(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
 		"""
 		This function can work on sequences of targets/ outputs in case
 		of multiple reconstructions
@@ -388,15 +406,15 @@ class DMBNLoss():
 				out = out.unsqueeze(1)
 			
 			# TimeDistribution of the generated and target tensors, removing time-padding
-			idx = expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
-			td_tgt = reshape_padded_td(tgt, idx)
-			td_out = reshape_padded_td(out, idx)
+			idx 	= expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
+			td_tgt 	= reshape_padded_td(tgt, idx)
+			td_out 	= reshape_padded_td(out, idx)
 			# WARN: the reshaped tensors lost the first dimension
 			# [bt, c, (w, h)]
 
 			mean_, pseudo_var_, tgt_ = self.get_t(td_out, td_tgt)
 
-			l_ = self.criterion(mean_, tgt_, self.variance_processer(pseudo_var_))
+			l_ = self.criterion[mod](mean_, tgt_, self.variance_processer(pseudo_var_))
 
 			# Reduce
 			l_ = self._reduce_loss_(l_)
@@ -409,7 +427,7 @@ class DMBNLoss():
 		"""Excplicit call to step allows either sample- or batch-referred warmup"""
 		self.counter += 1
 	
-	def load_state_dict(self, state_dict):
+	def set_extra_state(self, state_dict):
 		"""
 		Given the possible warmup, this element is stateful and needs
 		therefore to be saved and restored.
@@ -459,7 +477,7 @@ class DMBNLoss():
 	def hot(self):
 		return self.counter > self.warmup
 
-	def state_dict(self):
+	def get_extra_state(self):
 		return {
 			"criterion_type": 		self.criterion_type,
 			"over_batch_time_op": self.over_batch_time_op_,
@@ -472,15 +490,30 @@ class DMBNLoss():
 	def _init_criterion_(self, criterion_type, beta=None):
 		self.get_t = self._get_mvt_
 
-		if criterion_type=="mvnd": 						self.criterion = MVND(1) 
-		elif criterion_type=="gnllloss": 			self.criterion = nn.GaussianNLLLoss(reduction="none")
-		elif criterion_type=="gnllloss-beta": self.criterion = BetaGaussianNLLLoss(reduction="none", beta=beta)
+		if criterion_type=="mvnd":				c_ = d_ = MVND(1) 
+			
+		elif criterion_type=="gnllloss": 		c_ = d_ = nn.GaussianNLLLoss(reduction="none")
+		elif criterion_type=="gnllloss-beta": 	c_ = d_ = BetaGaussianNLLLoss(reduction="none", beta=beta)
 		elif criterion_type=="mse": 					
-			self.criterion = WrapMSELoss(reduction="none")
+			c_ = d_ = WrapMSELoss(reduction="none")
 			self.get_t = self._get_ot_
 			# WARN: assumes that MSE will be selected only if the variance is not computed
+		elif criterion_type=="perceptualloss": 					
+			c_ = WrapLPIPSLoss(beta=self.beta)
+			d_ = WrapMSELoss(reduction="none")
+			self.get_t = self._get_ot_
 
 		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
+
+		return nn.ModuleDict({self.modalities[0]: c_, self.modalities[1]: d_})
+	
+	def _init_variance_processor_(self, variance_type, criterion_type):
+		
+		if 'gnllloss' in criterion_type:
+			if 		variance_type=="log": 		return torch.exp 	
+			elif 	variance_type=="softplus": 	return torch.nn.functional.softplus
+
+		return lambda x: x
 
 	
 	def _reduce_loss_(self, loss: torch.Tensor) -> torch.Tensor:

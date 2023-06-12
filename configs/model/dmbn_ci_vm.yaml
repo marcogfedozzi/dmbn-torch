@@ -1,0 +1,11 @@
+name: dmbn-cntxt-inv
+merged_size: 1024
+split_head: False
+npf_kwargs: 
+  name: CNP
+time_kwargs:
+  time_encoding: context
+  invert_join: True
+variational_kwargs:
+  beta: 1e-2
+  capacity: 10

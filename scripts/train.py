@@ -12,11 +12,12 @@ from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
-from dmbn.dataset.dataset import get_dataloaders
+from dmbn.dataset.lit_datamodule import LitDMBNDataModule
+from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
+
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
 from config import InstanceConfig
 from omegaconf import OmegaConf
 from config import hydra_instantiate
@@ -26,18 +27,11 @@ import os
 
 import warnings
 warnings.simplefilter('ignore', UserWarning) # Warning due to pytorch 2.0.0 transformer implementation
+warnings.filterwarnings("ignore", module="matplotlib")
 
 fabric = Fabric(precision='bf16-mixed')
 
-#device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-#torch.autograd.set_detect_anomaly(True)
-
-torch.set_default_dtype(torch.float32)
-torch.set_default_tensor_type(torch.FloatTensor)
-
 torch.backends.cudnn.benchmark = True # see [1] 
-
-#print(f"TORCH device {device}")
 
 logging.basicConfig()
 print_logger = logging.getLogger('train')
@@ -59,16 +53,18 @@ def main(cfg: InstanceConfig):
 
 	print_logger.info(f"PyTorch version: {torch.__version__}")
 
-
-	print(os.getcwd())
-
-	train_dl, valid_dl, test_dl, (frame_size, joint_size), (output_frame_size, output_joint_size) = get_dataloaders(
-			dataset_params=args.dataset.params,
-			dataset_augmentation=args.dataset.augmentation,
-			batch_size=args.train.batch,
-			mod_names=("frame", "joint"), 
-			num_workers=8, data_rel=get_original_cwd())
+	datamodule = LitDMBNDataModule(
+		args.dataset.params, 
+		args.dataset.augmentation, 
+		data_rel=get_original_cwd(), 
+		num_workers=8,
+		batch_size=args.train.batch
+	)
 	
+	(frame_size, joint_size) = datamodule.get_input_sizes() 
+	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
+	
+
 	args.model.update(
 		{
 			'frame_size': frame_size, 'joint_size': joint_size, 
@@ -84,13 +80,13 @@ def main(cfg: InstanceConfig):
 
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
 
-	model = LitDMBN(args.model, args.train, print_logger)
+	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
 			PrintCallback(args.train.checkpoints.print, print_logger),
+			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
 			#LogGraph(tb_logger, test_dl),
-			EarlyStopping(monitor="valid_loss", mode="min"),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
@@ -105,39 +101,41 @@ def main(cfg: InstanceConfig):
 			)
 		)
 	
-	if args.train.checkpoints.get('log_embeddings', None) is not None:
+	if 	args.model.variational_kwargs.beta is not None \
+		and \
+		args.train.checkpoints.get('log_embeddings', None) is not None \
+		and \
+		args.train.checkpoints.log_embeddings > 0:
+		
 		callbacks.append(LogEmbeddingCallback(
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)
-
 
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
 		min_epochs=max(
 			args.train.min_epochs,
-			max(
-				args.train.warmup, 
-				args.train.lr_cycle, 
-				args.train.lr_slow_start, 
-				args.model.variational_kwargs.warmup)*2
-			),
+			args.train.lr_slow_start+args.train.warmup,
+			args.model.variational_kwargs.wait+args.model.variational_kwargs.warmup
+		),
 		max_epochs=args.train.epochs,
-		logger=tb_logger
+		logger=tb_logger,
+		#profiler="simple"
 	)
+
+		
 
 	if args.train.load:
 		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")
 	else:
 		ckpt_path = None
 	
-	trainer.fit(model, train_dl, valid_dl, ckpt_path=ckpt_path)
+	trainer.fit(model, datamodule, ckpt_path=ckpt_path)
 
 
-	epoch_cumloss = trainer.test(model, test_dl)
+	epoch_cumloss = trainer.test(model, datamodule)
 	print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 
 if __name__=='__main__':
 	main()
-
-

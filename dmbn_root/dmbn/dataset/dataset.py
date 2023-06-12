@@ -1,4 +1,4 @@
-__all__ = ["DMBNDataset", "get_dataloaders", "obs_tgt_dict_to", "unique_times"]
+__all__ = ["DMBNDataset"]
 
 def __dir__():
     return __all__
@@ -35,14 +35,25 @@ class DMBNDataset(Dataset):
 
     def __init__(self,
                 dataset_params:         Dict,
-                dataset_augmentation:   Dict
+                frame_transform,
+                sequence_transform,
+                ppc_sequence_transform,
+                input_transform,
+                observation_target_splitter,
+                delta_time_generator,
+                time_inserter,
                 ) -> None:
         super().__init__()
 
         self.root = dataset_params["datapath"]
-        self.frame_transform, self.sequence_transform, self.ppc_sequence_transform, self.input_transform, \
-            self.observation_target_splitter, \
-            self.delta_time_generator, self.time_inserter = TransformGetter(dataset_params, dataset_augmentation)()
+
+        self.frame_transform                = frame_transform
+        self.sequence_transform             = sequence_transform
+        self.ppc_sequence_transform         = ppc_sequence_transform
+        self.input_transform                = input_transform
+        self.observation_target_splitter    = observation_target_splitter
+        self.delta_time_generator           = delta_time_generator
+        self.time_inserter                  = time_inserter
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = list(dataset_params["ppc_size"])
@@ -190,185 +201,33 @@ class DMBNDataset(Dataset):
 
 ####################
 
-def get_dataloaders(
-        dataset_params: Dict, dataset_augmentation: Dict, batch_size=4,
-        mod_names=None, num_workers=1, data_rel='.'
-        ):
-    """
-    Return train, validation, and test dataloaders
-    """
-
-    def _add_prefix_suffix_to_path_(dataset_params: Dict, prefix, suffix):
-        ds = copy(dataset_params)
-        ds["datapath"] = os.path.join(prefix,ds["datapath"], suffix)
-        return ds
-
-    train_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "train"), dataset_augmentation
-        )
-    valid_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "valid"), dataset_augmentation
-        )
-    test_db = DMBNDataset(
-        _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), dataset_augmentation
-        )
-
-    train_dl        = DataLoader(train_db,  shuffle=True,   batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
-    valid_dl        = DataLoader(valid_db,  shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    test_dl         = DataLoader(test_db,   shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
-    input_sizes     = train_db.get_input_sizes()
-    output_sizes    = train_db.get_output_size()
-
-    return train_dl, valid_dl, test_dl, input_sizes, output_sizes
-
-def main():
-    # TODO: refactor
-    torch.manual_seed(0) # reproducibility
-
-
-    train_dl, _, _, _ = get_dataloaders(None)
-
-    # _compute_distributions_(train_dl)
-
-    _plot_images_(train_dl)
-    input("Press any key to close...")
-
-
-def _compute_distributions_(dl):
-    all_lens = torch.Tensor().requires_grad_(False)
-    all_imgs = torch.Tensor().requires_grad_(False)
-    all_jnts = torch.Tensor().requires_grad_(False)
-
-    # for train_frames, train_joints, train_labels, train_lens in dl:
-    for (observation_frames, observation_joints), (target_frames, target_joints), _, _, train_labels, observation_lens, target_lens in dl:
-        all_imgs = torch.cat([
-            all_imgs, 
-            *[seq_[:len_].permute(0,2,3,1).detach() for seq_, len_ in zip(observation_frames, target_lens)]
-        ], dim=0)
-        all_jnts = torch.cat([
-            all_jnts,
-            *[seq_[:len_].detach() for seq_, len_ in zip(observation_joints, target_lens)]
-
-        ], dim=0)
-
-        all_lens = torch.cat([
-            all_lens, 
-            torch.as_tensor(target_lens).detach()
-        ], dim=0)
-
-    flt_img = torch.flatten(all_imgs, start_dim=0, end_dim=2)
-    print("### Frames ###")
-    print(f"Max:    {torch.max  (flt_img, dim=0)}")
-    print(f"Min:    {torch.min  (flt_img, dim=0)}")
-    print(f"Mean:   {torch.mean (flt_img, dim=0)}")
-    print(f"Std:    {torch.std  (flt_img, dim=0)}")
-
-    print("### Joints ###")
-    print(f"Max:    {torch.max  (all_jnts, dim=0)}")
-    print(f"Min:    {torch.min  (all_jnts, dim=0)}")
-    print(f"Mean:   {torch.mean (all_jnts, dim=0)}")
-    print(f"Std:    {torch.std  (all_jnts, dim=0)}")
-
-def _plot_images_(dl):
-    # Imports only used for unit-testing
-    
-    import matplotlib.pyplot as plt
-    (observation_frames, observation_joints), (target_frames, target_joints), \
-    obs_times, tgt_times, \
-    train_labels, observation_lens, target_lens = next(iter(dl))
-
-    print(f"[DEBUG] {obs_times=} {tgt_times=}")
-
-    obs_times, tgt_times = unique_times(obs_times, tgt_times, device="cpu")
-
-    print(f"[DEBUG] {obs_times=} {tgt_times=}")
-    
-    print(f"obs shapes {observation_frames.shape} {observation_joints.shape} target shapes {target_frames.shape} {target_joints.shape}")
-
-    IMG_TRAIN_MEAN = torch.tensor((0.1618, 0.1679, 0.1645))
-    IMG_TRAIN_STD = torch.tensor((0.2066, 0.2188, 0.2173))
-
-    JOINT_TRAIN_MEAN  = torch.tensor((-1.8209e-02, -4.0335e-01, -1.6729e+00, -1.0628e+00, -1.7854e+00,
-         8.8437e-04, -1.0152e-02))
-    JOINT_TRAIN_STD   = torch.tensor((0.3618, 0.4529, 0.5881, 0.3267, 1.7403, 0.0219, 0.0267))
-
-    denorm = lambda mu, sig : (-mu/sig, 1/sig)
-
-    # anti_transform = transforms.Compose([
-    #     transforms.Normalize(*denorm(IMG_TRAIN_MEAN, IMG_TRAIN_STD)),
-    #     transforms.Lambda(lambda t : t.clamp(0,1)) # clean up data to avoid pyplot warning
-    # ])
-    # anti_transform_joints = Normalize1D(*denorm(JOINT_TRAIN_MEAN, JOINT_TRAIN_STD))
-
-    # Plotting
-
-    def plot_samples(sample_frames, sample_joints, sample_times, sample_lens, sample_labels, figtitle, to_denorm=False):
-        n_rows = min(sample_frames.shape[0], 5)
-        n_cols =  sample_frames.shape[1] # maximum set cardinality after sampling reduction
-        fig, axes = plt.subplots(n_rows, n_cols)
-
-        fig.suptitle(figtitle)
-
-        axes = np.asarray(axes).reshape((n_rows, n_cols))
-
-        print(f"batched feature shapes {sample_frames.size()}")
-        print(f"batched labels shapes {sample_labels.size()}")
-        print(f"batched lens {sample_lens}")
-
-        # TODO: plot all samples in subsequent rows, with time as title
-
-        for ax_row, seq, seq_jnt, seq_times, t_len, t_lbl in zip(axes, sample_frames, sample_joints, sample_times, sample_lens, sample_labels):
-            
-            for ax_col, frame, joints, time in zip(ax_row, seq, seq_jnt, seq_times):
-                # if to_denorm:
-                #     img = anti_transform(frame[:-1]).detach()
-                #     jnt = anti_transform_joints(joints[:-1]).detach()
-                # else:
-                img = frame[:-1].detach()
-                jnt = joints[:-1].detach()
-
-                ax_col.imshow(img.permute(1,2,0))
-                ax_col.set_title(f"[{t_lbl}] - t: {time:.2f}", fontsize=7)
-                ax_col.set_xticks([])
-                ax_col.set_yticks([])
-                    
-    print("Plot Observations")
-    plot_samples(observation_frames, observation_joints, obs_times, observation_lens, train_labels, "Observation Sets", to_denorm=False)
-    print(f"Observed joints {observation_joints}")
-    print("########################")
-    print("Plot Target")
-    plot_samples(target_frames, target_joints, tgt_times, target_lens, train_labels, "Target Sets", to_denorm=False)
-    print(f"Target joints {target_joints}")
-    print("########################")
-
-    plt.show()
-
-def obs_tgt_dict_to(observation: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], device: str) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-    # return {k: v.to(device) for k, v in observation.items()}, {k: v.to(device) for k, v in target.items()}
-    for k in observation:
-        observation[k]  = observation[k].to(device)
-        target[k]       = target[k].to(device)
-    return observation, target
-
-def unique_times(observation_times: Union[Dict[str, torch.Tensor], List[torch.Tensor]], target_times: Union[Dict[str, torch.Tensor], List[torch.Tensor]], device: str, mode="same") -> Tuple[torch.Tensor, torch.Tensor]:
-    """
-    Return only the times in common across the modalities
-    
-    """
-
-    if mode != "same": raise NotImplementedError("At the moment the observation and query times are only considered equal and" + 
-                                                 "one of the modality-specific time sequence is returned.")
-    
-    # See: https://discuss.pytorch.org/t/intersection-between-to-vectors-tensors/50364/10
-    out = []
-    for seq in (observation_times, target_times):
-        # a_cat_b, counts = torch.cat(list(seq.values() if isinstance(seq, dict) else seq), dim=-1).unique(sorted=False, return_counts=True, dim=-1)
-        # print(a_cat_b)
-        # out.append(a_cat_b[torch.where(counts.gt(1))].to(device))
-        
-        out.append(list(seq.values())[0].to(device) if isinstance(seq, dict) else seq[0].to(device))
-    
-    return out
-
-if __name__ == "__main__":
-    main()
+#def get_dataloaders(
+#        dataset_params: Dict, dataset_augmentation: Dict, batch_size=4,
+#        mod_names=None, num_workers=1, data_rel='.'
+#        ):
+#    """
+#    Return train, validation, and test dataloaders
+#    """
+#
+#    def _add_prefix_suffix_to_path_(dataset_params: Dict, prefix, suffix):
+#        ds = copy(dataset_params)
+#        ds["datapath"] = os.path.join(prefix,ds["datapath"], suffix)
+#        return ds
+#
+#    train_db = DMBNDataset(
+#        _add_prefix_suffix_to_path_(dataset_params, data_rel, "train"), dataset_augmentation
+#        )
+#    valid_db = DMBNDataset(
+#        _add_prefix_suffix_to_path_(dataset_params, data_rel, "valid"), dataset_augmentation
+#        )
+#    test_db = DMBNDataset(
+#        _add_prefix_suffix_to_path_(dataset_params, data_rel, "test"), dataset_augmentation
+#        )
+#
+#    train_dl        = DataLoader(train_db,  shuffle=True,   batch_size=batch_size, collate_fn=PerBatchTimePadding(mod_names), pin_memory=True, num_workers=num_workers)
+#    valid_dl        = DataLoader(valid_db,  shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+#    test_dl         = DataLoader(test_db,   shuffle=False,  batch_size=1, collate_fn=PerBatchTimePadding(mod_names))
+#    input_sizes     = train_db.get_input_sizes()
+#    output_sizes    = train_db.get_output_size()
+#
+#    return train_dl, valid_dl, test_dl, input_sizes, output_sizes
