@@ -278,10 +278,7 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 	
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_train_end(trainer, pl_module)
-		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
-
-	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_validation_end(trainer, pl_module)
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)
 		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
 
 
@@ -414,9 +411,7 @@ class LogEmbeddingCallback(PeriodicCallback):
 	
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
-	def on_validation_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		pass
-
+	
 # WARN: not yat implemented due to torch complaining about Dict input
 class LogGraph(pl.Callback):
 	def __init__(self, logger, dataloader) -> None:
