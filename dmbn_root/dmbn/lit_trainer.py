@@ -47,7 +47,6 @@ class LitDMBN(pl.LightningModule):
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
 		if IS_PYTORCH_2:
-			torch.set_float32_matmul_precision('high')
 			if self.train_kwargs.compile:
 				self.print_logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
 				try:
@@ -411,6 +410,9 @@ class LogEmbeddingCallback(PeriodicCallback):
 	
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
+
+	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)
 	
 # WARN: not yat implemented due to torch complaining about Dict input
 class LogGraph(pl.Callback):

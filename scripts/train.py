@@ -31,7 +31,8 @@ warnings.filterwarnings("ignore", module="matplotlib")
 
 fabric = Fabric(precision='bf16-mixed')
 
-torch.backends.cudnn.benchmark = True # see [1] 
+torch.backends.cudnn.benchmark = True # see [1]
+torch.set_float32_matmul_precision('high')
 
 logging.basicConfig()
 print_logger = logging.getLogger('train')

@@ -40,7 +40,7 @@ dmbn-torch$ source activate bair-env
 
 # Datasets
 
-## DMBN Dataset
+## DMBN Dataset 🤖
 
 The dataset here utilized is a refactored version of the [original one](https://github.com/myunusseker/Deep-Modality-Blending-Networks/tree/main/data/data2020).
 It is not stored in this repository in order to avoid data replication.
@@ -51,7 +51,7 @@ The dataset can be downloaded and refactored using the following command link:
 dmbn-torch$ bash utils/dmbn_dataset_refactor.sh -d
 ```
 
-## BAIR Robot Pushing Dataset
+## BAIR Robot Pushing Dataset 🤖
 
 A second, larger, dataset can be used to test the functionalities of the model. It is a refactored verions of the [BAIR Robot Pushing Dataset](https://drive.google.com/file/d/1vbDUdo3REMb_2K-olvdZiuJdEe0-fcpp/view). Since the dataset is saved in a TensorFlow-specific format, the refactoring is done with a python script, and needs to have `tensorflow` installed on the system (see [BAIR Env](#bair-env) section for info about the provided environment). This procedure simply consists in unpacking the `tfrecords` and storing the images as png files. Not fancy, but effective.
 
@@ -62,6 +62,37 @@ The script can be run with:
 (bair-env)/.../dmbn-torch$ python utils/dmbn_dataset_refactor.py -n <path-to-BAIR-dataset>
 ```
 
+# Singularity
+
+A [Singularity](https://singularity-userdoc.readthedocs.io/en/latest/index.html) [recipe](dmbn-torch.def) is provided to build a self-contained environment that can be used to run the training, instead of the conda one.
+
+> ⚠️ **WARN**: when isntalling and using `singularity` make sure to **not** be within an active `conda` environment, as the two do not play well together!
+
+## Build
+
+```bash
+.../dmbn-torch$ singularity build --nv --fakeroot dmbn-train.sif dmbn-train.def
+```
+
+> **NOTE**: the `--nv` flag exposes the hosts' NVIDIA driver to the container, instead of downloading new ones inside the image. The `--fakeroot` flag allows to run the build commands as root within the container, necessary to install packages.
+
+> ⚠️ **WARN**: the image size contains only the libraries needed for the model's training, but is nevertheless quite heavy at around ~5GB
+
+## Run
+
+```bash
+.../dmbn-torch$ singularity run --nv -c --bind ./:$HOME dmbn-torch.sif <config-parameters>
+```
+
+Where the `<config-parameters>` represent the list - in `hydra` format `key=value` - of parameters to pass to the training script, *e.g.*:
+
+```bash
+.../dmbn-torch$ singularity run --nv -c --bind ./:$HOME dmbn-torch.sif model=dmbn model.name=test train=debug dataset/params=dmbn
+```
+
+> **NOTE**: the `--nv` flag, as above, exposes the host's NVIDIA drivers to allow training on the GPU. The `-c` flag is instead used to isolate the container filesystem from the host one, beside the `dmbn-torch` directory that is instead bounded with `--bind`, as there is no need to share other directories.
+
+---
 
 # Notes
 

@@ -3,19 +3,31 @@
 Bootstrap: docker
 From: python:3.11-bullseye
 
+%files
+
+
 # %environment
 #     export PATH="/usr/local/bin:$PATH"
+
+%files
+    ./dmbn_root .
 
 %post
     # Install necessary packages and dependencies
     apt-get update
 
     # Install Python packages
-    pip3 install torch torchvision torchaudio lightning hydra-core matplotlib hydra-core
+    pip3 install \
+        torch torchvision torchaudio \
+        lightning hydra-core  \
+        pandas scikit-image matplotlib \
+        lpips tensorboard
+
+    pip3 install -e dmbn_root
 
 %runscript
     # Run a Python script inside the container
-    python3 "$@"
+    lightning run model scripts/train.py "$@" --accelerator=gpu --precision=bf16-mixed --strategy='ddp'
 
 %labels
     Maintainer="Marco Gabriele Fedozzi <marco.fedozzi@iit.it>"
