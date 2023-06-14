@@ -1,0 +1,23 @@
+# Singularity definition file to build a container with Python 3.11 and libraries
+
+Bootstrap: docker
+From: python:3.11-bullseye
+
+# %environment
+#     export PATH="/usr/local/bin:$PATH"
+
+%post
+    # Install necessary packages and dependencies
+    apt-get update
+
+    # Install Python packages
+    pip3 install torch torchvision torchaudio lightning hydra-core matplotlib hydra-core
+
+%runscript
+    # Run a Python script inside the container
+    python3 "$@"
+
+%labels
+    Maintainer="Marco Gabriele Fedozzi <marco.fedozzi@iit.it>"
+    Version="0.7"
+
