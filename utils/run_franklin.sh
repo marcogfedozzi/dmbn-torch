@@ -6,10 +6,14 @@
 #PBS -m abe
 #PBS -j oe
 
-WORKDIR=/work/mfedozzi
+USER=mfedozzi
+
+WORKDIR=/work/$USER
 
 cp -r data $PBS_SCRATCHDIR
-cp -r $PBS_SCRATCHDIR/results $PBS_O_WORKDIR
 
 cd $WORKDIR/dmbn-torch
-singularity run -c --bind ./:$WORKDIR dmbn-torch.sif model=dmbn model.name=tgit statest train=debug dataset/params=dmbn
+module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
+apptainer run -c --nv --bind ./:/home/$USER dmbn-train.sif model=dmbn model.name=test train=debug dataset/params=dmbn
+
+cp -r $PBS_SCRATCHDIR/results $PBS_O_WORKDIR
