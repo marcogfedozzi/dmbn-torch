@@ -166,7 +166,7 @@ class LitDMBN(pl.LightningModule):
 		z 	= variational_model.sample(pz)
 		hz 	= variational_model.project(h, z)
 
-		return self.model.decode(hz, batch['tgt_lens']), pz, z
+		return self.model.decode(hz, batch['tgt_lens']), pz
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
@@ -174,7 +174,7 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat, pz, z = self(batch, variational_model=self.training_variational_model)
+		y_hat, pz = self(batch, variational_model=self.training_variational_model)
 
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
@@ -190,7 +190,7 @@ class LitDMBN(pl.LightningModule):
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
-		preds = {'y_hat': y_hat, 'pz': pz, 'z': z}
+		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
 		preds.update(batch)
 		self.training_step_outputs.append(preds)
 
@@ -219,7 +219,7 @@ class LitDMBN(pl.LightningModule):
 
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
@@ -356,7 +356,7 @@ class LogEmbeddingCallback(PeriodicCallback):
 
 		out_imgs_list_ 	= []
 		mat_list_d_ 	= []
-		mat_list_s_ 	= []
+		# mat_list_s_ 	= []
 		labels_list_ 	= []
 
 		for out in output: # for is slow, but necessary given the different sizes of each time sequence
@@ -380,13 +380,13 @@ class LogEmbeddingCallback(PeriodicCallback):
 				).squeeze(1))
 			
 			mat_list_d_.append(out['pz'].squeeze(1))
-			mat_list_s_.append(out['z'].squeeze(1))
+			#mat_list_s_.append(out['z'].squeeze(1))
 
 			labels_list_+=out['label'].tolist()
 			
 		metadata	= labels_list_
 		mat_d 		= torch.cat(mat_list_d_)
-		mat_s 		= torch.cat(mat_list_s_)
+		#mat_s 		= torch.cat(mat_list_s_)
 		label_img 	= torch.cat(out_imgs_list_)[:,:3]
 		
 		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
@@ -400,13 +400,13 @@ class LogEmbeddingCallback(PeriodicCallback):
 			global_step=epoch,
 			tag='latent-distribution'
 		)
-		self.logger.add_embedding(
-			mat=mat_s,
-			metadata=metadata,
-			label_img=label_img,
-			global_step=epoch,
-			tag='latent-sample'
-		)
+		# self.logger.add_embedding(
+		# 	mat=mat_s,
+		# 	metadata=metadata,
+		# 	label_img=label_img,
+		# 	global_step=epoch,
+		# 	tag='latent-sample'
+		# )
 	
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
