@@ -22,6 +22,7 @@ class DMBN(nn.Module):
 				 verbose=False, name="",
 				 model_size="large", split_head=False, 
 				 warmup=0,
+				 modality_names=("frame", "joint"),
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
@@ -30,12 +31,13 @@ class DMBN(nn.Module):
 		super().__init__()
 		# Submodels
 		self.name = name
+		self.modality_names = modality_names
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
-		self.encoders["frame"], self.decoders["frame"] = DMBNOriginalFrameFabricator("frame-submodel", 
+		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator("frame-submodel", 
 									       frame_size, output_frame_size, embedding_size, merged_size, 
 												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
-		self.encoders["joint"], self.decoders["joint"] = DMBNOriginalJointFabricator("joint-submodel", 
+		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator("joint-submodel", 
 									       joint_size, output_joint_size, embedding_size, merged_size, 
 												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose

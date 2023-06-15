@@ -84,9 +84,9 @@ def main(cfg: InstanceConfig):
 	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 
 	callbacks = [
-			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
-			PrintCallback(args.train.checkpoints.print, print_logger),
+			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
+			#PrintCallback(args.train.checkpoints.print, print_logger),
 			#LogGraph(tb_logger, test_dl),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]

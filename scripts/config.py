@@ -110,6 +110,8 @@ class Model:
     variational_kwargs: Variational = field(default_factory=Variational)
     merged_size: int = 1024
     split_head: bool = True
+    modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
+
 
 @dataclass
 class Training:

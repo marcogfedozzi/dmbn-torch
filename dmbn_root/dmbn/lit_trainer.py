@@ -288,17 +288,18 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 
 
 class PlotCallback(PeriodicCallback):
-	def __init__(self, period, fig_save_dir) -> None:
+	def __init__(self, period, fig_save_dir, modality_names) -> None:
 		super().__init__(period)
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
+		self.modality_names = modality_names
 	
 	def _func_(self, prefix, epoch, output):
 		"""Plot"""
 		plot_observed_target_generated(
-			output[-1]['observation']["frame"].detach().clone(),
-			output[-1]['y_hat']["frame"].detach().clone(),
-			output[-1]['target']["frame"].detach().clone(),
+			output[-1]['observation'][self.modality_names[0]].detach().clone(),
+			output[-1]['y_hat'][self.modality_names[0]].detach().clone(),
+			output[-1]['target'][self.modality_names[0]].detach().clone(),
 			output[-1]['obs_times'].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			title_prefix=f"{prefix}_Epoch_{epoch}",
@@ -306,12 +307,12 @@ class PlotCallback(PeriodicCallback):
 		)
 
 		save_joints_target_generated(
-			output[-1]['y_hat']["joint"].detach().clone(),
-			output[-1]['target']["joint"].detach().clone(),
+			output[-1]['y_hat'][self.modality_names[1]].detach().clone(),
+			output[-1]['target'][self.modality_names[1]].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir,
-			has_var=output[-1]['y_hat']["frame"].shape[-3]>3
+			has_var=output[-1]['y_hat'][self.modality_names[0]].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
