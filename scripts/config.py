@@ -127,6 +127,7 @@ class Training:
     verbose: int = 2
     loss:    Optional[str] = None
     loss_beta: float = 0.5
+    test: bool = True
 
     def __post_init__(self):
         if self.lr_cycle is None:

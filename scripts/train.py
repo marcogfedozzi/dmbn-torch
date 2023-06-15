@@ -135,8 +135,12 @@ def main(cfg: InstanceConfig):
 	trainer.fit(model, datamodule, ckpt_path=ckpt_path)
 
 
-	epoch_cumloss = trainer.test(model, datamodule)
-	print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
+	if args.test:
+		epoch_cumloss = trainer.test(model, datamodule)
+		print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
+	else:
+		print_logger.info(f"Training finished without testing.")
+
 
 if __name__=='__main__':
 	main()
