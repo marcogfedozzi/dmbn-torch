@@ -203,7 +203,7 @@ class LitDMBN(pl.LightningModule):
 			sched.step()
 	
 		self.model.warm()
-		self.training_variational_model.warm()
+		# self.training_variational_model.warm()
 
 		
 	
@@ -231,7 +231,7 @@ class LitDMBN(pl.LightningModule):
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		
-		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
