@@ -9,33 +9,35 @@
 USER=mfedozzi
 
 WORKDIR=/work/$USER
+FASTWORK=/fastwork/$USER # highly volatile memory, data is copied there
+DATADIR=/scratch # location of the data from *within* the container
 
 DATASET_NAME=bair
 
 BIND="./:/home/$USER"
 
-if [ -n "$PBS_SCRATCHDIR" ]
+# check if folder USER exists in /fastwork
+if [ -d "$FASTWORK/data" ]
 	then
-		echo "PBS_SCRATCHDIR set to $PBS_SCRATCHDIR"
-		echo "Copying data to scratchdir"
-		cp -r $PBS_O_WORKDIR/data $PBS_SCRATCHDIR
-		DATADIR=/scratch # location of the data *inside* the container
-		BIND="$BIND,$PBS_SCRATCHDIR:$DATADIR" # bind scratchdir to container
+		echo "$FASTWORK already exists, avoid copying data"
 	else
-		echo "PBS_SCRATCHDIR not set, using current directory"
-		DATADIR=/home/$USER
+		echo "Copying data to $FASTWORK"
+		cp -r $PBS_O_WORKDIR/data $FASTWORK
+		BIND="$BIND,$FASTWORK:$DATADIR" # bind scratchdir to container
 fi
 
 cd $WORKDIR/dmbn-torch
 module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
+
 apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	model=dmbn model.name=test train=short dataset/augmentation=vanilla dataset/params=$DATASET_NAME ++train.test=False \
 	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results \
 	+train.batch=64
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
-# but that for the host are located in $PBS_SCRATCHDIR (if set) or in $PBS_O_WORKDIR (if not set)
+# but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)
 
-if [ -n "$PBS_SCRATCHDIR" ]
-	cp -r $PBS_SCRATCHDIR/results $PBS_O_WORKDIR
-fi
+cp -r $FASTWORK/results $PBS_O_WORKDIR # copy results in non-volatile memory
+
+# data is not removed from $FASTWORK, so that it can be reused by other jobs
+# (but could be automatically removed by the system being volatile)
