@@ -1,13 +1,11 @@
 __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
-from dataclasses import dataclass, InitVar, field
-from enum import Enum, auto
-from typing import Dict, Callable, Tuple, Optional
+from dataclasses import dataclass, field
+from typing import Dict, Tuple, Optional
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
-import inspect
-from omegaconf import OmegaConf, DictConfig, MISSING
+from omegaconf import  DictConfig, MISSING
 from typing import Any
 
 _emb_activations = {

@@ -5,10 +5,8 @@ def __dir__():
 
 import torch
 import torch.nn as nn
-from typing import Dict, List, Union
 from collections import OrderedDict
 
-import matplotlib.pyplot as plt
 from functools import partial
 
 # Model structure:

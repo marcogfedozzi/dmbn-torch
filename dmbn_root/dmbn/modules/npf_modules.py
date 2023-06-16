@@ -9,7 +9,7 @@ import abc
 
 from dmbn.modules.net_components import TargetTimeJoiner, TimeEncoder
 from dmbn.modules.utils import TimeDistributed
-from dmbn.modules.masking import get_masked_len, mask_crosspad
+from dmbn.modules.masking import get_masked_len
 
 class NPF(nn.Module, abc.ABC):
     """

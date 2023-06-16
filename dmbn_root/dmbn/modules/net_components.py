@@ -21,8 +21,7 @@ from typing import Optional, List
 from collections import OrderedDict
 from functools import partial
 
-from dmbn.modules.utils import TimeDistributed, LayerChainGenerator, LayerMultiHeadGenerator, DATA_TYPE_
-from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
+from dmbn.modules.utils import TimeDistributed, LayerMultiHeadGenerator, DATA_TYPE_
 import math
 
 ##### EMBEDDER #####

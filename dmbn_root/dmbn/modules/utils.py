@@ -3,7 +3,6 @@ import torch.nn as nn
 from functools import partial
 import abc
 
-import numpy as np
 from collections import OrderedDict
 
 __all__ = ["TimeDistributed",

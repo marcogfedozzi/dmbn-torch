@@ -1,7 +1,6 @@
-from typing import Any, Dict, Optional
+from typing import Any
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 import torch
-import torch.nn as nn
 import lightning.pytorch as pl
 import logging
 

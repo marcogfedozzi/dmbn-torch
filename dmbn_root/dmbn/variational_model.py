@@ -6,19 +6,16 @@ def __dir__():
 import torch
 from torch import Tensor
 import torch.nn as nn
-from typing import Any, Dict, List, Mapping, Union, Tuple, Optional
-from collections import OrderedDict
+from typing import List, Tuple
 
-import matplotlib.pyplot as plt
 from functools import partial
 from abc import ABC, abstractmethod
 
 from dmbn.modules.masking import get_masked_len
-from torch.nn.modules.module import Module
 
-from dmbn.modules.net_components import SetRepresenter, FrameEncoder, JointEncoder
+from dmbn.modules.net_components import SetRepresenter, FrameEncoder
 from dmbn.modules.utils import (
-	GroupNormSequenceGenerator, DropoutSequenceGenerator,BatchNormSequenceGenerator
+	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
 class GenericVM(ABC, nn.Module):
