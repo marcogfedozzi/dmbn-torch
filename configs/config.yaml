@@ -27,5 +27,6 @@ dataset:
   params:
     _target_: config.DatasetParams
     generate_variance: ${model.split_head}
+    savepath: results
 
 _target_: config.InstanceConfig

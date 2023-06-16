@@ -10,10 +10,24 @@ USER=mfedozzi
 
 WORKDIR=/work/$USER
 
-cp -r data $PBS_SCRATCHDIR
+DATASET_NAME=bair
+
+if [ -n "$PBS_SCRATCHDIR" ]
+	then
+		echo "PBS_SCRATCHDIR set to $PBS_SCRATCHDIR"
+		echo "Copying data to scratchdir"
+		cp -r $PBS_O_WORKDIR/data $PBS_SCRATCHDIR
+		DATADIR=$PBS_SCRATCHDIR
+	else
+		echo "PBS_SCRATCHDIR not set, using current directory"
+		DATADIR=$PBS_O_WORKDIR
+fi
 
 cd $WORKDIR/dmbn-torch
 module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
-apptainer run -c --nv --bind ./:/home/$USER dmbn-train.sif model=dmbn model.name=test train=short dataset/params=bair
+apptainer run -c --nv --bind ./:/home/$USER dmbn-train.sif model=dmbn model.name=test train=short dataset/params=$DATASET_NAME ++train.test=False \
+	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results
 
-cp -r $PBS_SCRATCHDIR/results $PBS_O_WORKDIR
+if [ -n "$PBS_SCRATCHDIR" ]
+	cp -r $PBS_SCRATCHDIR/results $PBS_O_WORKDIR
+fi

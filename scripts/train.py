@@ -75,10 +75,9 @@ def main(cfg: InstanceConfig):
 
 	# Setting PATHs
 
-	if args.dataset.params.savepath is None:
-		LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}")
-	else:
-		LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,"results",args.model.name)
+	LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,args.model.name)
+	if not os.path.isabs(LOG_SAVE_PATH):
+		LOG_SAVE_PATH 	= to_absolute_path(LOG_SAVE_PATH)
 	
 	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models")
 	FIG_SAVE_PATH = os.path.join(LOG_SAVE_PATH, "images")
@@ -87,6 +86,8 @@ def main(cfg: InstanceConfig):
 	os.makedirs(LOG_SAVE_PATH, exist_ok=True)
 
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
+
+	# Model
 
 	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 
