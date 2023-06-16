@@ -4,8 +4,7 @@ __all__ = ["Normalize1D", "GaussNoise1D", "StopMotion",
 	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", "SinusoidTimeDeltaGenerator"]
 
 import torch
-from torchvision import transforms as T
-from typing import Any, TypedDict, List, Tuple
+from typing import List, Tuple
 from math import ceil, floor
 import abc
 

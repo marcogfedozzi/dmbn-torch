@@ -3,7 +3,6 @@ __all__ = ["wrap_attention_net", "wrap_time_encoding", "wrap_groupnorm", "wrap_l
 import torch
 from torch import nn
 import matplotlib.pyplot as plt
-from matplotlib.ticker import FormatStrFormatter
 from dmbn.modules.net_components import ProjectorTimeEncoder
 from dmbn.modules.contextualizers import TimeContextualizer, MetaContextualizer
 import math

@@ -6,19 +6,16 @@ def __dir__():
 import torch
 from torch import Tensor
 import torch.nn as nn
-from typing import Any, Dict, List, Mapping, Union, Tuple, Optional
-from collections import OrderedDict
+from typing import List, Tuple
 
-import matplotlib.pyplot as plt
 from functools import partial
 from abc import ABC, abstractmethod
 
 from dmbn.modules.masking import get_masked_len
-from torch.nn.modules.module import Module
 
-from dmbn.modules.net_components import SetRepresenter, FrameEncoder, JointEncoder
+from dmbn.modules.net_components import SetRepresenter, FrameEncoder
 from dmbn.modules.utils import (
-	GroupNormSequenceGenerator, DropoutSequenceGenerator,BatchNormSequenceGenerator
+	GroupNormSequenceGenerator, DropoutSequenceGenerator
 )
 
 class GenericVM(ABC, nn.Module):
@@ -87,10 +84,8 @@ class InferenceVM(GenericVM, ABC):
 			nn.Linear(hidden_len, 2*capacity)
 		)
 	
-	def _init_linear_layer_(self):
-		self.net[0].weight.data.normal_(mean=0.0, std=0.1)
-		self.net[0].bias.data.uniform_(from_=-0.1, to_=0.1)
-	
+
+
 	def sample(self, pz):
 		mu = pz[:,:,:self.capacity]
 		logvar = pz[:,:,self.capacity:]
@@ -202,6 +197,8 @@ class NullVM(GenericVM, Warmer):
 	def warm(self):
 		pass
 
+# NOTE: the following class is not used anymore, but it's kept for future reference
+# since the warmup is taken care entirely by the lr scheduler
 class WarmupWrapperVM(GenericVM, Warmer):
 	"""
 	A wrapper class that return the validation model (no training params beside the projector)
@@ -233,12 +230,25 @@ class WarmupWrapperVM(GenericVM, Warmer):
 		return self.nets[self.temperature].project(h, z)
 	def loss(self, pz):
 		return self.nets[self.temperature].loss(pz)
+	
+
+# NOTE: the following class is not used anymore, but it's kept for future reference
+# class WarmupInferenceVM(InferenceVM, Warmer):
+# 	
+# 	def _init_cold_linear_layer_(self):
+# 		"""init the self.net last linear layer so that it outputs a tensor with 0 as the first half and 1 for the rest"""
+# 		nn.init.zeros_(self.net[-1].weight.data)
+# 		nn.init.zeros_(self.net[-1].bias.data)
+# 	
+# 	def _init_hot_linear_layer_(self):
+# 		nn.init.normal_(self.net[-1].weight.data, mean=0.0, std=0.1)
+# 		nn.init.uniform_(self.net[-1].bias.data, a=-0.1, 	b=0.1)
 		
 
 ###################
 
 def  get_variational_models(capacity, emb_len,
-			    input_channels: Tuple[torch.Tensor],
+			  input_channels: Tuple[torch.Tensor],
 				projector_sizes: Tuple[int, int],
 				beta: float=1e-4, deep=False,
 				batch_first=True, warmup=0):
@@ -261,5 +271,5 @@ def  get_variational_models(capacity, emb_len,
 	inference_net 	= XInferenceVM(capacity, emb_len, input_channels, projector, beta, batch_first)
 	validation_net 	= FixedVM(capacity, emb_len, projector, beta, batch_first)
 
-	return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net
-	#return inference_net, validation_net
+	return inference_net, validation_net
+	#return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net

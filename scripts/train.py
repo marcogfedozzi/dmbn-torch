@@ -31,7 +31,8 @@ warnings.filterwarnings("ignore", module="matplotlib")
 
 fabric = Fabric(precision='bf16-mixed')
 
-torch.backends.cudnn.benchmark = True # see [1] 
+torch.backends.cudnn.benchmark = True # see [1]
+torch.set_float32_matmul_precision('high')
 
 logging.basicConfig()
 print_logger = logging.getLogger('train')
@@ -72,20 +73,28 @@ def main(cfg: InstanceConfig):
 		}
 	)
 
-	MODEL_SAVE_DIR 	= to_absolute_path(f"results/{args.model.name}/models")
-	FIG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}/images")
-	LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}")
+	# Setting PATHs
+
+	LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,args.model.name)
+	if not os.path.isabs(LOG_SAVE_PATH):
+		LOG_SAVE_PATH 	= to_absolute_path(LOG_SAVE_PATH)
+	
+	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models")
+	FIG_SAVE_PATH = os.path.join(LOG_SAVE_PATH, "images")
+
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
 	os.makedirs(LOG_SAVE_PATH, exist_ok=True)
 
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
 
+	# Model
+
 	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 
 	callbacks = [
-			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH),
-			PrintCallback(args.train.checkpoints.print, print_logger),
+			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
+			#PrintCallback(args.train.checkpoints.print, print_logger),
 			#LogGraph(tb_logger, test_dl),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
@@ -134,8 +143,12 @@ def main(cfg: InstanceConfig):
 	trainer.fit(model, datamodule, ckpt_path=ckpt_path)
 
 
-	epoch_cumloss = trainer.test(model, datamodule)
-	print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
+	if args.train.test:
+		epoch_cumloss = trainer.test(model, datamodule)
+		print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
+	else:
+		print_logger.info(f"Training finished without testing.")
+
 
 if __name__=='__main__':
 	main()

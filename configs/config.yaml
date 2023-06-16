@@ -15,6 +15,7 @@ model:
   variational_kwargs:
     _target_: config.Variational
     warmup: ${train.warmup}
+  modality_names: ${dataset.params.modality_names}
   
 train:
   _target_: config.Training
@@ -26,5 +27,6 @@ dataset:
   params:
     _target_: config.DatasetParams
     generate_variance: ${model.split_head}
+    savepath: results
 
 _target_: config.InstanceConfig

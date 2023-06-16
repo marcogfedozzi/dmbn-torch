@@ -61,3 +61,8 @@ outputs
 
 # Running
 nohup.out
+
+# Singularity Images
+
+*.sif
+.cache

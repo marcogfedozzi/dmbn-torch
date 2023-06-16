@@ -2,7 +2,7 @@ __all__ = ["SequenceMetric"]
 
 import torch
 from torchmetrics import (
-    PeakSignalNoiseRatio, MultiScaleStructuralSimilarityIndexMeasure,
+    PeakSignalNoiseRatio,
     StructuralSimilarityIndexMeasure, 
     MeanSquaredError,
 	MetricCollection)
