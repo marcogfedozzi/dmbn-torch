@@ -73,9 +73,16 @@ def main(cfg: InstanceConfig):
 		}
 	)
 
-	MODEL_SAVE_DIR 	= to_absolute_path(f"results/{args.model.name}/models")
-	FIG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}/images")
-	LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}")
+	# Setting PATHs
+
+	if args.dataset.params.savepath is None:
+		LOG_SAVE_PATH 	= to_absolute_path(f"results/{args.model.name}")
+	else:
+		LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,"results",args.model.name)
+	
+	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models")
+	FIG_SAVE_PATH = os.path.join(LOG_SAVE_PATH, "images")
+
 	os.makedirs(FIG_SAVE_PATH, exist_ok=True)
 	os.makedirs(LOG_SAVE_PATH, exist_ok=True)
 

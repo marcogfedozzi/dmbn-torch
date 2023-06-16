@@ -44,7 +44,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
 
     def _add_prefix_suffix_to_path_(self, dataset_params: Dict, prefix, suffix):
         ds = copy(dataset_params)
-        ds["datapath"] = os.path.join(prefix,ds["datapath"], suffix)
+        ds["datapath"] = os.path.join(ds["datapath"], suffix) if os.path.isabs(ds["datapath"]) else os.path.join(prefix,ds["datapath"], suffix)
         return ds
 
     def setup(self, stage: str):

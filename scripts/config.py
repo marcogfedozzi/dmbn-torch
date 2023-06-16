@@ -81,6 +81,7 @@ class DatasetParams:
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
     generate_variance:  Optional[bool]  = None
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
+    savepath:   str | None = None
     _target_:   str = '__main__.DatasetParams'
 
 @dataclass
