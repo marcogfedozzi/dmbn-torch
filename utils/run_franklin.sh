@@ -14,7 +14,6 @@ DATADIR=/scratch # location of the data from *within* the container
 
 DATASET_NAME=bair
 
-BIND="./:/home/$USER"
 
 # check if folder USER exists in /fastwork
 if [ -d "$FASTWORK/data" ]
@@ -23,8 +22,9 @@ if [ -d "$FASTWORK/data" ]
 	else
 		echo "Copying data to $FASTWORK"
 		cp -r $PBS_O_WORKDIR/data $FASTWORK
-		BIND="$BIND,$FASTWORK:$DATADIR" # bind scratchdir to container
 fi
+
+BIND="./:/home/$USER,$FASTWORK:$DATADIR" # bind scratchdir to container
 
 cd $WORKDIR/dmbn-torch
 module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
