@@ -1,13 +1,11 @@
 __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
-from dataclasses import dataclass, InitVar, field
-from enum import Enum, auto
-from typing import Dict, Callable, Tuple, Optional
+from dataclasses import dataclass, field
+from typing import Dict, Tuple, Optional
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
-import inspect
-from omegaconf import OmegaConf, DictConfig, MISSING
+from omegaconf import  DictConfig, MISSING
 from typing import Any
 
 _emb_activations = {
@@ -72,6 +70,7 @@ class Augmentation:
 class DatasetParams:
     name: 		str
     datapath: 	str
+    savepath:   str
     frame_size: tuple
     ppc_size: 	tuple # ppc: proprioception, "joints", "eef", etc
     frame_mean: tuple # this data is collected only on the training set
@@ -110,6 +109,8 @@ class Model:
     variational_kwargs: Variational = field(default_factory=Variational)
     merged_size: int = 1024
     split_head: bool = True
+    modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
+
 
 @dataclass
 class Training:
@@ -127,6 +128,7 @@ class Training:
     verbose: int = 2
     loss:    Optional[str] = None
     loss_beta: float = 0.5
+    test: bool = True
 
     def __post_init__(self):
         if self.lr_cycle is None:

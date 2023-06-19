@@ -64,8 +64,9 @@ class LitDMBN(pl.LightningModule):
 		)
 
 
-		self.training_step_outputs = []
-		self.validation_step_outputs = []
+		self.training_step_outputs 		= []
+		self.validation_step_outputs 	= []
+		self.test_step_outputs 			= []
 	
 		self.context = {"time": None}
 
@@ -230,11 +231,17 @@ class LitDMBN(pl.LightningModule):
 		return loss
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
+		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 		
 		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+
+		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
+
+		preds.update(batch)
+		self.test_step_outputs.append(preds)
 
 		return loss
 	
@@ -243,6 +250,9 @@ class LitDMBN(pl.LightningModule):
 
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
+	
+	def on_test_epoch_start(self) -> None:
+		self.test_step_outputs.clear()
 	
 
 
