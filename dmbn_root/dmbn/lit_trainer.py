@@ -1,7 +1,6 @@
-from typing import Any, Dict, Optional
+from typing import Any
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 import torch
-import torch.nn as nn
 import lightning.pytorch as pl
 import logging
 
@@ -47,7 +46,6 @@ class LitDMBN(pl.LightningModule):
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
 		if IS_PYTORCH_2:
-			torch.set_float32_matmul_precision('high')
 			if self.train_kwargs.compile:
 				self.print_logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
 				try:
@@ -167,7 +165,7 @@ class LitDMBN(pl.LightningModule):
 		z 	= variational_model.sample(pz)
 		hz 	= variational_model.project(h, z)
 
-		return self.model.decode(hz, batch['tgt_lens']), pz, z
+		return self.model.decode(hz, batch['tgt_lens']), pz
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
@@ -175,7 +173,7 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat, pz, z = self(batch, variational_model=self.training_variational_model)
+		y_hat, pz = self(batch, variational_model=self.training_variational_model)
 
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
@@ -191,7 +189,7 @@ class LitDMBN(pl.LightningModule):
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
-		preds = {'y_hat': y_hat, 'pz': pz, 'z': z}
+		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
 		preds.update(batch)
 		self.training_step_outputs.append(preds)
 
@@ -205,7 +203,7 @@ class LitDMBN(pl.LightningModule):
 			sched.step()
 	
 		self.model.warm()
-		self.training_variational_model.warm()
+		# self.training_variational_model.warm()
 
 		
 	
@@ -220,7 +218,7 @@ class LitDMBN(pl.LightningModule):
 
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
@@ -233,7 +231,7 @@ class LitDMBN(pl.LightningModule):
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		
-		y_hat, pz, _ = self(batch, variational_model=self.validation_variational_model)
+		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
@@ -289,17 +287,18 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 
 
 class PlotCallback(PeriodicCallback):
-	def __init__(self, period, fig_save_dir) -> None:
+	def __init__(self, period, fig_save_dir, modality_names) -> None:
 		super().__init__(period)
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
+		self.modality_names = modality_names
 	
 	def _func_(self, prefix, epoch, output):
 		"""Plot"""
 		plot_observed_target_generated(
-			output[-1]['observation']["frame"].detach().clone(),
-			output[-1]['y_hat']["frame"].detach().clone(),
-			output[-1]['target']["frame"].detach().clone(),
+			output[-1]['observation'][self.modality_names[0]].detach().clone(),
+			output[-1]['y_hat'][self.modality_names[0]].detach().clone(),
+			output[-1]['target'][self.modality_names[0]].detach().clone(),
 			output[-1]['obs_times'].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			title_prefix=f"{prefix}_Epoch_{epoch}",
@@ -307,12 +306,12 @@ class PlotCallback(PeriodicCallback):
 		)
 
 		save_joints_target_generated(
-			output[-1]['y_hat']["joint"].detach().clone(),
-			output[-1]['target']["joint"].detach().clone(),
+			output[-1]['y_hat'][self.modality_names[1]].detach().clone(),
+			output[-1]['target'][self.modality_names[1]].detach().clone(),
 			output[-1]['tgt_times'].detach().clone(),
 			dirname=f"{prefix}_Epoch_{epoch}",
 			savepath=self.fig_save_dir,
-			has_var=output[-1]['y_hat']["frame"].shape[-3]>3
+			has_var=output[-1]['y_hat'][self.modality_names[0]].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
@@ -357,7 +356,7 @@ class LogEmbeddingCallback(PeriodicCallback):
 
 		out_imgs_list_ 	= []
 		mat_list_d_ 	= []
-		mat_list_s_ 	= []
+		# mat_list_s_ 	= []
 		labels_list_ 	= []
 
 		for out in output: # for is slow, but necessary given the different sizes of each time sequence
@@ -381,13 +380,13 @@ class LogEmbeddingCallback(PeriodicCallback):
 				).squeeze(1))
 			
 			mat_list_d_.append(out['pz'].squeeze(1))
-			mat_list_s_.append(out['z'].squeeze(1))
+			#mat_list_s_.append(out['z'].squeeze(1))
 
 			labels_list_+=out['label'].tolist()
 			
 		metadata	= labels_list_
 		mat_d 		= torch.cat(mat_list_d_)
-		mat_s 		= torch.cat(mat_list_s_)
+		#mat_s 		= torch.cat(mat_list_s_)
 		label_img 	= torch.cat(out_imgs_list_)[:,:3]
 		
 		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
@@ -401,16 +400,19 @@ class LogEmbeddingCallback(PeriodicCallback):
 			global_step=epoch,
 			tag='latent-distribution'
 		)
-		self.logger.add_embedding(
-			mat=mat_s,
-			metadata=metadata,
-			label_img=label_img,
-			global_step=epoch,
-			tag='latent-sample'
-		)
+		# self.logger.add_embedding(
+		# 	mat=mat_s,
+		# 	metadata=metadata,
+		# 	label_img=label_img,
+		# 	global_step=epoch,
+		# 	tag='latent-sample'
+		# )
 	
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
+
+	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)
 	
 # WARN: not yat implemented due to torch complaining about Dict input
 class LogGraph(pl.Callback):

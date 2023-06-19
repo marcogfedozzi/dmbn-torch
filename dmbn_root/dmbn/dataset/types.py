@@ -1,7 +1,6 @@
 __all__ = ["MultiTransform"]
 
 from typing import TypedDict
-from enum import Enum, auto
 from torch.nn import Module as M
 
 
