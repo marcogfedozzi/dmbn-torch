@@ -1,5 +1,10 @@
 __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 
+############################################
+# WARN: do not use this file, as this copy is only needed for compatibility with
+# loading older model checkpoints. Use the one in dmbn_root/dmbn/config.py instead.
+############################################
+
 from dataclasses import dataclass, field
 from typing import Dict, Tuple, Optional
 import torch.nn as nn
