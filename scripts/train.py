@@ -18,9 +18,8 @@ from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingC
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from dmbn.config import InstanceConfig
+from scripts.config import InstanceConfig, hydra_instantiate
 from omegaconf import OmegaConf
-from dmbn.config import hydra_instantiate
 from hydra.utils import get_original_cwd, to_absolute_path
 
 import os

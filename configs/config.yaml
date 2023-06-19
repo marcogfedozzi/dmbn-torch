@@ -8,25 +8,25 @@ defaults:
 # Notice how the time_kwargs of the net depend on the data augmentation
 model:
   time_kwargs:
-    _target_: dmbn.config.Time
+    _target_: config.Time
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
-    _target_: dmbn.config.Embedding
+    _target_: config.Embedding
   variational_kwargs:
-    _target_: dmbn.config.Variational
+    _target_: config.Variational
     warmup: ${train.warmup}
   modality_names: ${dataset.params.modality_names}
   
 train:
-  _target_: dmbn.config.Training
+  _target_: config.Training
 
 dataset:
   augmentation:
-    _target_: dmbn.config.Augmentation
+    _target_: config.Augmentation
     time_inserter: ${model.time_kwargs.time_encoding}
   params:
-    _target_: dmbn.config.DatasetParams
+    _target_: config.DatasetParams
     generate_variance: ${model.split_head}
     savepath: results
 
-_target_: dmbn.config.InstanceConfig
+_target_: config.InstanceConfig
