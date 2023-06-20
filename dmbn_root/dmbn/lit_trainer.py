@@ -63,9 +63,6 @@ class LitDMBN(pl.LightningModule):
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
-
-
-		self.step_outputs = {'train':[], 'valid':[], 'test':[]}
 	
 		self.context = {"time": None}
 
@@ -189,11 +186,7 @@ class LitDMBN(pl.LightningModule):
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
-		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
-		#preds.update(batch)
-		self.step_outputs['train'].append(preds)
-
-		return loss
+		return {'loss': loss,'y_hat': y_hat, 'pz': pz}
 
 	def on_train_epoch_end(self) -> None:
 		super().on_train_epoch_end()
@@ -219,11 +212,8 @@ class LitDMBN(pl.LightningModule):
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
-		preds = {'y_hat': y_hat}
-		#preds.update(batch)
-		self.step_outputs['valid'].append(preds)
 
-		return loss
+		return {'loss': loss, 'y_hat': y_hat}
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
@@ -233,21 +223,7 @@ class LitDMBN(pl.LightningModule):
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
-		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
-
-		# preds.update(batch)
-		self.step_outputs['test'].append(preds)
-
-		return loss
-	
-	def on_train_epoch_start(self) -> None:
-		self.step_outputs['train'].clear()
-
-	def on_validation_epoch_start(self) -> None:
-		self.step_outputs['valid'].clear()
-	
-	def on_test_epoch_start(self) -> None:
-		self.step_outputs['test'].clear()
+		return {'loss': loss,'y_hat': y_hat, 'pz': pz}
 	
 
 class SharedCallbackMem():
@@ -256,6 +232,9 @@ class SharedCallbackMem():
 		self.data = {'train': [], 'valid': [], 'test': []}
 		self.epoch = {k: -1 for k in self.data.keys()}
 		self.batch_idx = {k: -1 for k in self.data.keys()}
+	
+	def __getitem__(self, step):
+		return self.data[step]
 	
 	def _data_to_cpu_(self, data):
 		new_data = {}
@@ -272,7 +251,6 @@ class SharedCallbackMem():
 		return new_data
 
 	def write(self, data, step, epoch, batch_idx):
-		print(f"### DEBUG ###\nAttempting to write at {step=} {epoch=} {batch_idx=}\n### DEBUG ###")
 
 		if 	self.epoch[step] > epoch or \
 			(self.epoch[step] == epoch and self.batch_idx[step] >= batch_idx): # write only once per epoch
@@ -280,8 +258,6 @@ class SharedCallbackMem():
 	
 		if self.epoch[step] < epoch:
 			self.data[step].clear() # clear the data of the previous epoch
-		
-		print(f"### DEBUG ###\nwriting for {step=} {epoch=} {batch_idx=}\n### DEBUG ###")
 		
 		# if kaop is False, then only the last batch is kept
 		# otherwise all the batches are kept
@@ -294,18 +270,7 @@ class SharedCallbackMem():
 			self.data[step] = [data]
 
 		self.batch_idx[step] = batch_idx
-		self.epoch[epoch] = epoch
-	
-	def update(self, data, step, epoch, batch_idx):
-		if 	self.epoch[step] > epoch or \
-			(self.epoch[step] == epoch and self.batch_idx[step] >= batch_idx): # write only once per epoch
-			return
-	
-		print(f"### DEBUG ###\nupdating for {step=} {epoch=} {batch_idx=}\n### DEBUG ###")
-		
-		data = self._data_to_cpu_(data)
-	
-		self.data[step][-1].update(data) # always update the last one
+		self.epoch[step] = epoch
 	
 
 class PeriodicCallback(pl.Callback, abc.ABC):
@@ -318,22 +283,22 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		
 		# initialize all step-specific methods as partials of the on_x... ones
 		for s in self.next_step.keys():
-			for m in ['batch_start', 'batch_end', 'epoch_end']:
-				setattr(self, f'on_{s}_{m}', partial(getattr(self, f'on_x_{m}'), step=s))
-
-	def on_x_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, step: str) -> None:
-		"""Notice we keep track of all input and output data but only when needed, storing it on the cpu"""
+			if s == 'valid': z = 'validation'
+			else: z = s
+			for m in ['batch_end', 'epoch_end']:
+				setattr(self, f'on_{z}_{m}', partial(getattr(self, f'on_x_{m}'), step=s))
+	
+	def on_x_batch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, outputs: STEP_OUTPUT, batch: Any, batch_idx: int, step: str) -> None:
 		if trainer.current_epoch - self.next_step[step] < 0: return
+
+		batch.update(outputs)
+
+		# print class name
 
 		self.data.write(batch, step, trainer.current_epoch, batch_idx)
 	
-	def on_x_batch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, step: str) -> None:
-		if trainer.current_epoch - self.next_step[step] < 0: return
-		
-		self.data.update(pl_module.step_outputs[step][-1], step, trainer.current_epoch, batch_idx)
-	
 	def on_x_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, step: str) -> None:
-		if len(pl_module.step_outputs[step]) == 0: 
+		if len(self.data[step]) == 0: 
 			return
 		if trainer.current_epoch - self.next_step[step] < 0: return
 		
@@ -343,52 +308,12 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_train_end(trainer, pl_module)
-		self._func_('train', trainer.current_epoch, pl_module.step_outputs['train'])
-		self._func_('valid', trainer.current_epoch, pl_module.step_outputs['valid'])
+		self._func_('train', trainer.current_epoch)
+		self._func_('valid', trainer.current_epoch)
 	
 	@abc.abstractclassmethod
 	def _func_(self, step, epoch):
 		pass
-
-	
-	#def on_train_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> None:
-	#	if trainer.current_epoch - self.next_step['train'] < 0: return
-	#	
-	#	self.step_data['valid'].append(batch)
-#
-	#def on_validation_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> None:
-	#	if trainer.current_epoch - self.next_step['valid'] < 0: return
-	#	
-	#	self.step_data['valid'].append(batch)
-#
-	#def on_test_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> None:
-	#	if trainer.current_epoch - self.next_step['test'] < 0: return
-	#	
-	#	self.step_data['valid'].append(batch)
-	#
-	#def on_train_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-	#	super().on_train_epoch_end(trainer, pl_module)
-#
-	#	if trainer.current_epoch - self.next_step['train'] < 0: return
-	#	self.next_step['train'] += self.period
-#
-	#	if len(pl_module.training_step_outputs) == 0: 
-	#		return
-#
-	#	self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
-#
-	#def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-	#	super().on_validation_epoch_end(trainer, pl_module)
-	#	
-	#	if trainer.current_epoch - self.next_step['valid'] < 0: return
-	#	self.next_step['valid'] += self.period
-	#	
-	#	if len(pl_module.validation_step_outputs) == 0: 
-	#		return
-#
-	#	self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
-
-	
 
 class PlotCallback(PeriodicCallback):
 	def __init__(self, period, shmem, fig_save_dir, modality_names) -> None:
@@ -399,6 +324,7 @@ class PlotCallback(PeriodicCallback):
 	
 	def _func_(self, step, epoch):
 		"""Plot"""
+
 		plot_observed_target_generated(
 			self.data[step][-1]['observation'][self.modality_names[0]],
 			self.data[step][-1]['y_hat'][self.modality_names[0]],
@@ -451,6 +377,10 @@ class LogEmbeddingCallback(PeriodicCallback):
 	def __init__(self, period, shmem, logger):
 		super().__init__(period, shmem)
 		self.logger = logger.experiment
+
+		for m in ['epoch_start',' batch_start', 'batch_end', 'epoch_end']:
+			setattr(self, f'on_validation_{m}', lambda *args, **kwargs: None)
+	
 	
 	def _func_(self, step, epoch):
 		"""
