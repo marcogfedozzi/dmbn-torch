@@ -29,6 +29,8 @@ def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
 		return torch.cat(ranges).to(device)
 		
 def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
+		print(f"TimeDistributed: {x.shape=} -> {exp_indices.shape=} {torch.max(exp_indices)=}")
+		
 		return torch.index_select(x.contiguous().view((-1, *list(x.shape[2:]))), 0, exp_indices) # concat in 1D only the "true" input values, avoiding the padding ones
 		 
 ##### TIMEDISTRIBUTED #####
