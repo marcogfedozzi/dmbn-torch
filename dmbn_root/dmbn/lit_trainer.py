@@ -259,16 +259,11 @@ class SharedCallbackMem():
 		if self.epoch[step] < epoch:
 			self.data[step].clear() # clear the data of the previous epoch
 		
-		# if kaop is False, then only the last batch is kept
+		# if kaop is False, then only the first batch is kept
 		# otherwise all the batches are kept
+		if self.kaop or batch_idx == 0:
+			self.data[step].append(self._data_to_cpu_(data))
 		
-		data = self._data_to_cpu_(data)
-
-		if self.kaop:
-			self.data[step].append(data)
-		else:
-			self.data[step] = [data]
-
 		self.batch_idx[step] = batch_idx
 		self.epoch[step] = epoch
 	
@@ -313,6 +308,11 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 	
 	@abc.abstractclassmethod
 	def _func_(self, step, epoch):
+		pass
+
+class StoreDataCallback(PeriodicCallback):
+	def _func_(self, step, epoch):
+		"""Noop"""
 		pass
 
 class PlotCallback(PeriodicCallback):
