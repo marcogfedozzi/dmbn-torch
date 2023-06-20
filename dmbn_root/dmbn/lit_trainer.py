@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 import torch
 import lightning.pytorch as pl
@@ -68,6 +68,7 @@ class LitDMBN(pl.LightningModule):
 		self.validation_step_outputs = []
 	
 		self.context = {"time": None}
+		self.step_data = {"train": {}, "valid": {}, "test": {}} # contains the input and output of the current step
 
 		self.automatic_optimization = False
 
@@ -243,6 +244,17 @@ class LitDMBN(pl.LightningModule):
 
 	def on_validation_epoch_start(self) -> None:
 		self.validation_step_outputs.clear()
+	
+	def on_x_batch_start(self, batch: Any, batch_idx: int, step: str) -> int | None:
+		"""
+		Cleanup function on batch start.
+		
+		While the data would nevertheless be overwritten in the train/validation/test step,
+		'freeing' them here by putting them out of scope avoids the instance where the old data
+		is sill in scope and the new data is already loaded, thus doubling the memory usage.
+		"""
+		
+		self.step_data[step] = {} 
 	
 
 
