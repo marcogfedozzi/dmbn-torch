@@ -13,14 +13,13 @@ from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
-from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
+from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph, SharedCallbackMem
 
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from config import InstanceConfig
+from config import InstanceConfig, hydra_instantiate
 from omegaconf import OmegaConf
-from config import hydra_instantiate
 from hydra.utils import get_original_cwd, to_absolute_path
 
 import os
@@ -91,8 +90,10 @@ def main(cfg: InstanceConfig):
 
 	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 
+	shmem = SharedCallbackMem()
+
 	callbacks = [
-			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
+			PlotCallback(args.train.checkpoints.plot, shmem, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
 			#PrintCallback(args.train.checkpoints.print, print_logger),
 			#LogGraph(tb_logger, test_dl),
@@ -117,7 +118,7 @@ def main(cfg: InstanceConfig):
 		args.train.checkpoints.log_embeddings > 0:
 		
 		callbacks.append(LogEmbeddingCallback(
-			args.train.checkpoints.log_embeddings, tb_logger)
+			args.train.checkpoints.log_embeddings, shmem, tb_logger)
 		)
 
 	trainer = Trainer(callbacks=callbacks,

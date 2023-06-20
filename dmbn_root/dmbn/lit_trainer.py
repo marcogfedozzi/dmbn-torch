@@ -3,6 +3,7 @@ from lightning.pytorch.utilities.types import STEP_OUTPUT
 import torch
 import lightning.pytorch as pl
 import logging
+from functools import partial
 
 from dmbn.modules.dmbn_modules import DMBNLoss
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
@@ -62,10 +63,6 @@ class LitDMBN(pl.LightningModule):
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
-
-
-		self.training_step_outputs = []
-		self.validation_step_outputs = []
 	
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "valid": {}, "test": {}} # contains the input and output of the current step
@@ -190,11 +187,7 @@ class LitDMBN(pl.LightningModule):
 		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
 		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
-		preds = {'y_hat': y_hat, 'pz': pz} #, 'z': z}
-		preds.update(batch)
-		self.training_step_outputs.append(preds)
-
-		return loss
+		return {'loss': loss,'y_hat': y_hat, 'pz': pz}
 
 	def on_train_epoch_end(self) -> None:
 		super().on_train_epoch_end()
@@ -206,8 +199,6 @@ class LitDMBN(pl.LightningModule):
 		self.model.warm()
 		# self.training_variational_model.warm()
 
-		
-	
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
 
@@ -215,8 +206,6 @@ class LitDMBN(pl.LightningModule):
 		return super().on_validation_start()
 
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
-
-
 		# in validation the variational model simply samples from unitary Normal distribution
 
 		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
@@ -224,119 +213,149 @@ class LitDMBN(pl.LightningModule):
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
-		preds = {'y_hat': y_hat}
-		preds.update(batch)
-		self.validation_step_outputs.append(preds)
 
-		return loss
+		return {'loss': loss, 'y_hat': y_hat}
 	
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
+		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 		
 		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
 		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
-		return loss
-	
-	def on_train_epoch_start(self) -> None:
-		self.training_step_outputs.clear()
-
-	def on_validation_epoch_start(self) -> None:
-		self.validation_step_outputs.clear()
-	
-	def on_x_batch_start(self, batch: Any, batch_idx: int, step: str) -> int | None:
-		"""
-		Cleanup function on batch start.
-		
-		While the data would nevertheless be overwritten in the train/validation/test step,
-		'freeing' them here by putting them out of scope avoids the instance where the old data
-		is sill in scope and the new data is already loaded, thus doubling the memory usage.
-		"""
-		
-		self.step_data[step] = {} 
+		return {'loss': loss,'y_hat': y_hat, 'pz': pz}
 	
 
+class SharedCallbackMem():
+	def __init__(self, keep_all_on_epochs=False):
+		self.kaop = keep_all_on_epochs
+		self.data = {'train': [], 'valid': [], 'test': []}
+		self.epoch = {k: -1 for k in self.data.keys()}
+		self.batch_idx = {k: -1 for k in self.data.keys()}
+	
+	def __getitem__(self, step):
+		return self.data[step]
+	
+	def _data_to_cpu_(self, data):
+		new_data = {}
+		for k, v in data.items():
+			if isinstance(v, torch.Tensor):
+				new_data[k] = v.detach().cpu()
+			elif isinstance(v, dict):
+				new_data[k] = {}
+				for kk, vv in v.items():
+					new_data[k][kk] = vv.detach().cpu()
+			else:
+				new_data[k] = v
+		
+		return new_data
+
+	def write(self, data, step, epoch, batch_idx):
+
+		if 	self.epoch[step] > epoch or \
+			(self.epoch[step] == epoch and self.batch_idx[step] >= batch_idx): # write only once per epoch
+			return
+	
+		if self.epoch[step] < epoch:
+			self.data[step].clear() # clear the data of the previous epoch
+		
+		# if kaop is False, then only the first batch is kept
+		# otherwise all the batches are kept
+		if self.kaop or batch_idx == 0:
+			self.data[step].append(self._data_to_cpu_(data))
+		
+		self.batch_idx[step] = batch_idx
+		self.epoch[step] = epoch
+	
 
 class PeriodicCallback(pl.Callback, abc.ABC):
-	def __init__(self, period) -> None:
+	def __init__(self, period, shmem) -> None:
+		"""`keep_all_on_epochs` stores all the data of the epoch, otherwise only the last one is kept."""
 		super().__init__()
 		self.period = period
-		self.next_step = {'train': 0, 'valid': 0}
-	
-	def on_train_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_train_epoch_end(trainer, pl_module)
-
-		if trainer.current_epoch - self.next_step['train'] < 0: return
-		self.next_step['train'] += self.period
-
-		if len(pl_module.training_step_outputs) == 0: 
-			return
-
-		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)	
-
-	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		super().on_validation_epoch_end(trainer, pl_module)
+		self.next_step = {'train': 0, 'valid': 0, 'test': 0}
+		self.data = shmem
 		
-		if trainer.current_epoch - self.next_step['valid'] < 0: return
-		self.next_step['valid'] += self.period
-		
-		if len(pl_module.validation_step_outputs) == 0: 
-			return
-
-		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
+		# initialize all step-specific methods as partials of the on_x... ones
+		for s in self.next_step.keys():
+			if s == 'valid': z = 'validation'
+			else: z = s
+			for m in ['batch_end', 'epoch_end']:
+				setattr(self, f'on_{z}_{m}', partial(getattr(self, f'on_x_{m}'), step=s))
 	
+	def on_x_batch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, outputs: STEP_OUTPUT, batch: Any, batch_idx: int, step: str) -> None:
+		if trainer.current_epoch - self.next_step[step] < 0: return
+
+		batch.update(outputs)
+
+		# print class name
+
+		self.data.write(batch, step, trainer.current_epoch, batch_idx)
+	
+	def on_x_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, step: str) -> None:
+		if len(self.data[step]) == 0: 
+			return
+		if trainer.current_epoch - self.next_step[step] < 0: return
+		
+		self.next_step[step] += self.period
+		
+		self._func_(step, trainer.current_epoch)
+
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		super().on_train_end(trainer, pl_module)
-		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)
-		self._func_('Valid', trainer.current_epoch, pl_module.validation_step_outputs)
-
-
+		self._func_('train', trainer.current_epoch)
+		self._func_('valid', trainer.current_epoch)
+	
 	@abc.abstractclassmethod
-	def _func_(self, prefix, epoch, output):
+	def _func_(self, step, epoch):
 		pass
 
-
+class StoreDataCallback(PeriodicCallback):
+	def _func_(self, step, epoch):
+		"""Noop"""
+		pass
 
 class PlotCallback(PeriodicCallback):
-	def __init__(self, period, fig_save_dir, modality_names) -> None:
-		super().__init__(period)
+	def __init__(self, period, shmem, fig_save_dir, modality_names) -> None:
+		super().__init__(period, shmem)
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
 		self.modality_names = modality_names
 	
-	def _func_(self, prefix, epoch, output):
+	def _func_(self, step, epoch):
 		"""Plot"""
+
 		plot_observed_target_generated(
-			output[-1]['observation'][self.modality_names[0]].detach().clone(),
-			output[-1]['y_hat'][self.modality_names[0]].detach().clone(),
-			output[-1]['target'][self.modality_names[0]].detach().clone(),
-			output[-1]['obs_times'].detach().clone(),
-			output[-1]['tgt_times'].detach().clone(),
-			title_prefix=f"{prefix}_Epoch_{epoch}",
+			self.data[step][-1]['observation'][self.modality_names[0]],
+			self.data[step][-1]['y_hat'][self.modality_names[0]],
+			self.data[step][-1]['target'][self.modality_names[0]],
+			self.data[step][-1]['obs_times'],
+			self.data[step][-1]['tgt_times'],
+			title_prefix=f"{step}_Epoch_{epoch}",
 			savepath=self.fig_save_dir
 		)
 
 		save_joints_target_generated(
-			output[-1]['y_hat'][self.modality_names[1]].detach().clone(),
-			output[-1]['target'][self.modality_names[1]].detach().clone(),
-			output[-1]['tgt_times'].detach().clone(),
-			dirname=f"{prefix}_Epoch_{epoch}",
+			self.data[step][-1]['y_hat'][self.modality_names[1]],
+			self.data[step][-1]['target'][self.modality_names[1]],
+			self.data[step][-1]['tgt_times'],
+			dirname=f"{step}_Epoch_{epoch}",
 			savepath=self.fig_save_dir,
-			has_var=output[-1]['y_hat'][self.modality_names[0]].shape[-3]>3
+			has_var=self.data[step][-1]['y_hat'][self.modality_names[0]].shape[-3]>3
 			)
 		
 class PrintCallback(PeriodicCallback):
-	def __init__(self, period, logger):
-		super().__init__(period)
+	def __init__(self, period, shmem, logger):
+		super().__init__(period, shmem)
 		self.print_logger = logger
 	
-	def _func_(self, _, __, output):
+	def _func_(self, step, _):
 		"""Print"""
 
-		idx = expand_time_indexes(output[-1]['tgt_lens'], output[-1]['target']["frame"].shape[1], output[-1]['target']["frame"].device)
-		td_tgt = reshape_padded_td(output[-1]['target']["frame"], idx).permute((1, 0, 2, 3))
-		td_gen = reshape_padded_td(output[-1]['y_hat']["frame"], idx).permute((1, 0, 2, 3))
+		idx = expand_time_indexes(self.data[step][-1]['tgt_lens'], self.data[step][-1]['target']["frame"].shape[1])
+		td_tgt = reshape_padded_td(self.data[step][-1]['target']["frame"], idx).permute((1, 0, 2, 3))
+		td_gen = reshape_padded_td(self.data[step][-1]['y_hat']["frame"], idx).permute((1, 0, 2, 3))
 
 		td_tgt = td_tgt.reshape((td_tgt.shape[0], -1))
 		td_gen = td_gen.reshape((td_gen.shape[0], -1))
@@ -356,11 +375,15 @@ class PrintCallback(PeriodicCallback):
 		)
 
 class LogEmbeddingCallback(PeriodicCallback):
-	def __init__(self, period, logger):
-		super().__init__(period)
+	def __init__(self, period, shmem, logger):
+		super().__init__(period, shmem)
 		self.logger = logger.experiment
+
+		for m in ['epoch_start',' batch_start', 'batch_end', 'epoch_end']:
+			setattr(self, f'on_validation_{m}', lambda *args, **kwargs: None)
 	
-	def _func_(self, _, epoch, output):
+	
+	def _func_(self, step, epoch):
 		"""
 		Add all the variational embeddings found in this training epoch, together
 		with their action label and last target frame, to Tensorboard logger.
@@ -371,7 +394,7 @@ class LogEmbeddingCallback(PeriodicCallback):
 		# mat_list_s_ 	= []
 		labels_list_ 	= []
 
-		for out in output: # for is slow, but necessary given the different sizes of each time sequence
+		for out in self.data[step]: # for is slow, but necessary given the different sizes of each time sequence
 
 			time_lens_ = out['tgt_lens'].cpu()
 
@@ -420,11 +443,17 @@ class LogEmbeddingCallback(PeriodicCallback):
 		# 	tag='latent-sample'
 		# )
 	
+	def on_validation_epoch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		pass
+	def on_validation_batch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, outputs: STEP_OUTPUT | None, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> None:
+		pass
+	def on_validation_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, dataloader_idx: int = 0) -> None:
+		pass
 	def on_validation_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		pass
 
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
-		self._func_('Train', trainer.current_epoch, pl_module.training_step_outputs)
+		self._func_('train', trainer.current_epoch)
 	
 # WARN: not yat implemented due to torch complaining about Dict input
 class LogGraph(pl.Callback):
