@@ -6,14 +6,12 @@
 #PBS -m abe
 #PBS -j oe
 
-USER=mfedozzi
-
 WORKDIR=/work/$USER
 FASTWORK=/fastwork/$USER # highly volatile memory, data is copied there
 DATADIR=/scratch # location of the data from *within* the container
 
-DATASET_NAME=bair
-
+MODEL_NAME=test_@MODEL_SUFFIX@
+DATASET_NAME=@DATASET_NAME@
 
 # check if folder USER exists in /fastwork
 if [ -d "$FASTWORK/data" ]
@@ -30,14 +28,14 @@ cd $WORKDIR/dmbn-torch
 module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
 
 apptainer run -c --nv --bind $BIND dmbn-train.sif \
-	model=dmbn model.name=test train=short dataset/augmentation=vanilla dataset/params=$DATASET_NAME ++train.test=False \
-	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results \
+	model=dmbn model.name=$MODEL_NAME train=short dataset/augmentation=@DATASET_AUGMENTATION@ dataset/params=$DATASET_NAME ++train.test=False \
+	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results_@MODEL_SUFFIX@ \
 	+train.batch=64
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
 # but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)
 
-cp -r $FASTWORK/results $PBS_O_WORKDIR # copy results in non-volatile memory
+cp -r $FASTWORK/results/$MODEL_NAME $PBS_O_WORKDIR/results_@MODEL_SUFFIX@ # copy results in non-volatile memory
 
 # data is not removed from $FASTWORK, so that it can be reused by other jobs
 # (but could be automatically removed by the system being volatile)
