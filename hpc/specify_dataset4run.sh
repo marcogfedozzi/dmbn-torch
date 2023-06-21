@@ -6,11 +6,6 @@ DATASET_AUGMENTATION="default"
 
 replace_placeholders(){
     # a function that reads a file (passed as argument) and replaces all the placeholders with the corresponding values
-    # list of placeholders and corresponding values:
-    # - @DATASET_NAME@: $DATASET_NAME
-    # - @MODEL_SUFFIX@: $MODEL_SUFFIX
-    # - @VAR_CAPACITY@: $VAR_CAPACITY
-    # - @DATASET_AUGMENTATION@: $DATASET_AUGMENTATION
 
     # read the file passed as argument
     file=$(cat $1)
@@ -19,14 +14,14 @@ replace_placeholders(){
     file=${file//@MODEL_SUFFIX@/$MODEL_SUFFIX}
     file=${file//@VAR_CAPACITY@/$VAR_CAPACITY}
     file=${file//@DATASET_AUGMENTATION@/$DATASET_AUGMENTATION}
-    # save the modified file as a new file with the same name and the $MODEL_SUFFIX suffix
-    # splitting the extension from the filename
-    filename="$1"
+
+    filename=$(basename -- "$1")
     extension="${filename##*.}"
-    filename="${filename%.*}"
+    filename="${filename%.sh.template}"
+    
     # save the modified file as a new file with the same name and the $MODEL_SUFFIX suffix
 
-    echo "$file" > $filename"_"$MODEL_SUFFIX"."$extension
+    echo "$file" > $filename"_"$MODEL_SUFFIX".sh"
 }
 
 # read flags from command line:

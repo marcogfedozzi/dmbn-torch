@@ -10,7 +10,7 @@ WORKDIR=/work/$USER
 FASTWORK=/fastwork/$USER # highly volatile memory, data is copied there
 DATADIR=/scratch # location of the data from *within* the container
 
-MODEL_NAME=test_@MODEL_SUFFIX@
+MODEL_NAME=dmbn-vm_@MODEL_SUFFIX@
 DATASET_NAME=@DATASET_NAME@
 
 # check if folder USER exists in /fastwork
@@ -28,9 +28,9 @@ cd $WORKDIR/dmbn-torch
 module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
 
 apptainer run -c --nv --bind $BIND dmbn-train.sif \
-	model=dmbn model.name=$MODEL_NAME train=short dataset/augmentation=@DATASET_AUGMENTATION@ dataset/params=$DATASET_NAME ++train.test=False \
+	model=dmbn_vm model.name=$MODEL_NAME train=short dataset/augmentation=@DATASET_AUGMENTATION@ dataset/params=$DATASET_NAME ++train.test=False \
 	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results_@MODEL_SUFFIX@ \
-	+train.batch=64
+	+train.batch=32  ++train.min_epochs=4000 ++model.variational_kwargs.capacity=@VAR_CAPACITY@
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
 # but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)
