@@ -33,7 +33,7 @@ apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	+train.batch=32 ++train.min_epochs=6000 \
 	model.split_head=False ++model.variational_kwargs.beta=0.01 ++model.variational_kwargs.capacity=@VAR_CAPACITY@ \
 	++model.variational_kwargs.wait=500 ++model.variational_kwargs.warmup=2000 \
-	++train.loss=perceptualloss ++train.loss_beta=0.1 +model.variational_kwargs.deep=True 
+	++train.loss=perceptualloss ++train.loss_beta=@LOSS_BETA@ +model.variational_kwargs.deep=True 
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
 # but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)
