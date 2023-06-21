@@ -4,7 +4,6 @@ __all__ = [
 	"FrameDecoder", "FrameEncoder",
 	"JointDecoder", "JointEncoder",
 	"MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
-	"HiddenTargetRepresenter",
 	"TimeConcat", "TimeAdd", "TimeSub", "IdentityTimeEncoder", "ProjectorTimeEncoder", "PositionalTimeEncoder"
 	]
 
@@ -235,43 +234,6 @@ class JointDecoder(Decoder):
 			self.layers = self.lc_generator.close_chain((final_linear, out_activation), name=f"{self.name}-mean")
 		else:
 			self.layers = self.lc_generator.close_chain(final_heads)
-
-class HiddenTargetRepresenter(nn.Module):
-	# Call modality merger and time embedder, then forward to 1-layer FCN
-	def __init__(self, hidden_size, output_size, time_joiner, time_encoder, projector=None):
-		super().__init__()
-		self.hidden_size    = hidden_size # trust it's coherent with other operations
-		self.output_size    = output_size
-		self.time_joiner    = TargetTimeJoiner(time_joiner, time_encoder)
-		if projector:
-			self.projector  = projector
-		else:
-			self.projector = nn.Sequential(
-								nn.Linear(
-									in_features=hidden_size+self.time_joiner.get_output_size(), 
-									out_features=output_size), 
-								nn.ReLU()
-							)
-	
-	def forward(self, h, t):
-		"""
-		The list of modalities' set representation is first merged,
-		then time is added (possibly itself embedded somehow), 
-		and the resulting hidden representation is projected
-		through a linear layer.
-		`time_lens` represents the actual length in time of each batch
-
-		"""
-
-		# TODO: TimeDistributed Subclass with parallel time encoding for this module
-
-		# TODO: join the time_joiner and projector in one single module, to which TimeDistributed is applied
-		# in order to remove redundant double pass from padded->unpadded->padded
-
-		# h = self.mm_joiner(modalities)
-		h = self.time_joiner(h, t)
-		h = self.projector(h)
-		return h
 	
 class MultimodalHiddenRepresenter(nn.Module):
 	def __init__(self, NPF_module, contextualizer) -> None:
