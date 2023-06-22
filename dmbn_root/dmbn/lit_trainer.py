@@ -323,7 +323,7 @@ class StoreEpochCallback(PeriodicCallback):
 		# ^ this causes slow downs on the callback execution, but saves GPU memory
 
 		for s in self.epoch_data.keys():
-			for m in ['batch_start', 'batch_end']:
+			for m in ['epoch_start', 'batch_end']:
 				setattr(self, f'on_{s}_{m}', partial(getattr(self, f'on_x_{m}'), step=s))
 		
 	def _data_to_cpu_(self, data):
@@ -338,9 +338,9 @@ class StoreEpochCallback(PeriodicCallback):
 			else:
 				new_data[k] = v
 		return new_data
-	
-	def on_x_batch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, batch: Any, batch_idx: int, step: str) -> None:
-		getattr(super(),f"on_{step}_batch_start")(trainer, pl_module, batch, batch_idx)
+
+	def on_x_epoch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule, step: str) -> None:
+		getattr(super(),f"on_{step}_epoch_start")(trainer, pl_module)
 		self.epoch_data[step] = []
 	
 	def on_x_batch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, outputs: STEP_OUTPUT | None, batch: Any, batch_idx: int, step: str) -> None:
