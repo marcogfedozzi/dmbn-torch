@@ -18,9 +18,8 @@ from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingC
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from config import InstanceConfig
+from config import InstanceConfig, hydra_instantiate
 from omegaconf import OmegaConf
-from config import hydra_instantiate
 from hydra.utils import get_original_cwd, to_absolute_path
 
 import os
@@ -90,6 +89,7 @@ def main(cfg: InstanceConfig):
 	# Model
 
 	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
+
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
