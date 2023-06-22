@@ -77,7 +77,7 @@ def wrap_attention_net(model):
 
 ##### WRAPPERS #####
 
-def wrap_layer(model, layer_class):
+def wrap_layer(model, layer_class, verbose=False):
 	saved_vals = {}
 
 	def _check_(module):
@@ -94,7 +94,7 @@ def wrap_layer(model, layer_class):
 
 	for name, module in model.named_modules():
 		if _check_(module):
-			print(name)
+			if verbose: print(name)
 			saved_vals[name] = SaveTimeOut(name)
 			module.register_forward_hook(saved_vals[name])
 	
