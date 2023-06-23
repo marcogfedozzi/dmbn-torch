@@ -164,7 +164,8 @@ def main(cfg: InstanceConfig):
 
 	model = TimeRegressor(args.model.name, fullmodel.model.encoders, fullmodel.model.emb_len_before_xnp)
 
-	tb_logger = TensorBoardLogger(save_dir=f'results_t/{model.name}')
+	REGR_SAVE_PATH = to_absolute_path(f'results_t/{model.name}')
+	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
 
 	trainer = Trainer(
 		check_val_every_n_epoch=10, 
@@ -172,7 +173,7 @@ def main(cfg: InstanceConfig):
 		max_epochs=args.train.epochs,
 		callbacks=[
 			EarlyStopping(monitor='validation_loss', patience=10, mode='min'),
-			ModelCheckpoint(dirpath=f'results_t/{model.name}',
+			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
 				filename=model.name+"_ep{epoch}",
 				monitor="validation_loss",
 				save_last=True,
