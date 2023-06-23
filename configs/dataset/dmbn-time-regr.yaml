@@ -1,0 +1,9 @@
+defaults:
+  - augmentation: time-regr
+  - params: dmbn
+  - _self_
+
+name: DMBN
+
+augmentation:
+  time_inserter: channel

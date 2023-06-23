@@ -1,0 +1,4 @@
+epochs: 1000
+warmup: 0
+checkpoints: 
+  valid: 10
