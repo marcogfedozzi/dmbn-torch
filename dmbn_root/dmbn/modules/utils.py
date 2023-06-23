@@ -23,9 +23,10 @@ DATA_TYPE_ = torch.float32
 # Here the NPF implementation will then operate differently downstream, by merging the "samples as batches"
 # without propagating them in parallel until the end.
 
-def expand_time_indexes(time_per_batch, pad_time_len, device='cpu'):
-		starts = torch.arange(time_per_batch.shape[0])*pad_time_len
-		ranges = [torch.arange(s, s + t) for s, t in zip(starts, time_per_batch)]
+def expand_time_indexes(time_per_batch, pad_time_len, device=None):
+		if device is  None: device = time_per_batch.device
+		starts = torch.arange(time_per_batch.shape[0],device=device)*pad_time_len
+		ranges = [torch.arange(s, s + t, device=device) for s, t in zip(starts, time_per_batch)]
 		return torch.cat(ranges).to(device)
 		
 def reshape_padded_td(x: torch.Tensor, exp_indices: torch.Tensor):
