@@ -141,7 +141,7 @@ class TimeImageSplitTransform():
 
 			frame_sequence = torch.as_tensor(frame_sequence)
 
-			if indexes is not None and len(indexes) > 0:
+			if indexes is not None and len(indexes) >= 0:
 				time_sequence = time_sequence[indexes]
 
 			# frame_sequence shape: [T,C,W,H]
