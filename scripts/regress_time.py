@@ -160,7 +160,11 @@ def main(cfg: InstanceConfig):
 
 	print(MODEL_SAVE_DIR)
 
-	fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
+	if args.model.name[:6] == 'random':
+		print_logger.info("Randomly initialized model (frozen)")
+		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
+	else:
+		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
 
 	model = TimeRegressor(args.model.name, fullmodel.model.encoders, fullmodel.model.emb_len_before_xnp)
 
@@ -176,6 +180,7 @@ def main(cfg: InstanceConfig):
 			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
 				filename=model.name+"_{epoch}",
 				monitor="validation_loss",
+				every_n_epochs=0,
 				save_last=True,
 				save_top_k=-1)
 		]
