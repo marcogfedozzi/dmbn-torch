@@ -174,7 +174,7 @@ def main(cfg: InstanceConfig):
 		callbacks=[
 			EarlyStopping(monitor='validation_loss', patience=10, mode='min'),
 			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
-				filename=model.name+"_ep{epoch}",
+				filename=model.name+"_{epoch}",
 				monitor="validation_loss",
 				save_last=True,
 				save_top_k=-1)
