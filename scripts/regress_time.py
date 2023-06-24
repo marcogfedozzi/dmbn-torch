@@ -22,7 +22,7 @@
 import torch
 from torch import nn
 
-from lightning.pytorch import Trainer, LightningModule
+from lightning.pytorch import Trainer, LightningModule, Callback
 from lightning import Fabric
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
@@ -87,6 +87,7 @@ class TimeRegressor(LightningModule):
 	
 	def forward(self, observation, obs_lens) -> Dict[str, torch.Tensor]:
 		t_hat = {}
+		# TODO: set time = 0 if time_as_channel and null_obs
 		for k in self.modalities:
 			with torch.no_grad():
 				x = self.backbone[k](observation[k], obs_lens).squeeze(1)
@@ -122,6 +123,20 @@ class TimeRegressor(LightningModule):
 	
 	def configure_optimizers(self) -> Any:
 		return torch.optim.Adam(self.regressor.parameters(), lr=1e-3)
+	
+class ZeroOutTime(Callback):
+	"""
+	A callback that zeroes out the time in the observation before that is passed
+	to the net for training.
+	"""
+	def __init__(self, time_as_channel: bool):
+		super().__init__()
+		self.time_as_channel = time_as_channel
+
+	def on_train_batch_start(self, trainer, pl_module, batch, batch_idx, dataloader_idx=0):
+		if self.time_as_channel:
+			for mod in pl_module.modalities:
+				batch['observation'][mod][:,:,-1] = torch.zeros_like(batch['observation'][mod][:,:,-1])
 
 #################################################################################################
 
@@ -165,17 +180,13 @@ def main(cfg: InstanceConfig):
 		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 	else:
 		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
-
+	
 	model = TimeRegressor(args.model.name, fullmodel.model.encoders, fullmodel.model.emb_len_before_xnp)
 
 	REGR_SAVE_PATH = to_absolute_path(f'results_t/{model.name}')
-	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
+	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
-	trainer = Trainer(
-		check_val_every_n_epoch=10, 
-		logger=tb_logger, default_root_dir=MODEL_SAVE_DIR,
-		max_epochs=args.train.epochs,
-		callbacks=[
+	callbacks=[
 			EarlyStopping(monitor='validation_loss', patience=10, mode='min'),
 			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
 				filename=model.name+"_{epoch}",
@@ -184,6 +195,17 @@ def main(cfg: InstanceConfig):
 				save_last=True,
 				save_top_k=-1)
 		]
+	if "notime" in args.model.name:
+		callbacks.append(ZeroOutTime(fullmodel.time_as_channel))
+		print_logger.info("Zeroing out time in the observation")
+
+	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
+
+	trainer = Trainer(
+		check_val_every_n_epoch=10, 
+		logger=tb_logger, default_root_dir=MODEL_SAVE_DIR,
+		max_epochs=args.train.epochs,
+		callbacks=callbacks
 	)
 
 	trainer.fit(model, datamodule=datamodule)
