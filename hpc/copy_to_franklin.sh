@@ -7,7 +7,7 @@ then
 		exit 1
 fi
 
-FILES_TO_COPY="configs scripts utils/run_franklin.sh"
+FILES_TO_COPY="configs  scripts hpc"
 
 # check the command line arguments:
 # if -d is passed, then add "data" to FILES_TO_COPY
