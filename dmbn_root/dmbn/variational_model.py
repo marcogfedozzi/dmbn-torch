@@ -40,7 +40,7 @@ class GenericVM(ABC, nn.Module):
 		pass #return  # multiple modalities
 
 	@abstractmethod
-	def sample(self, pz):
+	def sample(self, pz, n_samples=1):
 		"""NOTE: sample only once for every batch, to have coherent reconstructions"""
 		# shape [batch, 1, capacity]
 		pass
@@ -68,8 +68,8 @@ class FixedVM(GenericVM):
 
 		return pz
 	
-	def sample(self, pz) -> torch.Tensor:
-		return torch.randn((pz.shape[0], 1, self.capacity), device=pz.device)
+	def sample(self, pz, n_samples=1) -> torch.Tensor:
+		return torch.randn((pz.shape[0], n_samples, self.capacity), device=pz.device)
 	
 	def loss(self, pz):
 		return torch.as_tensor(0.0)
@@ -86,10 +86,10 @@ class InferenceVM(GenericVM, ABC):
 	
 
 
-	def sample(self, pz):
+	def sample(self, pz, n_samples=1):
 		mu = pz[:,:,:self.capacity]
 		logvar = pz[:,:,self.capacity:]
-		return torch.randn((pz.shape[0], 1, self.capacity), device=pz.device).mul(torch.exp(0.5*logvar)).add(mu)
+		return torch.randn((pz.shape[0], n_samples, self.capacity), device=pz.device).mul(torch.exp(0.5*logvar)).add(mu)
 	
 	def loss(self, pz):
 		"""Simplified KL Divergence Loss between a unitary normal distribution and a non-unitary one"""

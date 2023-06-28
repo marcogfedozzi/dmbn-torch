@@ -94,6 +94,7 @@ class Variational:
     warmup:     int        = 0
     wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
     deep:       bool       = False
+    valid_samples: int     = 100
     _target_:   str        = '__main__.Variational'
 
 
