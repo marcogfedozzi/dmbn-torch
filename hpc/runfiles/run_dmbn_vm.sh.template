@@ -35,7 +35,7 @@ apptainer run -c --nv --bind $BIND dmbn-train.sif \
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
 # but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)
 
-cp -r $FASTWORK/results/$MODEL_NAME $PBS_O_WORKDIR/results_@MODEL_SUFFIX@ # copy results in non-volatile memory
+cp -r $FASTWORK/results_@MODEL_SUFFIX@/$MODEL_NAME $PBS_O_WORKDIR/results_@MODEL_SUFFIX@ # copy results in non-volatile memory
 
 # data is not removed from $FASTWORK, so that it can be reused by other jobs
 # (but could be automatically removed by the system being volatile)
