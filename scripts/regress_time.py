@@ -70,11 +70,12 @@ cs = ConfigStore.instance()
 cs.store(name="instance_config", node=InstanceConfig)
 
 class TimeRegressor(LightningModule):
-	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size):
+	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size, contextualizer):
 		super().__init__()
 		self.name = name
 		self.modalities = list(backbone.keys())
 		self.backbone = backbone
+		self.contextualizer = contextualizer
 		self.regressor = nn.ModuleDict(
 			{k: nn.Sequential(nn.Linear(backbone_output_size, 1), nn.Sigmoid()) for k in backbone.keys()}
 		) # time in [0,1]
@@ -85,12 +86,13 @@ class TimeRegressor(LightningModule):
 			setattr(self, f'{s}_step', partial(getattr(self, f'x_step'), step=s))
 	
 	
-	def forward(self, observation, obs_lens) -> Dict[str, torch.Tensor]:
+	def forward(self, observation, obs_lens, obs_times) -> Dict[str, torch.Tensor]:
 		t_hat = {}
 		# TODO: set time = 0 if time_as_channel and null_obs
 		for k in self.modalities:
 			with torch.no_grad():
 				x = self.backbone[k](observation[k], obs_lens).squeeze(1)
+				x = self.contextualizer(x, {'time': obs_times})
 
 			t_hat[k] = self.regressor[k](x)
 		return t_hat
@@ -103,12 +105,13 @@ class TimeRegressor(LightningModule):
 		heads were trained independently.
 		"""
 
-		t_hat = self(batch['observation'], batch['obs_lens'])
+		t_hat = self(batch['observation'], batch['obs_lens'], batch['obs_times'])
 
 		idx = expand_time_indexes(batch['obs_lens'], torch.max(batch['obs_lens']).to(self.device))
 		t 	= reshape_padded_td(batch['obs_times'], idx)
 
 		loss = torch.tensor(0.0, device=self.device)
+		# TODO: add time contextualizer to get behavior of dmbn-cntxt
 
 		for k in self.modalities:
 			t_h_ 	= reshape_padded_td(t_hat[k].squeeze(-1), idx)
@@ -180,8 +183,14 @@ def main(cfg: InstanceConfig):
 		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 	else:
 		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
+
 	
-	model = TimeRegressor(args.model.name, fullmodel.model.encoders, fullmodel.model.emb_len_before_xnp)
+	
+	model = TimeRegressor(args.model.name, 
+		       fullmodel.model.encoders, 
+					 fullmodel.model.emb_len_before_xnp,
+					 fullmodel.model.hidden.contextualizer
+					)
 
 	REGR_SAVE_PATH = to_absolute_path(f'results_t/{model.name}')
 	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
