@@ -170,7 +170,7 @@ class LitDMBN(pl.LightningModule):
 		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
 		pz 	= variational_model(e_t, batch['tgt_lens'])
 		z 	= variational_model.sample(pz, n_samples)
-		for i in range(z.shape[1]):
+		for i in range(n_samples):
 			hz 	= variational_model.project(h, z[:,i].unsqueeze(1))
 			yield self.model.decode(hz, batch['tgt_lens']), pz
 	
