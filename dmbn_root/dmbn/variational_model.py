@@ -188,7 +188,7 @@ class NullVM(GenericVM, Warmer):
 	
 	def forward(self, _, __) -> torch.Tensor:
 		return torch.empty(0,0)
-	def sample(self, _):
+	def sample(self, _, __):
 		return torch.empty(0,0)
 	def project(self, h, _):
 		return self.projector(h)
@@ -224,8 +224,8 @@ class WarmupWrapperVM(GenericVM, Warmer):
 	
 	def forward(self, e: List[Tensor], batch_len) -> Tensor:
 		return self.nets[self.temperature].forward(e, batch_len)
-	def sample(self, pz):
-		return self.nets[self.temperature].sample(pz)
+	def sample(self, pz, n_samples=1):
+		return self.nets[self.temperature].sample(pz, n_samples)
 	def project(self, h, z):
 		return self.nets[self.temperature].project(h, z)
 	def loss(self, pz):
