@@ -67,6 +67,11 @@ class DMBNDataset(Dataset):
         self.paths, self.classes = self._get_paths_(self.root)
         self.tot_samples = len(self.paths)
 
+        self.current_epoch = 0
+    
+    def set_current_epoch(self, epoch):
+        self.current_epoch = epoch
+
         # dataset of images [N,T,C,W,H]
         # N: num sequences in the dataset
         # T: time length of a sequence
@@ -119,7 +124,7 @@ class DMBNDataset(Dataset):
         
         time_seq = self.delta_time_generator(frames)
 
-        observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints])
+        observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints], self.current_epoch)
             
         # Observation transform
         

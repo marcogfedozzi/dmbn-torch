@@ -271,6 +271,9 @@ class LitDMBN(pl.LightningModule):
 		"""
 		
 		self.step_data[step] = {} 
+	
+	def on_train_epoch_start(self) -> None:
+		self._trainer.set_current_epoch(self.current_epoch)
 
 ############## Callbacks ##############
 

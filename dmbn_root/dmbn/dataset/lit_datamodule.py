@@ -32,6 +32,8 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.output_frame_size  = list(dataset_params.frame_size)
         self.output_ppc_size    = list(dataset_params.ppc_size)
 
+        self.current_epoch = 0
+
 
         if dataset_params.generate_variance:
             self.output_frame_size[0]   *= 2 # double channels for mean+var
@@ -41,6 +43,10 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.frame_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.frame_size) # RGB + Time
         self.ppc_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.ppc_size) # RGB + Time
 
+    def set_current_epoch(self, epoch):
+        self.ds_train.set_current_epoch(epoch)
+        self.ds_val.set_current_epoch(epoch)
+        self.ds_test.set_current_epoch(epoch)
 
     def _add_prefix_suffix_to_path_(self, dataset_params: Dict, prefix, suffix):
         ds = copy(dataset_params)
