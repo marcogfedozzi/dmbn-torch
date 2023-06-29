@@ -22,7 +22,7 @@ from dmbn.modules.net_components import (
 	MultimodalHiddenRepresenter
 )
 
-from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer
+from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
 	
 from dmbn.modules.utils import (
 	reshape_padded_td, expand_time_indexes,
@@ -232,11 +232,12 @@ class DMBNOriginalHiddenFabricator():
 		else:
 			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
 
-		if time_encoding == "channel":
+		if time_encoding == "channel" or time_encoding == "none":
 			contextualizer = EmptyContextualizer()
 		elif time_encoding == "context":
 			contextualizer = TimeContextualizer(time_enc, hidden_size)
-			#contextualizer = EmptyContextualizer()
+		elif time_encoding == "context-reproject":
+			contextualizer = TimeContextualizer_Reproject(time_enc, hidden_size)
 		else:
 			raise AttributeError(f"Unknown time encryption type {time_kwargs['time_encoding']}")
 
@@ -245,7 +246,7 @@ class DMBNOriginalHiddenFabricator():
 			if time_encoding == "channel":
 				time_joiner = TimeConcat(batch_first=True) # TimeAdd(batch_first=True)
 				time_enc 	= IdentityTimeEncoder() # ProjectorTimeEncoder(hidden_size)
-			elif time_encoding == "context":
+			else:
 				time_joiner = tjt_cls(batch_first=True)
 				time_enc = time_enc
 

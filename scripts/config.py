@@ -52,7 +52,7 @@ class Embedding(_ACT_):
 
 @dataclass
 class Time(_ACT_):
-  time_encoding: str = "context"
+  time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
   time_support: str = "continuous"
   normed: bool = False
   invert_join: bool = False
@@ -94,6 +94,7 @@ class Variational:
     warmup:     int        = 0
     wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
     deep:       bool       = False
+    valid_samples: int     = 100
     _target_:   str        = '__main__.Variational'
 
 

@@ -31,6 +31,7 @@ class LitDMBN(pl.LightningModule):
 		self.is_attentive = model_kwargs.npf_kwargs.name == 'AttnCNP'
 		self.time_as_channel = model_kwargs.time_kwargs.time_encoding == 'channel'
 		self.is_variational = model_kwargs.variational_kwargs.beta != None
+		self.vm_valid_samples = model_kwargs.variational_kwargs.valid_samples
 
 		self.training_variational_model, self.validation_variational_model = get_variational_models(
 			model_kwargs.variational_kwargs.capacity,
@@ -157,7 +158,7 @@ class LitDMBN(pl.LightningModule):
 
 		return e
 	
-	def forward(self, batch, variational_model) -> Any:
+	def forward(self, batch, variational_model, n_samples=1) -> Any:
 		
 		e = self.model.encode(batch['observation'], batch['obs_lens'])
 
@@ -168,10 +169,10 @@ class LitDMBN(pl.LightningModule):
 		# (optional) Variational information addition
 		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
 		pz 	= variational_model(e_t, batch['tgt_lens'])
-		z 	= variational_model.sample(pz)
-		hz 	= variational_model.project(h, z)
-
-		return self.model.decode(hz, batch['tgt_lens']), pz
+		z 	= variational_model.sample(pz, n_samples)
+		for i in range(n_samples):
+			hz 	= variational_model.project(h, z[:,i].unsqueeze(1))
+			yield self.model.decode(hz, batch['tgt_lens']), pz
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
@@ -179,7 +180,7 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat, pz = self(batch, variational_model=self.training_variational_model)
+		y_hat, pz = next(self(batch, variational_model=self.training_variational_model))
 
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
@@ -220,14 +221,20 @@ class LitDMBN(pl.LightningModule):
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
+		best_y_hat = None
+		best_loss = float('inf')
 
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
+		for y_hat, pz in self(batch, variational_model=self.validation_variational_model, n_samples=self.vm_valid_samples):
+			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
 
-		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+			if loss < best_loss:
+				best_loss = loss
+				best_y_hat = y_hat
+
+		self.log("valid_loss", best_loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
 		
-		p = {'loss': loss,'y_hat': y_hat}
+		p = {'loss': best_loss,'y_hat': best_y_hat}
 		self.step_data['validation'] = batch
 		self.step_data['validation'].update(p)
 
@@ -236,12 +243,19 @@ class LitDMBN(pl.LightningModule):
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 		
-		y_hat, pz = self(batch, variational_model=self.validation_variational_model)
-		loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
+		best_y_hat = None
+		best_loss = float('inf')
+
+		for y_hat, pz in self(batch, variational_model=self.validation_variational_model, n_samples=self.vm_valid_samples):
+			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
+
+			if loss < best_loss:
+				best_loss = loss
+				best_y_hat = y_hat
 
 		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 
-		p = {'loss': loss,'y_hat': y_hat, 'pz': pz}
+		p = {'loss': best_loss,'y_hat': best_y_hat, 'pz': pz}
 		self.step_data['test'] = batch
 		self.step_data['test'].update(p)
 
