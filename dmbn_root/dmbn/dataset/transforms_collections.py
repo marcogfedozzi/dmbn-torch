@@ -186,6 +186,15 @@ class TransformGetter():
 				tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
 				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
 			)
+		elif obs_tgt_split_type == "random-subsequence":
+			obs_tgt_splitter_t = RandomSequenceSample(
+				target_include_obs 	= 	self.augmentation["target_include_observation"],
+				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
+				obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
+				tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
+				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1],
+				sequence_length 	=	self.augmentation["sequence_length"]
+			)
 		if time_inserter_type == "channel":
 			time_inserter_t = TimeAsChannelTransform()
 		elif time_inserter_type in ("context","context-reproject", "none"):

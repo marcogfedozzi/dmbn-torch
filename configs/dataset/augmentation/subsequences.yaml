@@ -1,0 +1,9 @@
+target_include_observation: True
+obs_sample_lim:     [1,5]
+tgt_sample_lim:     [5,5]
+image_transform:    random
+ppc_transform:      noise
+input_transform:    stop
+obs_tgt_splitter:   random-subsequence
+time_augmentation:  random_contraction
+time_inserter:      channel
