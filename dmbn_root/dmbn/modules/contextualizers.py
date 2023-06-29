@@ -24,7 +24,6 @@ class TimeContextualizer(MetaContextualizer):
 
         self.projector = projector
         self.ln = nn.LayerNorm(input_shape)
-
     def forward(self, sequence, context):
         """
         Project the time, then add it to the sequence and normalize
@@ -44,5 +43,15 @@ class TimeContextualizer(MetaContextualizer):
         sequence = self.ln(sequence+t_)
         
         return sequence
-
     
+class TimeContextualizer_Reproject(TimeContextualizer):
+    """Identical to the parent class, but reprojects the sequence+time after the sum"""
+
+    def __init__(self, projector, input_shape) -> None:
+        super().__init__(projector, input_shape)
+
+        self.ln = nn.Sequential(
+            nn.Linear(input_shape, input_shape),
+            nn.ReLU(),
+            nn.LayerNorm(input_shape)
+        )

@@ -188,7 +188,7 @@ class TransformGetter():
 			)
 		if time_inserter_type == "channel":
 			time_inserter_t = TimeAsChannelTransform()
-		elif time_inserter_type == "context":
+		elif time_inserter_type in ("context","context-reproject", "none"):
 			time_inserter_t = TimeImageSplitTransform()
 		else:
 			raise ValueError(f"Unknown {time_inserter_type=}")
