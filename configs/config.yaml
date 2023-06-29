@@ -1,7 +1,7 @@
 defaults:
   - dataset: dmbn
   - model: dmbn
-  - train: default
+  - train: short
   - override hydra/help: train_help
   - _self_
 
