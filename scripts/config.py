@@ -63,7 +63,7 @@ class Augmentation:
     target_include_observation: bool = True
     obs_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
     tgt_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
-    sequence_length:    Dict[int, float] = field(default_factory=lambda: (0, 1.0))
+    sequence_length:    Optional[Dict[int, float]] = None #field(default_factory=lambda: {0: 1.0})
     image_transform:    str = "default" # (default, normed, augmix, random)
     ppc_transform:      str = "default" # (default, normed, noise)
     input_transform:    str = "default" # (default, stop)

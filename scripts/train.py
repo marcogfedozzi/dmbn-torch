@@ -13,7 +13,7 @@ from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
-from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph
+from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph, UpdateDatamoduleEpochCallback
 
 import logging
 import hydra
@@ -119,6 +119,10 @@ def main(cfg: InstanceConfig):
 		callbacks.append(LogEmbeddingCallback(
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)
+	
+	if args.dataset.augmentation.sequence_length is not None:
+		print_logger.info(f"Using sequence length {args.dataset.augmentation.sequence_length} for training.")
+		callbacks.append(UpdateDatamoduleEpochCallback())
 
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),

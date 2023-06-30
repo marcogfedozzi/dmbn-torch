@@ -7,3 +7,13 @@ input_transform:    stop
 obs_tgt_splitter:   random-subsequence
 time_augmentation:  random_contraction
 time_inserter:      channel
+
+# Dictionary with epoch: fraction of the total sequence to
+# make a subsequence of for training
+sequence_length:    
+  0:    0.2
+  1000: 0.3
+  3000: 0.5
+  5000: 0.7
+  6000: 0.9
+  7000: 1.0

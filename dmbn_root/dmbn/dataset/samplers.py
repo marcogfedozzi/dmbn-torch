@@ -135,13 +135,13 @@ class RandomSequenceSample():
 	def __call__(self, sequence: Tuple[List[torch.Tensor],List[torch.Tensor]], epoch=0) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
 		"""Select among the sequece"""
 
-		seq_len = sequence[0].shape[0]
+		seq_len = int(sequence[0].shape[0])
 
 		# Select the observation and target sets
-		num_observations_ = torch.randint(self.obs_min_samples, self.obs_max_samples+1, (1,))
-		num_targets_      = torch.randint(self.tgt_min_samples, self.tgt_max_samples+1, (1,))
+		num_observations_ = torch.randint(self.obs_min_samples, self.obs_max_samples+1, (1,)).item()
+		num_targets_      = torch.randint(self.tgt_min_samples, self.tgt_max_samples+1, (1,)).item()
 
-		sl_ = max(self.sequence_length(epoch), num_observations_+num_targets_)
+		sl_ = max(self.sequence_length(seq_len, epoch), num_observations_+num_targets_)
 
 		# Select a random starting point
 		start_idx = torch.randint(0, max(seq_len-sl_,1), (1,))
@@ -173,10 +173,9 @@ class RandomSequenceSample():
 
 		def __init__(self, milestones: Dict[int, float]):
 			"""`milestones` is a dictionary of the form {epoch: fraction_sequence_length}"""
-			self.milestones = milestones
 
 			# sort the milestones by epoch
-			self.milestones = {k: v for k, v in sorted(self.milestones.items(), key=lambda item: item[0])}
+			self.milestones = {k: v for k, v in sorted(milestones.items(), key=lambda item: item[0])}
 
 		def __call__(self, sequence_length, epoch=0):
 			"""Return the sequence length for the given epoch"""
