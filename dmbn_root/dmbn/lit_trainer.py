@@ -270,7 +270,7 @@ class LitDMBN(pl.LightningModule):
 		is sill in scope and the new data is already loaded, thus doubling the memory usage.
 		"""
 		
-		self.step_data[step] = {} 
+		self.step_data[step] = {}
 
 ############## Callbacks ##############
 
@@ -524,3 +524,7 @@ class LogGraph(pl.Callback):
 
 	def on_sanity_check_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		self.logger.add_graph(pl_module, self.fake_data)
+
+class UpdateDatamoduleEpochCallback(pl.Callback):
+	def on_train_epoch_start(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
+		trainer.datamodule.set_current_epoch(trainer.current_epoch)

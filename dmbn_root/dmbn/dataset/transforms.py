@@ -1,10 +1,10 @@
 __all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", 
 	   "TimeImageSplitTransform", "TimeAsChannelTransform", 
-	   "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler",
-	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", "SinusoidTimeDeltaGenerator"]
+	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", 
+	   "SinusoidTimeDeltaGenerator"]
 
 import torch
-from typing import List, Tuple
+from typing import List, Tuple, Dict
 from math import ceil, floor
 import abc
 
@@ -192,108 +192,3 @@ class TimeAsChannelTransform(TimeImageSplitTransform):
 # 		
 # 		def get_transformed_size(self, data_size):
 # 			return  data_size
-
-
-
-
-class RandomSetSample():
-		def __init__(
-						self, **kwargs
-						):
-				"""
-				Args: 
-				min_samples: minumum number of samples to pick
-				max_samples: maximum number of samples to pick
-				perc_min_samples: minumum percentage of samples to pick 
-						(if specified, the absolute values will take precedence)
-				perc_max_samples: maximum percentage of samples to pick 
-						(if specified, the absolute values will take precedence)
-				"""
-
-				self.sample_limits = {}
-				for minmax in ("min", "max"):
-						try:
-								val_ = kwargs[f"{minmax}_samples"]
-								is_perc_ = False
-						except KeyError:
-								try:
-										val_ = kwargs[f"perc_{minmax}_samples"]
-										is_perc_ = True
-								except KeyError:
-										raise KeyError("You should declare at least an absolute or percentage value for both min and max limits")
-
-						self.sample_limits[minmax] = self.NumSamplesDefiner(val_, is_perc_, minmax=="min")
-
-		def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor], torch.Tensor]:
-				"""
-				Get the full sequence of images and joints, from that select a random number
-				of samples to be the observation set and another one to be the target set.
-				"""
-				seq_len = sequence[0].shape[0]
-
-				# Unnecessary check: assume you know what you are doing
-				# for i in range(1,len(sequence)):
-				#     assert sequence[i].shape[0] == seq_len, "all modalities should have the same sequence length"
-				
-				num_observations_ = torch.randint(self.sample_limits["min"](seq_len), self.sample_limits["max"](seq_len)+1, (1,))
-
-				idxs_ = torch.randperm(seq_len)[:num_observations_]
-		
-				# For each tensor in the list return a view to only selected indexes
-
-				return list(mod_seq[idxs_].detach().clone() for mod_seq in sequence), idxs_
-
-		class NumSamplesDefiner():
-				"""
-				An utility class to return the min(max) absolute(percentage) cardinality given a total.
-				"""
-
-				def __init__(self, val: float, is_perc: bool, is_min: bool):
-						self.is_perc = is_perc
-						self.val = val if not is_perc else min(val, 1.0)
-						self.round_ = ceil if is_min else floor
-
-				def __call__(self, tot: int) -> int:
-						return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
-
-class UncorrelatedObsTgtSampler():
-	"""
-	Can be used for both observations and targets in parallel, as the two sets need not have
-	an empty intersection.
-	"""
-
-	def __init__(self, target_include_obs=False, **kwargs):
-		obs_kwargs, tgt_kwargs = {}, {}
-		for key, value in kwargs.items():
-			if "observation" in key or "obs" in key:
-				obs_kwargs[self._clean_key_(key)] = value
-			elif "target" in key or "tgt" in key:
-				tgt_kwargs[self._clean_key_(key)] = value
-		
-		self.observation_sampler    = RandomSetSample(**obs_kwargs)
-		self.target_sampler         = RandomSetSample(**tgt_kwargs)
-		self.target_include_obs 		= target_include_obs
-
-	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
-		observation, idxs_o = self.observation_sampler(sequence)
-		target     , idxs_t = self.target_sampler(sequence)
-		
-		if self.target_include_obs:
-			idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
-			idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
-			for i, mod in enumerate(sequence):
-					target[i] = torch.cat((target[i], mod[idxs_o_to_add].detach().clone()), dim=0)  
-
-		return observation, target, idxs_o, idxs_t
-	
-	def _clean_key_(self, key):
-		return "_".join(key.split("_")[1:])
-
-class NoSplitObsTgtSampler():
-	def __call__(self, sequence: List[torch.Tensor]) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
-		observation = sequence
-		target = [m.detach().clone() for m in sequence]
-		idxs_o = torch.arange(sequence[0].shape[0])
-		idxs_t = idxs_o.detach().clone()
-
-		return observation, target, idxs_o, idxs_t

@@ -63,14 +63,15 @@ class Augmentation:
     target_include_observation: bool = True
     obs_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
     tgt_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
+    sequence_length:    Optional[Dict[int, float]] = None #field(default_factory=lambda: {0: 1.0})
     image_transform:    str = "default" # (default, normed, augmix, random)
     ppc_transform:      str = "default" # (default, normed, noise)
     input_transform:    str = "default" # (default, stop)
-    obs_tgt_splitter:   str = "random"  # (no_split, random)
+    obs_tgt_splitter:   str = "random"  # (no_split, random, random-subsequence)
     time_augmentation:  str = "default" # (default, discrete, random_contraction)
     time_inserter:      str = "channel" # (channel, split)
     _target_:           str = '__main__.Augmentation'
-
+    
 @dataclass
 class DatasetParams:
     name: 		str

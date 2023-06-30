@@ -32,6 +32,9 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.output_frame_size  = list(dataset_params.frame_size)
         self.output_ppc_size    = list(dataset_params.ppc_size)
 
+        self.current_epoch = 0
+
+        self.ds = {}
 
         if dataset_params.generate_variance:
             self.output_frame_size[0]   *= 2 # double channels for mean+var
@@ -41,6 +44,9 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.frame_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.frame_size) # RGB + Time
         self.ppc_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.ppc_size) # RGB + Time
 
+    def set_current_epoch(self, epoch):
+        for d in self.ds.values():
+            d.set_current_epoch(epoch)
 
     def _add_prefix_suffix_to_path_(self, dataset_params: Dict, prefix, suffix):
         ds = copy(dataset_params)
@@ -49,18 +55,18 @@ class LitDMBNDataModule(pl.LightningDataModule):
 
     def setup(self, stage: str):
         if stage == 'fit':
-            self.ds_train = DMBNDataset(
+            self.ds['train'] = DMBNDataset(
                 dataset_params=
                     self._add_prefix_suffix_to_path_(self.dataset_params, self.data_rel, "train"),
                 **self.transforms_ # get all transforms based on params
             )
-            self.ds_val = DMBNDataset(
+            self.ds['val'] = DMBNDataset(
                 dataset_params=
                     self._add_prefix_suffix_to_path_(self.dataset_params, self.data_rel, "valid"),
                 **self.transforms_
             )
         elif stage == "test":
-            self.ds_test = DMBNDataset(
+            self.ds['test'] = DMBNDataset(
                 dataset_params=
                     self._add_prefix_suffix_to_path_(self.dataset_params, self.data_rel, "test"),
                 **self.transforms_
@@ -68,7 +74,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
     
     def train_dataloader(self) -> TRAIN_DATALOADERS:
         return DataLoader(
-            self.ds_train, 
+            self.ds['train'], 
             shuffle=True,
             batch_size=self.batch_size,
             pin_memory=True,
@@ -78,7 +84,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
     
     def val_dataloader(self) -> TRAIN_DATALOADERS:
         return DataLoader(
-            self.ds_val, 
+            self.ds['val'], 
             shuffle=False,
             batch_size=self.batch_size,
             pin_memory=True,
@@ -88,7 +94,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
     
     def test_dataloader(self) -> TRAIN_DATALOADERS:
         return DataLoader(
-            self.ds_test, 
+            self.ds['test'], 
             shuffle=False,
             batch_size=self.batch_size,
             pin_memory=True,
