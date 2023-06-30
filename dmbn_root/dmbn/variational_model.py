@@ -273,3 +273,9 @@ def  get_variational_models(capacity, emb_len,
 
 	return inference_net, validation_net
 	#return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net
+
+# TODO: add a Learned Prior model! How it works:
+# - it should wrap both the Posterior and Prior, as during training both are tasked to 
+# 	encode their respective input (posterior: target, prior: observation)
+# - the loss term is the KL diverbgence between the two distributions (keep track of both pz)
+# - during inference only the prior is used (should be the same prior tho, so the object will be shared)
