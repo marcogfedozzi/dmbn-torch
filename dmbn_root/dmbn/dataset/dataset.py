@@ -68,9 +68,6 @@ class DMBNDataset(Dataset):
         self.tot_samples = len(self.paths)
 
         self.current_epoch = 0
-    
-    def set_current_epoch(self, epoch):
-        self.current_epoch = epoch
 
         # dataset of images [N,T,C,W,H]
         # N: num sequences in the dataset
@@ -81,6 +78,9 @@ class DMBNDataset(Dataset):
 
         # TODO: check how normalization was done (if it was done) on other NPFs, as we don't have a well-defined
         # training set, given that each sequence contains both training and test samples
+    
+    def set_current_epoch(self, epoch):
+        self.current_epoch = epoch
 
 
     def __getitem__(self, idx) -> Tuple[torch.Tensor, torch.Tensor]:
