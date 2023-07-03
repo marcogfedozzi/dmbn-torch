@@ -27,11 +27,11 @@ class LitDMBN(pl.LightningModule):
 
 		has_var = model_kwargs.split_head
 
-
 		self.is_attentive = model_kwargs.npf_kwargs.name == 'AttnCNP'
 		self.time_as_channel = model_kwargs.time_kwargs.time_encoding == 'channel'
 		self.is_variational = model_kwargs.variational_kwargs.beta != None
-		self.vm_valid_samples = model_kwargs.variational_kwargs.valid_samples
+		self.vm_valid_samples = model_kwargs.variational_kwargs.get('valid_samples', 1)
+
 
 		self.training_variational_model, self.validation_variational_model = get_variational_models(
 			model_kwargs.variational_kwargs.capacity,
