@@ -93,6 +93,13 @@ StopMotionTranform = MultiTransform(
 				target=nn.Identity()
 			)
 
+# Disable one of the modalities in the input
+RandomUnimodalTransform = MultiTransform(
+				observation=T.RandomApply(torch.nn.ModuleList([RemoveRandomModality(0.5,0.5)]), p=0.2),
+				all=nn.Identity(),
+				target=nn.Identity()
+			)
+
 TimeContraction = T.RandomChoice(
 	[
 		ConstantContinuousTimeDeltaGenerator(),
@@ -176,6 +183,8 @@ class TransformGetter():
 			)
 		elif input_transform_type == "stop":
 			input_t = StopMotionTranform
+		elif input_transform_type == "unimodal":
+			input_t = RandomUnimodalTransform
 	
 		if obs_tgt_split_type == "no_split":
 			obs_tgt_splitter_t = NoSplitObsTgtSampler()

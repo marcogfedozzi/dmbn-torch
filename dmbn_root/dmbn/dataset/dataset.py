@@ -125,6 +125,9 @@ class DMBNDataset(Dataset):
         time_seq = self.delta_time_generator(frames)
 
         observation, target, idx_o, idx_t = self.observation_target_splitter([frames, joints], self.current_epoch)
+
+        observation = self.input_transform["observation"](observation)
+        target      = self.input_transform["target"](target)
             
         # Observation transform
         

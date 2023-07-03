@@ -1,4 +1,4 @@
-__all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", 
+__all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", "RemoveRandomModality", 
 	   "TimeImageSplitTransform", "TimeAsChannelTransform", 
 	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", 
 	   "SinusoidTimeDeltaGenerator"]
@@ -51,6 +51,21 @@ class StopMotion(torch.nn.Module):
 				]
 			)
 		
+		return mm_sequence
+
+class RemoveRandomModality(torch.nn.Module):
+	"""
+	A transformation that selects one of the modalities (at random or with given weights) and
+	sets it to zero.
+	"""
+	
+	def __init__(self, weights=(0.5,0.5)) -> None:
+		super().__init__()
+		self.weights = torch.as_tensor(weights)
+
+	def forward(self, mm_sequence):
+		modality_idx = torch.multinomial(self.weights, 1).item()
+		mm_sequence[modality_idx] = torch.zeros_like(mm_sequence[modality_idx])
 		return mm_sequence
 
 ###################################################################
