@@ -38,6 +38,7 @@ graph_renders/
 **/results_d
 **/results_b
 **/results_t
+**/results_a
 
 # Un-ignore best results
 
@@ -60,7 +61,11 @@ graph_renders/
 # Development Env
 
 .vscode
+
+# Hydra
+
 outputs
+multirun
 
 # Running
 nohup.out
