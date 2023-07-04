@@ -72,6 +72,8 @@ cs.store(name="instance_config", node=InstanceConfig)
 class TimeRegressor(LightningModule):
 	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size, contextualizer):
 		super().__init__()
+		self.save_hyperparameters()
+
 		self.name = name
 		self.modalities = list(backbone.keys())
 		self.backbone = backbone
@@ -96,6 +98,7 @@ class TimeRegressor(LightningModule):
 
 			t_hat[k] = self.regressor[k](x)
 		return t_hat
+
 
 	def x_step(self, batch, batch_idx, step: str) -> STEP_OUTPUT:
 		"""
@@ -202,7 +205,7 @@ def main(cfg: InstanceConfig):
 				monitor="validation_loss",
 				every_n_epochs=None,
 				save_last=True,
-				save_top_k=0)
+				save_top_k=1)
 		]
 	if "notime" in args.model.name:
 		callbacks.append(ZeroOutTime(fullmodel.time_as_channel))

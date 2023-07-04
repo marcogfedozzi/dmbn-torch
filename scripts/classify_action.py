@@ -69,6 +69,8 @@ class ActionClassifier(LightningModule):
 		  contextualizer,
 		  variational_net=None, is_vm_deep=False, n_samples=-1):
 		super().__init__()
+		self.save_hyperparameters()
+
 		self.name = name
 		self.modalities = list(backbone.keys())
 		self.backbone = backbone
@@ -76,6 +78,7 @@ class ActionClassifier(LightningModule):
 		self.variational_net = variational_net
 		self.is_vm_deep = is_vm_deep
 		self.n_samples = n_samples
+
 
 		if is_vm_deep:
 			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
@@ -107,6 +110,12 @@ class ActionClassifier(LightningModule):
 
 		for s in ('training', 'validation', 'test'):
 			setattr(self, f'{s}_step', partial(getattr(self, f'x_step'), step=s))
+	
+	def setup(self, stage: str) -> None:
+		
+		self.logger.experiment.add_scalar('Num Samples', self.n_samples, global_step=0)
+		self.logger.experiment.add_text('VM Deep', str(self.is_vm_deep), global_step=0)
+
 	
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
@@ -259,7 +268,7 @@ def main(cfg: InstanceConfig):
 
 	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models", "last.ckpt")
 
-	print(MODEL_SAVE_DIR)
+	print_logger.debug(f"Model save dir: {MODEL_SAVE_DIR}")
 
 	if args.model.name[:6] == 'random':
 		print_logger.info("Randomly initialized model (frozen)")
@@ -267,7 +276,8 @@ def main(cfg: InstanceConfig):
 	else:
 		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
 
-	n_samples = -1
+	print_logger.info(f"Num samples: {args.model.variational_kwargs.valid_samples}")
+
 
 	#if 'vm' in args.model.name:
 	#	s_ = args.model.name.split('-')
