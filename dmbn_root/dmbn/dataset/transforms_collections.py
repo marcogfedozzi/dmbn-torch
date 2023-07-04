@@ -124,6 +124,7 @@ class TransformGetter():
 		obs_tgt_split_type 		= self.augmentation["obs_tgt_splitter"]
 		time_inserter_type 		= self.augmentation["time_inserter"]
 		time_aug_type			= self.augmentation["time_augmentation"]
+		time_repr_type			= self.augmentation["time_representation"]
 
 		frame_t 			= None
 		sequence_t 			= None
@@ -218,9 +219,9 @@ class TransformGetter():
 				sequence_length 	=	self.augmentation["sequence_length"]
 			)
 		if time_inserter_type == "channel":
-			time_inserter_t = TimeAsChannelTransform()
+			time_inserter_t = TimeAsChannelTransform(time_repr_type)
 		elif time_inserter_type in ("context","context-reproject", "none"):
-			time_inserter_t = TimeImageSplitTransform()
+			time_inserter_t = TimeImageSplitTransform(time_repr_type)
 		else:
 			raise ValueError(f"Unknown {time_inserter_type=}")
 		

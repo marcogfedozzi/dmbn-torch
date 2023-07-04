@@ -151,19 +151,56 @@ class TimeInsertionTransform(abc.ABC):
 	def get_transformed_size(self, data_size) -> torch.Size:
 		pass
 
-class TimeImageSplitTransform():
-		def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):
+	class AbsoluteTimeRepresentation():
+		"""Return the time_sequence as is, possibly a portion of a full one going from 0 to 1"""
+		def __call__(self, time_sequence):
+			return time_sequence
+	class RelativeTimeRepresentation():
+		"""Return the time sequnce shifted so that it starts from 0, same pace as original one"""
+		def __call__(self, time_sequence):
+			return time_sequence-torch.min(time_sequence)
+	class DilatedTimeRepresentation():
+		"""Return the time sequnce shifted and dilated so that it starts from 0 and ends at 1, slowed down"""
+		def __call__(self, time_sequence):
+			m = torch.min(time_sequence)
+			M = torch.max(time_sequence)
+			return (time_sequence-m)/(M-m)
+	class RandomShiftTimeRepresentation():
+		"""Return the sequence with the same pace, but shifted by a random amount"""
+		def __call__(self, time_sequence):
+			m = torch.min(time_sequence)
+			M = torch.max(time_sequence)
+			return time_sequence + torch.rand((1,)).item()*(1-M+m)-m
 
-			frame_sequence = torch.as_tensor(frame_sequence)
+class TimeImageSplitTransform(TimeInsertionTransform):
+	def __init__(self, time_enc="absolute") -> None:
+		super().__init__()
+		self.time_enc = time_enc
+		if time_enc == "absolute":
+			self.time_enc = self.AbsoluteTimeRepresentation()
+		elif time_enc == "relative":
+			self.time_enc = self.RelativeTimeRepresentation()
+		elif time_enc == "dilated":
+			self.time_enc = self.DilatedTimeRepresentation()
+		elif time_enc == "random_shift":
+			self.time_enc = self.RandomShiftTimeRepresentation()
+		else:
+			raise ValueError(f"Invalid time encoding: {time_enc}")
 
-			if indexes is not None and len(indexes) >= 0:
-				time_sequence = time_sequence[indexes]
+	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):
 
-			# frame_sequence shape: [T,C,W,H]
-			return frame_sequence, time_sequence
+		frame_sequence = torch.as_tensor(frame_sequence)
+
+		if indexes is not None and len(indexes) >= 0:
+			time_sequence = time_sequence[indexes]
 		
-		def get_transformed_size(self, data_size):
-			return  data_size
+		time_sequence = self.time_enc(time_sequence) # encode time
+
+		# frame_sequence shape: [T,C,W,H]
+		return frame_sequence, time_sequence
+	
+	def get_transformed_size(self, data_size):
+		return  data_size
 		
 class TimeAsChannelTransform(TimeImageSplitTransform):
 	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):

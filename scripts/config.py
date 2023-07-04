@@ -53,6 +53,7 @@ class Embedding(_ACT_):
 @dataclass
 class Time(_ACT_):
   time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
+  time_representation: str = "absolute" # ('absolute', 'relative', 'dilated', 'random_shift')
   time_support: str = "continuous"
   normed: bool = False
   invert_join: bool = False
