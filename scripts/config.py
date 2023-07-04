@@ -53,7 +53,6 @@ class Embedding(_ACT_):
 @dataclass
 class Time(_ACT_):
   time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
-  time_representation: str = "absolute" # ('absolute', 'relative', 'dilated', 'random_shift')
   time_support: str = "continuous"
   normed: bool = False
   invert_join: bool = False
@@ -70,7 +69,8 @@ class Augmentation:
     input_transform:    str = "default" # (default, stop)
     obs_tgt_splitter:   str = "random"  # (no_split, random, random-subsequence)
     time_augmentation:  str = "default" # (default, discrete, random_contraction)
-    time_inserter:      str = "channel" # (channel, split)
+    time_inserter:      str = "channel" # ('channel', 'context', 'context-reproject', 'none')
+    time_representation: str = "absolute" # ('absolute', 'relative', 'dilated', 'random_shift')
     _target_:           str = '__main__.Augmentation'
     
 @dataclass
