@@ -64,7 +64,10 @@ cs = ConfigStore.instance()
 cs.store(name="instance_config", node=InstanceConfig)
 
 class ActionClassifier(LightningModule):
-	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size, contextualizer, variational_net=None, is_vm_deep=False):
+	def __init__(self, name,
+	      backbone: nn.ModuleDict, backbone_output_size, 
+		  contextualizer,
+		  variational_net=None, is_vm_deep=False, n_samples=-1):
 		super().__init__()
 		self.name = name
 		self.modalities = list(backbone.keys())
@@ -72,7 +75,7 @@ class ActionClassifier(LightningModule):
 		self.contextualizer = contextualizer
 		self.variational_net = variational_net
 		self.is_vm_deep = is_vm_deep
-
+		self.n_samples = n_samples
 
 		if is_vm_deep:
 			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
@@ -86,7 +89,9 @@ class ActionClassifier(LightningModule):
 
 		if self.variational_net is not None:
 			keys.append('multi')
-			insize['multi'] = 2*self.variational_net.capacity
+			insize['multi'] = 2*self.variational_net.capacity if self.n_samples <= 0 else self.variational_net.capacity
+
+		self.classify_z = self._classify_pz_ if self.n_samples <= 0 else self._classify_z_samples_
 
 		# either 2 or 3 depending on the presence of the variational net
 		# NOTE: if the variational net is present I expect the action information
@@ -111,6 +116,15 @@ class ActionClassifier(LightningModule):
 			for k in self.modalities:
 				e.append(self.backbone[k](tgt[k], tgt_lens).squeeze(1))
 		return e
+
+	def _classify_pz_(self, pz):
+		"""take as input the latent distribution and return the action logits"""
+		return self.classifier['multi'](pz.squeeze(1))
+	
+	def _classify_z_samples_(self, pz):
+		"""take as input samples from the latent distribution and return the action logits"""
+		z = self.variational_net.sample(pz, self.n_samples)
+		return self.classifier['multi'](z).mean(dim=1)
 	
 	def forward(self, batch) -> Dict[str, torch.Tensor]:
 		a_hat = {}
@@ -136,11 +150,11 @@ class ActionClassifier(LightningModule):
 				pz = self.variational_net(
 						e,
 						batch['tgt_lens']
-					).squeeze(1) # [batch, 2*capacity]
+					) # [batch, 2*capacity]
 				
 			# print the self.variational_net weights
 
-			a_hat['multi'] = self.classifier['multi'](pz)
+			a_hat['multi'] = self.classify_z(pz) # [batch, 2]
 
 		return a_hat
 
@@ -252,13 +266,25 @@ def main(cfg: InstanceConfig):
 		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 	else:
 		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
+
+	n_samples = -1
+
+	#if 'vm' in args.model.name:
+	#	s_ = args.model.name.split('-')
+	#	for i in range(len(s_)):
+	#		if 'vm' in s_[i] and len(s_[i]) > 2:
+	#			n_samples=int(s_[i][2:])
+	#			s_[i] = 'vm'
+	#			break
+	#	args.model.name = '-'.join(s_)
 	
 	model = ActionClassifier(args.model.name, 
 		       fullmodel.model.encoders, 
 				fullmodel.model.emb_len_before_xnp,
 				fullmodel.model.hidden.contextualizer,
 				variational_net=fullmodel.training_variational_model if fullmodel.is_variational else None,
-				is_vm_deep=fullmodel.variational_kwargs.deep
+				is_vm_deep=fullmodel.variational_kwargs.deep,
+				n_samples=args.model.variational_kwargs.valid_samples
 			)
 
 	REGR_SAVE_PATH = to_absolute_path(f'results_a/{model.name}')
