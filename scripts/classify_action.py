@@ -269,9 +269,9 @@ def main(cfg: InstanceConfig):
 			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
 				filename=model.name+"_{epoch}",
 				monitor="validation_loss",
-				every_n_epochs=0,
+				every_n_epochs=None,
 				save_last=True,
-				save_top_k=-1)
+				save_top_k=1)
 		]
 	if "notime" in args.model.name:
 		callbacks.append(ZeroOutTime(fullmodel.time_as_channel))
@@ -290,7 +290,7 @@ def main(cfg: InstanceConfig):
 
 	trainer.fit(model, datamodule=datamodule)
 
-	loss = trainer.test(model, datamodule=datamodule)
+	loss = trainer.test(model, datamodule=datamodule, ckpt_path='best')
 	
 
 	# TODO: print accuracy
