@@ -152,7 +152,9 @@ def main(cfg: InstanceConfig):
 
 	if args.train.test:
 		datamodule.setup('test')
-		epoch_cumloss = trainer.test(model, datamodule, ckpt_path='best')
+		cp_ = "last" if args.dataset.augmentation.obs_tgt_splitter == "random-subsequence" else "best"
+		# always load the last checkpoint for testing if "incremental sequence length" is used
+		epoch_cumloss = trainer.test(model, datamodule, ckpt_path=cp_)
 		print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 	else:
 		print_logger.info(f"Training finished without testing.")
