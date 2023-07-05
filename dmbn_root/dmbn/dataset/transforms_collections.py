@@ -113,7 +113,7 @@ class TransformGetter():
 		self.dataset_params 	= dataset_params
 		self.augmentation 	= augmentation
 		
-	def __call__(self):
+	def __call__(self, stage: str = 'fit'):
 		"""
 		Return standardized transformation collections from a list
 		"""
@@ -201,7 +201,9 @@ class TransformGetter():
 	
 		if obs_tgt_split_type == "no_split":
 			obs_tgt_splitter_t = NoSplitObsTgtSampler()
-		elif obs_tgt_split_type == "random":
+		elif obs_tgt_split_type == "random" or \
+			 (obs_tgt_split_type == "random-subsequence" and stage == "test"):
+			
 			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
 				target_include_obs 	= 	self.augmentation["target_include_observation"],
 				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
@@ -210,6 +212,7 @@ class TransformGetter():
 				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
 			)
 		elif obs_tgt_split_type == "random-subsequence":
+			# NOTE: during test we sample from the full subsequence 
 			obs_tgt_splitter_t = RandomSequenceSample(
 				target_include_obs 	= 	self.augmentation["target_include_observation"],
 				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 

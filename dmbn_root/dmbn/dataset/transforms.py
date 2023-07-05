@@ -56,7 +56,7 @@ class StopMotion(torch.nn.Module):
 class RemoveRandomModality(torch.nn.Module):
 	"""
 	A transformation that selects one of the modalities (at random or with given weights) and
-	sets it to zero.
+	sets it to white noise.
 	"""
 	
 	def __init__(self, weights=(0.5,0.5)) -> None:
@@ -65,7 +65,10 @@ class RemoveRandomModality(torch.nn.Module):
 
 	def forward(self, mm_sequence):
 		modality_idx = torch.multinomial(self.weights, 1).item()
-		mm_sequence[modality_idx] = torch.zeros_like(mm_sequence[modality_idx])
+		m = torch.min(mm_sequence[modality_idx])
+		M = torch.max(mm_sequence[modality_idx])
+
+		mm_sequence[modality_idx] = torch.randn_like(mm_sequence[modality_idx])*(M-m)/5.0 + (m+M)/2.0
 		return mm_sequence
 
 ###################################################################

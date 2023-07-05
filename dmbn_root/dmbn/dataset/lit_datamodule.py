@@ -23,8 +23,8 @@ class LitDMBNDataModule(pl.LightningDataModule):
                 num_workers=8) -> None:
         super().__init__()
 
-        self.transforms_ = TransformGetter(dataset_params, dataset_augmentation)()
         self.dataset_params = dataset_params
+        self.dataset_augmentation = dataset_augmentation
         self.data_rel = data_rel
         self.batch_size = batch_size
         self.num_workers = num_workers
@@ -33,6 +33,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.output_ppc_size    = list(dataset_params.ppc_size)
 
         self.current_epoch = 0
+        self.TG = TransformGetter(self.dataset_params, self.dataset_augmentation)
 
         self.ds = {}
 
@@ -41,8 +42,6 @@ class LitDMBNDataModule(pl.LightningDataModule):
             self.output_ppc_size[0]     *= 2
         # ELSE: the network is not supposed to generate the variance, only the mean signal
 
-        self.frame_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.frame_size) # RGB + Time
-        self.ppc_size = self.transforms_["time_inserter"].get_transformed_size(dataset_params.ppc_size) # RGB + Time
 
     def set_current_epoch(self, epoch):
         for d in self.ds.values():
@@ -52,8 +51,14 @@ class LitDMBNDataModule(pl.LightningDataModule):
         ds = copy(dataset_params)
         ds["datapath"] = os.path.join(ds["datapath"], suffix) if os.path.isabs(ds["datapath"]) else os.path.join(prefix,ds["datapath"], suffix)
         return ds
+    
 
     def setup(self, stage: str):
+        self.transforms_ = self.TG(stage)
+
+        self.frame_size = self.transforms_["time_inserter"].get_transformed_size(self.dataset_params.frame_size) # RGB + Time
+        self.ppc_size = self.transforms_["time_inserter"].get_transformed_size(self.dataset_params.ppc_size) # RGB + Time
+
         if stage == 'fit':
             self.ds['train'] = DMBNDataset(
                 dataset_params=

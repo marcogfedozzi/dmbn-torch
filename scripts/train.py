@@ -60,6 +60,9 @@ def main(cfg: InstanceConfig):
 		num_workers=8,
 		batch_size=args.train.batch
 	)
+
+	datamodule.prepare_data()
+	datamodule.setup('fit') # manual call to ensure proper "sizes" initialization
 	
 	(frame_size, joint_size) = datamodule.get_input_sizes() 
 	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
@@ -148,6 +151,7 @@ def main(cfg: InstanceConfig):
 
 
 	if args.train.test:
+		datamodule.setup('test')
 		epoch_cumloss = trainer.test(model, datamodule, ckpt_path='best')
 		print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")
 	else:
