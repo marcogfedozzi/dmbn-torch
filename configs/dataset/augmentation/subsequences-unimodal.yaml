@@ -5,7 +5,7 @@ image_transform:    default
 ppc_transform:      default
 input_transform:    unimodal_1_1_0.2
 obs_tgt_splitter:   random-subsequence
-time_augmentation:  default
+time_augmentation:  random_contraction
 time_inserter:      channel
 
 # Dictionary with epoch: fraction of the total sequence to
