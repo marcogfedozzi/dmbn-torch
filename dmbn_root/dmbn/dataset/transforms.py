@@ -156,8 +156,8 @@ class TimeInsertionTransform(abc.ABC):
 		else:
 			raise ValueError(f"Invalid time encoding: {time_enc}")
 	
-	def reset(self):
-		self.time_enc.reset()
+	def reset(self, time_sequence: torch.Tensor, indexes=None):
+		self.time_enc.reset(time_sequence, indexes)
 
 	@abc.abstractmethod
 	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -173,7 +173,7 @@ class TimeInsertionTransform(abc.ABC):
 		@abc.abstractmethod
 		def __call__(self, time_sequence):
 			pass
-		def reset(self):
+		def reset(self, time_sequence: torch.Tensor = None, indexes=None):
 			pass
 
 	class AbsoluteTimeRepresentation(_TRBase_):
@@ -196,13 +196,18 @@ class TimeInsertionTransform(abc.ABC):
 			super().__init__()
 			self.shift = 0
 
-		def reset(self):
-			self.shift = torch.rand((1,)).item()
+		def reset(self, time_sequence: torch.Tensor, indexes=None):
+			"""To have the same shift requires both obs and tgt time sequences here"""
+			if indexes is not None and len(indexes[0]) > 0:
+				time_sequence = torch.cat([time_sequence[i] for i in indexes], dim=0)
 
-		def __call__(self, time_sequence):
 			m = torch.min(time_sequence)
 			M = torch.max(time_sequence)
-			return time_sequence + self.shift*(1-M+m)-m
+
+			self.shift = torch.rand((1,)).item()*(1-M+m)-m
+
+		def __call__(self, time_sequence):
+			return time_sequence + self.shift
 
 class TimeImageSplitTransform(TimeInsertionTransform):
 	

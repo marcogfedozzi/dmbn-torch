@@ -153,7 +153,7 @@ class DMBNDataset(Dataset):
 
         # reset the time inserter for each sequence, 
         # used to keep random states consistent for obs and tgt
-        self.time_inserter.reset() 
+        self.time_inserter.reset(time_seq, (idx_o, idx_t)) 
 
         for i_set, i_times, idxs in zip((observation, target), (observation_times, target_times), (idx_o, idx_t)):
             for i in range(len(i_set)):

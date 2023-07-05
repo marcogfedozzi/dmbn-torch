@@ -176,7 +176,7 @@ class TransformGetter():
 		else:
 			raise ValueError(f"Unknown proprioception transform type {ppc_type}")
 
-		if input_transform_type == "default":
+		if input_transform_type == "default" or stage == "test":
 			input_t = MultiTransform(
 				all=nn.Identity(),
 				observation=nn.Identity(),
