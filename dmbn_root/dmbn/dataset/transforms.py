@@ -142,40 +142,6 @@ class SinusoidTimeDeltaGenerator(TimeDeltaGenerator):
 ###################################################################
 
 class TimeInsertionTransform(abc.ABC):
-
-	@abc.abstractmethod
-	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
-			"""
-			Return a copy of the original sequence of frames, with time added somehow, as well as the time entire sequence
-			"""
-
-			pass
-	
-	def get_transformed_size(self, data_size) -> torch.Size:
-		pass
-
-	class AbsoluteTimeRepresentation():
-		"""Return the time_sequence as is, possibly a portion of a full one going from 0 to 1"""
-		def __call__(self, time_sequence):
-			return time_sequence
-	class RelativeTimeRepresentation():
-		"""Return the time sequnce shifted so that it starts from 0, same pace as original one"""
-		def __call__(self, time_sequence):
-			return time_sequence-torch.min(time_sequence)
-	class DilatedTimeRepresentation():
-		"""Return the time sequnce shifted and dilated so that it starts from 0 and ends at 1, slowed down"""
-		def __call__(self, time_sequence):
-			m = torch.min(time_sequence)
-			M = torch.max(time_sequence)
-			return (time_sequence-m)/(M-m)
-	class RandomShiftTimeRepresentation():
-		"""Return the sequence with the same pace, but shifted by a random amount"""
-		def __call__(self, time_sequence):
-			m = torch.min(time_sequence)
-			M = torch.max(time_sequence)
-			return time_sequence + torch.rand((1,)).item()*(1-M+m)-m
-
-class TimeImageSplitTransform(TimeInsertionTransform):
 	def __init__(self, time_enc="absolute") -> None:
 		super().__init__()
 		self.time_enc = time_enc
@@ -189,6 +155,57 @@ class TimeImageSplitTransform(TimeInsertionTransform):
 			self.time_enc = self.RandomShiftTimeRepresentation()
 		else:
 			raise ValueError(f"Invalid time encoding: {time_enc}")
+	
+	def reset(self):
+		self.time_enc.reset()
+
+	@abc.abstractmethod
+	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1) -> Tuple[torch.Tensor, torch.Tensor]:
+			"""
+			Return a copy of the original sequence of frames, with time added somehow, as well as the time entire sequence
+			"""
+			pass
+	
+	def get_transformed_size(self, data_size) -> torch.Size:
+		pass
+
+	class _TRBase_(abc.ABC):
+		@abc.abstractmethod
+		def __call__(self, time_sequence):
+			pass
+		def reset(self):
+			pass
+
+	class AbsoluteTimeRepresentation(_TRBase_):
+		"""Return the time_sequence as is, possibly a portion of a full one going from 0 to 1"""
+		def __call__(self, time_sequence):
+			return time_sequence
+	class RelativeTimeRepresentation(_TRBase_):
+		"""Return the time sequnce shifted so that it starts from 0, same pace as original one"""
+		def __call__(self, time_sequence):
+			return time_sequence-torch.min(time_sequence)
+	class DilatedTimeRepresentation(_TRBase_):
+		"""Return the time sequnce shifted and dilated so that it starts from 0 and ends at 1, slowed down"""
+		def __call__(self, time_sequence):
+			m = torch.min(time_sequence)
+			M = torch.max(time_sequence)
+			return (time_sequence-m)/(M-m)
+	class RandomShiftTimeRepresentation(_TRBase_):
+		"""Return the sequence with the same pace, but shifted by a random amount"""
+		def __init__(self) -> None:
+			super().__init__()
+			self.shift = 0
+
+		def reset(self):
+			self.shift = torch.rand((1,)).item()
+
+		def __call__(self, time_sequence):
+			m = torch.min(time_sequence)
+			M = torch.max(time_sequence)
+			return time_sequence + self.shift*(1-M+m)-m
+
+class TimeImageSplitTransform(TimeInsertionTransform):
+	
 
 	def __call__(self, frame_sequence, time_sequence, indexes=None, max_len=-1):
 
