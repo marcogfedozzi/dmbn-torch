@@ -252,6 +252,9 @@ def main(cfg: InstanceConfig):
 		batch_size=args.train.batch
 	)
 
+	datamodule.prepare_data()
+	datamodule.setup("fit")
+
 	(frame_size, joint_size) = datamodule.get_input_sizes() 
 	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
 
@@ -319,20 +322,15 @@ def main(cfg: InstanceConfig):
 		check_val_every_n_epoch=10, 
 		logger=tb_logger, default_root_dir=MODEL_SAVE_DIR,
 		max_epochs=args.train.epochs,
-		callbacks=callbacks,
-		accelerator='cuda' if torch.cuda.is_available() else 'cpu'
+		callbacks=callbacks
 	)
-	print(f"MODEL DEVICE {model.device}")
 
 	trainer.fit(model, datamodule=datamodule)
 
+	datamodule.setup("test")
+
 	loss = trainer.test(model, datamodule=datamodule, ckpt_path='best')
 	
-
-	# TODO: print accuracy
-
-
-
 	print(f"Final model test losses: {loss}")
 
 if __name__=='__main__':

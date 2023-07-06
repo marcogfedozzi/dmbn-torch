@@ -65,10 +65,12 @@ class RemoveRandomModality(torch.nn.Module):
 
 	def forward(self, mm_sequence):
 		modality_idx = torch.multinomial(self.weights, 1).item()
-		m = torch.min(mm_sequence[modality_idx])
-		M = torch.max(mm_sequence[modality_idx])
 
-		mm_sequence[modality_idx] = torch.randn_like(mm_sequence[modality_idx])*(M-m)/5.0 + (m+M)/2.0
+		o_ = torch.transpose(mm_sequence[modality_idx], 1, -1)
+		m = torch.amin(o_, dim=list(range(o_.ndim-1)), keepdim=True).transpose(-1,1)
+		M = torch.amax(o_, dim=list(range(o_.ndim-1)), keepdim=True).transpose(-1,1)
+
+		mm_sequence[modality_idx] = (torch.randn_like(mm_sequence[modality_idx])*(M-m)/5.0 + (m+M)/2.0).clamp(m, M)
 		return mm_sequence
 
 ###################################################################

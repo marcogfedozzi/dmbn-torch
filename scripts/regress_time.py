@@ -162,6 +162,8 @@ def main(cfg: InstanceConfig):
 		num_workers=8,
 		batch_size=args.train.batch
 	)
+	datamodule.prepare_data()
+	datamodule.setup('fit')
 
 	(frame_size, joint_size) = datamodule.get_input_sizes() 
 	(output_frame_size, output_joint_size) = datamodule.get_output_sizes()
@@ -221,6 +223,8 @@ def main(cfg: InstanceConfig):
 	)
 
 	trainer.fit(model, datamodule=datamodule)
+
+	datamodule.setup('test')
 
 	loss = trainer.test(model, datamodule=datamodule, ckpt_path='best')
 	print(f"Final model test losses: {loss}")
