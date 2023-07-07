@@ -5,9 +5,9 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 import csv
+import matplotlib.colors as mcolors
 
-
-def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, obs_times, tgt_times, title_prefix="test", savepath=None):
+def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, obs_times, tgt_times, title_prefix=None, savepath=None, save_name=None, close_on_exit=True):
     """
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
@@ -16,8 +16,9 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
     has_var = generated_frames.shape[-3] > 3
-    to_plot_names = ["O", "T", "G_m"]
-    if has_var: to_plot_names.append("G_v")
+
+    f_types = {"O":"Observation", "T":"Target", "G_m":"Generated $\mu$"}
+    if has_var: f_types.update({"G_v":"Generated $\sigma^2$"})
 
     n_rows = 4 if has_var else 3
     n_cols = target_frames.shape[1]
@@ -32,7 +33,16 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     def plot_frames(axs, frames, time, frame_name=""):
         for ax, frame, t in zip(axs, frames, time):
             frame = frame[:3].to(device="cpu").permute((1,2,0))
-            ax.set_title(f"{frame_name}_{t.item():.2f}", fontsize=8)
+            #ax.set_title(f"{frame_name}_{t.item():.2f}", fontsize=8)
+            ax.annotate(f"{t.item():.2f}", 
+                        xy=(0.99,0.99), xycoords='axes fraction',
+                        xytext=(0,0), textcoords='offset points',
+                        ha='right', va='top', 
+                        fontsize=14, color='r', 
+                        fontfamily='monospace', 
+                        fontweight='bold',
+                        bbox=dict(color=mcolors.CSS4_COLORS['lightgray'], boxstyle='square,pad=0.1')
+            )
             ax.set_xticks([])
             ax.set_yticks([])
             ax.imshow(frame)
@@ -41,12 +51,19 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
 
     for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, o_time_seq, t_time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, obs_times, tgt_times)):
 
-        fig, axes = plt.subplots(n_rows, n_cols)
-        fig.suptitle(f"{title_prefix} - batch {b}")
+        fig, axes = plt.subplots(n_rows, n_cols) if title_prefix==None else plt.subplots(n_rows, n_cols)
+
+        if title_prefix is None: 
+            fig.subplots_adjust(wspace=0.1, hspace=0.1, left=0.05, right=0.98, top=0.98, bottom=0.02)
+        else:
+            fig.suptitle(f"{title_prefix} - batch {b}")
+
         axes = np.asarray(axes).reshape((n_rows, n_cols))
         generated_var_seq = torch.exp(generated_frame_seq[:,3:]) if has_var else None
         # Var won't be plotted if not present
-        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), to_plot_names):
+        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), f_types.keys()):
+            x0, y0, w, h = axs[0].get_position().bounds
+
             if frame_name=="O":
                 t_ = o_time_seq
             else:
@@ -54,11 +71,30 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
                 
             if frame_name=='G_v':
                 frames = _normalize_(frames)
-            plot_frames(axs, frames, t_, frame_name)
 
+            plot_frames(axs, frames, t_, frame_name)
+            plt.annotate(f_types[frame_name], 
+                        xy=(x0, y0+h/2), xytext=(-0.1, 0), 
+                        xycoords='figure fraction', textcoords='offset points', 
+                        size='large', rotation='vertical',
+                        ha='right', va='center',
+                        fontfamily='STIXGeneral',
+                        fontweight='bold',
+            )
+
+        # get the coordinate of the first axes in the figure frame
+
+        
+        # annotate the figure with the "observations" above first set of axes
+        
+        fig.tight_layout(pad=0.1)
         if savepath:
-            os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
-            fig.savefig(os.path.join(savepath,title_prefix,str(b)))
+            if save_name:
+                fig.savefig(os.path.join(savepath,save_name+".png"))
+            else:
+                os.makedirs(os.path.join(savepath,title_prefix), exist_ok=True)
+                fig.savefig(os.path.join(savepath,title_prefix,str(b)))
+        if close_on_exit:
             plt.close('all')
 
     #plt.show(block=True) # <- not needed as we set interactive mode
@@ -79,6 +115,8 @@ def save_joints_target_generated(generated_joints, target_joints, times, savepat
         header += [f"var_gen_j_{i}"    for i in range(n_chan)]
 
     assert mean_generated_joints.shape[-2:] == target_joints.shape[-2:], f"Generated and Target joints should have the sime size\nGot {generated_joints.shape[-2:]} {target_joints.shape[-2:]}"
+    os.makedirs(os.path.join(savepath,dirname), exist_ok=True)
+
     with open(os.path.join(savepath, dirname, "joints.csv"), 'w') as f:
         wrtr = csv.writer(f)
         wrtr.writerow(header)
