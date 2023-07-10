@@ -19,9 +19,8 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	TimeConcat, TimeAdd, TimeSub,
 	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
-	MultimodalHiddenRepresenter
+	MultimodalHiddenRepresenter, Embedder
 )
-
 from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
 	
 from dmbn.modules.utils import (
@@ -42,20 +41,14 @@ from collections import OrderedDict
 import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self, name, frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
+	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}, name='frame-submodel-large', weights=None, *args, **kwargs):
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
-		kwargs = {}
-
-		 # NOTE: assumed channel-first repr of image, standard in pytorch
-		if size == "small":
+		model = None 
+		if size =="small":
 			enc_conv_channels = (self.input_size[0], 32, 64)
 			enc_pool_kernel_size = (8,8)
 			enc_conv_kernel_size = (3,3)
-
-			# kwargs["proj_size"] = enc_conv_channels[-1]
-			# kwargs["pre_flattener"] = partial(nn.Conv2d, enc_conv_channels[-1], enc_conv_channels[-1], 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-			# flattening now only serves to remove trailing dimensions of size 1
 			dec_usample_conv_channels   = (64, 32)
 			dec_conv_channels           = (16, 8)
 			dec_conv_kernel_size = (3,3)
@@ -69,15 +62,14 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 			dec_conv_channels           = (16, 8)
 			dec_conv_kernel_size = (3,3)
 			dec_upsample_scale = 2
-		
 		else:
-			raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
+			raise ValueError(f"Expected size to be either `small` or `large`, got {name} instead")
 
-		proj_size = enc_conv_channels[-1]
-		pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
-		
-		self.encoder = SetRepresenter(
-			FrameEncoder(
+		if weights is None or frame_size[0] > 3: # no pretrained backbone if asked OR time-as-channel
+			proj_size = enc_conv_channels[-1]
+			pre_flattener = partial(nn.Conv2d, proj_size, proj_size, 2) # a sort of "learned average pooling", it's a 2x2 kernel on a 2x2 "image"
+			
+			model = FrameEncoder(
 				f"{name}-encoder",
 				self.input_size, self.embedding_size,
 				enc_conv_channels, enc_conv_kernel_size, enc_pool_kernel_size,
@@ -87,9 +79,27 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 				proj_size=proj_size,
 				pre_flattener=pre_flattener,
 				embedder_params=embedding_kwargs
-			),
-			batch_first=True,
-		)
+			)
+			
+		else:
+			if weights is None:
+				weights="DEFAULT"
+
+			weights = torch.hub.load("pytorch/vision", "get_weight", name=weights)
+			model 	= torch.hub.load('pytorch/vision', name, weights=weights)
+
+			# freeze the net
+			for param in model.parameters():
+				param.requires_grad = False
+
+			num_ftrs 	= model.fc.in_features
+			head 		= Embedder(num_ftrs, self.embedding_size, **embedding_kwargs)
+			model.fc 	= head
+			model 		= nn.Sequential(PreprocessImages(weights), model) 
+			
+		
+		self.encoder = SetRepresenter(model, batch_first=True)
+
 
 		#upsampler = partial(nn.Upsample, scale_factor=dec_upsample_scale, mode=dec_upsample_mode)
 		up_linear = partial(nn.ConvTranspose2d, kernel_size=dec_upsample_scale+1, stride=dec_upsample_scale,  padding=1, output_padding=1, bias=False)
@@ -360,7 +370,7 @@ class WrapLPIPSLoss(nn.Module):
 
 class DMBNLoss(nn.Module):
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
-	      			over_channel_op="mean", over_batch_time_op="mean", beta=None,
+		  			over_channel_op="mean", over_batch_time_op="mean", beta=None,
 					modalities=('frame, joint')):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
@@ -530,3 +540,20 @@ class DMBNLoss(nn.Module):
 				)
 			)   
 
+
+class PreprocessImages(nn.Module):
+	"""Preprocess images for pretrained models"""
+
+	def __init__(self, weights):
+		"""Init preprocessing with weights from torchvision.models"""
+		super().__init__()
+		self.image_preprocess = weights.transforms()
+
+	def forward(self, x):
+		"""
+		Preprocess a batch of images
+		
+		Images are expected to be in the first element of the mm_sequence list
+		"""
+
+		return self.image_preprocess(x)

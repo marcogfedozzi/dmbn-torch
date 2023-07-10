@@ -24,6 +24,7 @@ class DMBN(nn.Module):
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
+				 image_subnet_kwargs={},
 				 *args, **kwargs
 		):
 		super().__init__()
@@ -32,12 +33,13 @@ class DMBN(nn.Module):
 		self.modality_names = modality_names
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
-		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator("frame-submodel", 
-									       frame_size, output_frame_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
+		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
+									       		frame_size, output_frame_size, embedding_size, merged_size, 
+											    **image_subnet_kwargs,
+												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
 		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator("joint-submodel", 
-									       joint_size, output_joint_size, embedding_size, merged_size, 
-												 size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
+									       		joint_size, output_joint_size, embedding_size, merged_size, 
+												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose
 		self.register_buffer("counter", torch.as_tensor(0))
 		self.register_buffer("warmup", torch.as_tensor(warmup))

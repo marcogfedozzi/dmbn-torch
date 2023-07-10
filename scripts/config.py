@@ -99,6 +99,12 @@ class Variational:
     valid_samples: int     = 100
     _target_:   str        = '__main__.Variational'
 
+@dataclass
+class ImageSubnet:
+    name:       str | None  = 'frame-submodel-large'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
+    weights:    str | None  = None
+    _target_:   str         = '__main__.VisionNet'
+
 
 ########################
 
@@ -110,11 +116,12 @@ class Dataset:
 
 @dataclass
 class Model:
-    name:               str         = "dmbn"
-    npf_kwargs:         NPF         = field(default_factory=NPF)
-    time_kwargs:        Time        = field(default_factory=Time)
-    embedding_kwargs:   Embedding   = field(default_factory=Embedding)
-    variational_kwargs: Variational = field(default_factory=Variational)
+    name:                   str         = "dmbn"
+    npf_kwargs:             NPF         = field(default_factory=NPF)
+    time_kwargs:            Time        = field(default_factory=Time)
+    embedding_kwargs:       Embedding   = field(default_factory=Embedding)
+    variational_kwargs:     Variational = field(default_factory=Variational)
+    image_subnet_kwargs:    ImageSubnet = field(default_factory=ImageSubnet)
     merged_size: int = 1024
     split_head: bool = True
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
@@ -157,6 +164,9 @@ class InstanceConfig:
         
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
+
+        assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet_kwargs.weights is not None), \
+            "Using a pretrained image encoder with channel time encoding is not supported yet."
 
 cs = ConfigStore.instance()
 cs.store(name="pippo_config", node=InstanceConfig)

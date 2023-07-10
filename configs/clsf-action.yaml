@@ -16,6 +16,8 @@ model:
   variational_kwargs:
     _target_: config.Variational
     warmup: ${train.warmup}
+  image_subnet_kwargs:
+    _target_: config.ImageSubnet
   modality_names: ${dataset.params.modality_names}
   
 train:
