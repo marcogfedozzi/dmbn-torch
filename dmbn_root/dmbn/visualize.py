@@ -12,13 +12,26 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
 
+    format = {}
+
+    if title_prefix is None:
+        format["num_fontsize"] = 14
+        format["label_fontsize"] = 24
+        format["subplots_adjust"] = dict(wspace=0.1, hspace=0.1, left=0.1, right=0.98, top=0.98, bottom=0.02)
+    else:
+        format["num_fontsize"] = 8
+        format["label_fontsize"] = 12
+        format["subplots_adjust"] = dict(wspace=0.1, hspace=0.1, left=0.1, right=0.98, top=0.9, bottom=0.02)
+
+
     target_frames = target_frames[:generated_frames.shape[0]]
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
     has_var = generated_frames.shape[-3] > 3
 
-    f_types = {"O":"Observation", "T":"Target", "G_m":"Generated $\mu$"}
-    if has_var: f_types.update({"G_v":"Generated $\sigma^2$"})
+    #f_types = {"O":"Observation", "T":"Target", "G_m":"Generated $\mu$"}
+    f_types = {"O":"Obs", "T":"Tgt", "G_m":"Gen $\mu$"}
+    if has_var: f_types.update({"G_v":"Gen $\sigma^2$"})
 
     n_rows = 4 if has_var else 3
     n_cols = target_frames.shape[1]
@@ -38,7 +51,7 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
                         xy=(0.99,0.99), xycoords='axes fraction',
                         xytext=(0,0), textcoords='offset points',
                         ha='right', va='top', 
-                        fontsize=14, color='r', 
+                        fontsize=format['num_fontsize'], color='r', 
                         fontfamily='monospace', 
                         fontweight='bold',
                         bbox=dict(color=mcolors.CSS4_COLORS['lightgray'], boxstyle='square,pad=0.1')
@@ -53,10 +66,10 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
 
         fig, axes = plt.subplots(n_rows, n_cols) if title_prefix==None else plt.subplots(n_rows, n_cols)
 
-        if title_prefix is None: 
-            fig.subplots_adjust(wspace=0.1, hspace=0.1, left=0.05, right=0.98, top=0.98, bottom=0.02)
-        else:
+        if title_prefix is not None: 
             fig.suptitle(f"{title_prefix} - batch {b}")
+        
+        fig.subplots_adjust(**format['subplots_adjust'])
 
         axes = np.asarray(axes).reshape((n_rows, n_cols))
         generated_var_seq = torch.exp(generated_frame_seq[:,3:]) if has_var else None
@@ -76,7 +89,8 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
             plt.annotate(f_types[frame_name], 
                         xy=(x0, y0+h/2), xytext=(-0.1, 0), 
                         xycoords='figure fraction', textcoords='offset points', 
-                        size='large', rotation='vertical',
+                        rotation='vertical',
+                        fontsize=format['label_fontsize'], color='k',
                         ha='right', va='center',
                         fontfamily='STIXGeneral',
                         fontweight='bold',

@@ -70,7 +70,7 @@ cs = ConfigStore.instance()
 cs.store(name="instance_config", node=InstanceConfig)
 
 class TimeRegressor(LightningModule):
-	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size, contextualizer):
+	def __init__(self, name, backbone: nn.ModuleDict, backbone_output_size, contextualizer, time_as_channel):
 		super().__init__()
 		self.save_hyperparameters()
 
@@ -78,6 +78,7 @@ class TimeRegressor(LightningModule):
 		self.modalities = list(backbone.keys())
 		self.backbone = backbone
 		self.contextualizer = contextualizer
+		self.time_as_channel = time_as_channel
 		self.regressor = nn.ModuleDict(
 			{k: nn.Sequential(nn.Linear(backbone_output_size, 1), nn.Sigmoid()) for k in backbone.keys()}
 		) # time in [0,1]
@@ -135,12 +136,11 @@ class ZeroOutTime(Callback):
 	A callback that zeroes out the time in the observation before that is passed
 	to the net for training.
 	"""
-	def __init__(self, time_as_channel: bool):
+	def __init__(self):
 		super().__init__()
-		self.time_as_channel = time_as_channel
 
 	def on_train_batch_start(self, trainer, pl_module, batch, batch_idx, dataloader_idx=0):
-		if self.time_as_channel:
+		if pl_module.time_as_channel:
 			for mod in pl_module.modalities:
 				batch['observation'][mod][:,:,-1] = torch.zeros_like(batch['observation'][mod][:,:,-1])
 
@@ -174,6 +174,16 @@ def main(cfg: InstanceConfig):
 			'output_frame_size': output_frame_size, 'output_joint_size': output_joint_size
 		}
 	)
+
+	callbacks=[]
+
+	model_save_name = args.model.name
+			
+	if "-notime" in args.model.name:
+		callbacks.append(ZeroOutTime())
+		print_logger.info("Zeroing out time in the observation")
+		args.model.name = args.model.name.replace("-notime", "")
+	
 	
 	LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,args.model.name)
 	if not os.path.isabs(LOG_SAVE_PATH):
@@ -182,6 +192,19 @@ def main(cfg: InstanceConfig):
 	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models", "last.ckpt")
 
 	print(MODEL_SAVE_DIR)
+
+	REGR_SAVE_PATH = to_absolute_path(f'results_t/{args.model.name}')
+	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
+
+	callbacks += [
+		EarlyStopping(monitor='validation_loss', patience=5, mode='min'),
+		ModelCheckpoint(dirpath=REGR_SAVE_PATH,
+		filename=model_save_name+"_{epoch}",
+		monitor="validation_loss",
+		every_n_epochs=None,
+		save_last=True,
+		save_top_k=1)
+		]
 
 	if args.model.name[:6] == 'random':
 		print_logger.info("Randomly initialized model (frozen)")
@@ -194,24 +217,12 @@ def main(cfg: InstanceConfig):
 	model = TimeRegressor(args.model.name, 
 		       fullmodel.model.encoders, 
 					 fullmodel.model.emb_len_before_xnp,
-					 fullmodel.model.hidden.contextualizer
+					 fullmodel.model.hidden.contextualizer,
+					 fullmodel.time_as_channel
 					)
 
-	REGR_SAVE_PATH = to_absolute_path(f'results_t/{model.name}')
-	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
-	callbacks=[
-			EarlyStopping(monitor='validation_loss', patience=10, mode='min'),
-			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
-				filename=model.name+"_{epoch}",
-				monitor="validation_loss",
-				every_n_epochs=None,
-				save_last=True,
-				save_top_k=1)
-		]
-	if "notime" in args.model.name:
-		callbacks.append(ZeroOutTime(fullmodel.time_as_channel))
-		print_logger.info("Zeroing out time in the observation")
+	
 
 	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
 
