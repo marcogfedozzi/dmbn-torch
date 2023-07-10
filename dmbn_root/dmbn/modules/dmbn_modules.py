@@ -41,7 +41,10 @@ from collections import OrderedDict
 import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}, name='frame-submodel-large', weights=None, *args, **kwargs):
+	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", 
+	      		split_heads=False, embedding_kwargs={}, name='frame-submodel-large', weights=None, 
+				backbone_layers_dict={}, unfrozen_layers=0, *args, **kwargs):
+		
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		model = None 
@@ -88,9 +91,13 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 			weights = torch.hub.load("pytorch/vision", "get_weight", name=weights)
 			model 	= torch.hub.load('pytorch/vision', name, weights=weights)
 
-			# freeze the net
-			for param in model.parameters():
-				param.requires_grad = False
+			# freeze the net up to the last unfrozen_layer layer
+			layers = list(model.children())[:-unfrozen_layers-2]
+			for l in layers:
+				for param in l.parameters():
+					param.requires_grad = False
+
+			backbone_layers_dict.update({k:v for k, v in filter(lambda kv: kv[0] != 'fc', model.named_children())})
 
 			num_ftrs 	= model.fc.in_features
 			head 		= Embedder(num_ftrs, self.embedding_size, **embedding_kwargs)

@@ -103,6 +103,8 @@ class Variational:
 class ImageSubnet:
     name:       str | None  = 'frame-submodel-large'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     weights:    str | None  = None
+    unfrozen_layers: int    = 0
+    warmup:     int         = 1000
     _target_:   str         = '__main__.VisionNet'
 
 

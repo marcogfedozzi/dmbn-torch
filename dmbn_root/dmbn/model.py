@@ -31,12 +31,21 @@ class DMBN(nn.Module):
 		# Submodels
 		self.name = name
 		self.modality_names = modality_names
+		self.image_subnet_kwargs = image_subnet_kwargs
+
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
+
+		self.base_layers 			= OrderedDict()
+		self.mean_layers 			= OrderedDict()
+		self.variance_layers 		= OrderedDict()
+		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
+
 		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
 									       		frame_size, output_frame_size, embedding_size, merged_size, 
 											    **image_subnet_kwargs,
-												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
+												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs,
+												backbone_layers_dict=self.backbone_layers)()
 		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator("joint-submodel", 
 									       		joint_size, output_joint_size, embedding_size, merged_size, 
 												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
@@ -48,13 +57,7 @@ class DMBN(nn.Module):
 										"hidden", 
 										hidden_size=embedding_size, output_size=merged_size, 
 										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
-	
 		
-		
-		self.base_layers 			= OrderedDict()
-		self.mean_layers 			= OrderedDict()
-		self.variance_layers 	= OrderedDict()
-
 		self.emb_len_before_xnp = embedding_size
 		self.emb_len_after_xnp 	= self.projector_in_features
 		self.emb_len_before_decoding = merged_size

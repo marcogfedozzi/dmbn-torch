@@ -88,7 +88,7 @@ class LitDMBN(pl.LightningModule):
 
 		pgroups_ = [
 			{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
-			{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())}
+			{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())},
 		]
 		trisched_low_ 	= [1e-3, 1e-2]
 		trisched_high_ 	= [1e-3, 1e-4]
@@ -100,6 +100,9 @@ class LitDMBN(pl.LightningModule):
 			trisched_high_ 	= [1e-3, 1e-9, 1e-3]
 
 		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
+
+		
+		#### Variational LR Scheduler ####
 
 		lr_scheduler = None
 		if IS_PYTORCH_2:
@@ -139,7 +142,17 @@ class LitDMBN(pl.LightningModule):
 			(wt_, wm_)
 		)
 
-		return [optimizer, variational_optimizer], [lr_scheduler, variational_lr_scheduler]
+		opts = [optimizer, variational_optimizer]
+		scheds = [lr_scheduler, variational_lr_scheduler]
+
+		#### Backbone LR Scheduler ####
+		if self.model.backbone_layers != {}:
+			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.model.backbone_layers.values() for p in m.parameters())}], lr=1e-5)
+			backbone_lr_scheduler = torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.model.image_subnet_kwargs.warmup)
+			opts.append(backbone_optimizer)
+			scheds.append(backbone_lr_scheduler)
+
+		return opts, scheds
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
 		"""
