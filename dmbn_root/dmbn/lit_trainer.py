@@ -146,6 +146,9 @@ class LitDMBN(pl.LightningModule):
 		scheds = [lr_scheduler, variational_lr_scheduler]
 
 		#### Backbone LR Scheduler ####
+
+		self.print_logger.debug(f"Backbone layers: {self.model.backbone_layers.keys()}")
+
 		if self.model.backbone_layers != {}:
 			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.model.backbone_layers.values() for p in m.parameters())}], lr=1e-5)
 			backbone_lr_scheduler = torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.model.image_subnet_kwargs.warmup)

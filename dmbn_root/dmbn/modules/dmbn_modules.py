@@ -22,6 +22,7 @@ from dmbn.modules.net_components import (
 	MultimodalHiddenRepresenter, Embedder
 )
 from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
+from dmbn.modules.pretrained_utils import PretrainedModelDispatcher
 	
 from dmbn.modules.utils import (
 	reshape_padded_td, expand_time_indexes,
@@ -42,7 +43,7 @@ import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", 
-	      		split_heads=False, embedding_kwargs={}, name='frame-submodel-large', weights=None, 
+	      		split_heads=False, embedding_kwargs={}, name='frame-submodel', weights=None, 
 				backbone_layers_dict={}, unfrozen_layers=0, *args, **kwargs):
 		
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
@@ -88,21 +89,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 			if weights is None:
 				weights="DEFAULT"
 
-			weights = torch.hub.load("pytorch/vision", "get_weight", name=weights)
-			model 	= torch.hub.load('pytorch/vision', name, weights=weights)
-
-			# freeze the net up to the last unfrozen_layer layer
-			layers = list(model.children())[:-unfrozen_layers-2]
-			for l in layers:
-				for param in l.parameters():
-					param.requires_grad = False
-
-			backbone_layers_dict.update({k:v for k, v in filter(lambda kv: kv[0] != 'fc', model.named_children())})
-
-			num_ftrs 	= model.fc.in_features
-			head 		= Embedder(num_ftrs, self.embedding_size, **embedding_kwargs)
-			model.fc 	= head
-			model 		= nn.Sequential(PreprocessImages(weights), model) 
+			model, bbld = PretrainedModelDispatcher(name, weights)(unfrozen_layers, embedding_size, embedding_kwargs)
+			backbone_layers_dict.update(bbld) # inplace update
 			
 		
 		self.encoder = SetRepresenter(model, batch_first=True)
@@ -548,19 +536,3 @@ class DMBNLoss(nn.Module):
 			)   
 
 
-class PreprocessImages(nn.Module):
-	"""Preprocess images for pretrained models"""
-
-	def __init__(self, weights):
-		"""Init preprocessing with weights from torchvision.models"""
-		super().__init__()
-		self.image_preprocess = weights.transforms()
-
-	def forward(self, x):
-		"""
-		Preprocess a batch of images
-		
-		Images are expected to be in the first element of the mm_sequence list
-		"""
-
-		return self.image_preprocess(x)

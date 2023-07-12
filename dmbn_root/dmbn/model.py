@@ -135,7 +135,8 @@ class DMBN(nn.Module):
 		 		not hasattr(module, "weight"): continue
 			if  "mean" in name: 	m_[name] = module
 			elif "psvar" in name: 	v_[name] = module
-			else:					b_[name] = module
+			elif module not in self.backbone_layers.values():			
+				b_[name] = module
 
 		self.base_layers 		= OrderedDict(sorted(b_.items()))
 		self.mean_layers 		= OrderedDict(sorted(m_.items()))
