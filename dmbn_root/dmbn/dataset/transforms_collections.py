@@ -60,6 +60,34 @@ SequenceTransform_Random = MultiTransform(
 							], p=[0.2,0.2,0.15,0.15,0.1,0.1,0.1]),
 		target=nn.Identity()
 )
+        
+## Sharpen
+
+FrameTransform_Blur = MultiTransform(
+		all=T.Compose([
+						T.ToTensor(),
+						T.ConvertImageDtype(torch.float32),
+					]),
+		observation=T.RandomChoice(
+							[
+								nn.Identity(),
+								T.GaussianBlur(3),
+								T.GaussianBlur(5),
+								T.GaussianBlur(7),
+								T.GaussianBlur(9),
+							], p=[0.5, 0.2, 0.15, 0.1, 0.05]),
+		target=nn.Identity()               
+)
+SequenceTransform_Blur = MultiTransform(
+		all=nn.Identity(),
+		observation=T.RandomChoice(
+							[
+								nn.Identity(),
+								T.GaussianBlur(3),
+								T.GaussianBlur(5),
+							], p=[0.7, 0.2, 0.1]),
+		target=nn.Identity()
+)
 
 ## Default
 
@@ -156,6 +184,9 @@ class TransformGetter():
 		elif image_type	== "random":			
 			frame_t = FrameTransform_Random
 			sequence_t = SequenceTransform_Random
+		elif image_type	== "blur":			
+			frame_t = FrameTransform_Blur
+			sequence_t = SequenceTransform_Blur
 		else:
 			raise ValueError(f"Unknown image transform type {image_type}")
 		
