@@ -43,9 +43,15 @@ import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", 
-	      		split_heads=False, embedding_kwargs={}, name='frame-submodel', weights=None, 
-				backbone_layers_dict={}, unfrozen_layers=0, *args, **kwargs):
+	      		split_heads=False, 
+				image_subnet_kwargs={}, 
+				embedding_kwargs={}, 
+				backbone_layers_dict={}
+	):
 		
+		name 	= image_subnet_kwargs['name']
+		weights = image_subnet_kwargs['weights']
+
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
 		model = None 
@@ -86,10 +92,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 			)
 			
 		else:
-			if weights is None:
-				weights="DEFAULT"
 
-			model, bbld = PretrainedModelDispatcher(name, weights)(unfrozen_layers, embedding_size, embedding_kwargs)
+			model, bbld = PretrainedModelDispatcher(name, weights, **image_subnet_kwargs['kwargs'])(image_subnet_kwargs['unfreeze_from'], embedding_size, embedding_kwargs)
 			backbone_layers_dict.update(bbld) # inplace update
 			
 		

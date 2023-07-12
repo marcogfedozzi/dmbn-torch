@@ -1,0 +1,4 @@
+name: resnet18
+weights: ResNet18_Weights.DEFAULT
+unfreeze_from: layer4 # [null, layer4, layer3, layer2, layer1, All]
+warmup: 1000

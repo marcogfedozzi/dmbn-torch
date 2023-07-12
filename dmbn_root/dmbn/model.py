@@ -24,14 +24,14 @@ class DMBN(nn.Module):
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
-				 image_subnet_kwargs={},
+				 image_subnet={},
 				 *args, **kwargs
 		):
 		super().__init__()
 		# Submodels
 		self.name = name
 		self.modality_names = modality_names
-		self.image_subnet_kwargs = image_subnet_kwargs
+		self.image_subnet_kwargs = image_subnet
 
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
@@ -42,9 +42,10 @@ class DMBN(nn.Module):
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
 
 		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
-									       		frame_size, output_frame_size, embedding_size, merged_size, 
-											    **image_subnet_kwargs,
-												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs,
+									       		frame_size, output_frame_size, embedding_size, merged_size,
+												size=model_size, split_heads=split_head,
+												image_subnet_kwargs=image_subnet,
+												embedding_kwargs=embedding_kwargs,
 												backbone_layers_dict=self.backbone_layers)()
 		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator("joint-submodel", 
 									       		joint_size, output_joint_size, embedding_size, merged_size, 

@@ -1,0 +1,4 @@
+name: swin_v2_b
+weights: Swin_V2_B_Weights.DEFAULT
+unfreeze_from: features.7 # [null, norm, features.7.1, features.7.0, features.7, ..., features.1, All]
+warmup: 1000

@@ -101,11 +101,12 @@ class Variational:
 
 @dataclass
 class ImageSubnet:
-    name:       str | None  = 'frame-submodel-large'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
-    weights:    str | None  = None
-    unfrozen_layers: int    = 0
-    warmup:     int         = 1000
-    _target_:   str         = '__main__.VisionNet'
+    name:       str | None      = 'frame-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
+    weights:    str | None      = None
+    unfreeze_from: str | None   = None # name of the first layer to unfreeze, if None freeze all, if 'all' unfreeze all
+    warmup:     int             = 1000
+    kwargs:     Dict[str, Any]  = field(default_factory=lambda: {})
+    _target_:   str             = '__main__.ImageSubnet'
 
 
 ########################
@@ -123,7 +124,7 @@ class Model:
     time_kwargs:            Time        = field(default_factory=Time)
     embedding_kwargs:       Embedding   = field(default_factory=Embedding)
     variational_kwargs:     Variational = field(default_factory=Variational)
-    image_subnet_kwargs:    ImageSubnet = field(default_factory=ImageSubnet)
+    image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
     merged_size: int = 1024
     split_head: bool = True
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())

@@ -1,0 +1,4 @@
+name: frame-submodel
+weights: null
+unfreeze_from: null
+warmup: 1000

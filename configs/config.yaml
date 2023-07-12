@@ -2,11 +2,14 @@ defaults:
   - dataset: dmbn
   - model: dmbn
   - train: short
+  - model/image_subnet: none
   - override hydra/help: train_help
   - _self_
 
 # Notice how the time_kwargs of the net depend on the data augmentation
 model:
+  image_subnet:
+    _target_: config.ImageSubnet
   time_kwargs:
     _target_: config.Time
     time_support:   ${dataset.augmentation.time_augmentation}
@@ -15,8 +18,6 @@ model:
   variational_kwargs:
     _target_: config.Variational
     warmup: ${train.warmup}
-  image_subnet_kwargs:
-    _target_: config.ImageSubnet
   modality_names: ${dataset.params.modality_names}
   
 train:
