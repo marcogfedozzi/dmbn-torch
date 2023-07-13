@@ -108,6 +108,13 @@ class ImageSubnet:
     kwargs:     Dict[str, Any]  = field(default_factory=lambda: {})
     _target_:   str             = '__main__.ImageSubnet'
 
+@dataclass
+class PPCSubnet:
+    name:       str | None      = 'ppc-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
+    type:       str | None      = 'fcn' # (fcn, transformer)    
+    layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
+    num_layers:       int            = 1
+    _target_:   str             = '__main__.PPCSubnet'
 
 ########################
 
@@ -125,6 +132,7 @@ class Model:
     embedding_kwargs:       Embedding   = field(default_factory=Embedding)
     variational_kwargs:     Variational = field(default_factory=Variational)
     image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
+    ppc_subnet:             PPCSubnet   = field(default_factory=PPCSubnet)
     merged_size: int = 1024
     split_head: bool = True
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())

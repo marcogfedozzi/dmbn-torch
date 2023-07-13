@@ -2,7 +2,8 @@ defaults:
   - dataset: dmbn
   - model: dmbn
   - train: short
-  - model/image_subnet: none
+  - model/image_subnet: default
+  - model/ppc_subnet:   default
   - override hydra/help: train_help
   - _self_
 
@@ -10,6 +11,8 @@ defaults:
 model:
   image_subnet:
     _target_: config.ImageSubnet
+  ppc_subnet:
+    _target_: config.PPCSubnet
   time_kwargs:
     _target_: config.Time
     time_support:   ${dataset.augmentation.time_augmentation}

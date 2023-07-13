@@ -25,6 +25,7 @@ class DMBN(nn.Module):
 				 time_kwargs={},
 				 embedding_kwargs={},
 				 image_subnet={},
+				 ppc_subnet={},
 				 *args, **kwargs
 		):
 		super().__init__()
@@ -47,9 +48,11 @@ class DMBN(nn.Module):
 												image_subnet_kwargs=image_subnet,
 												embedding_kwargs=embedding_kwargs,
 												backbone_layers_dict=self.backbone_layers)()
-		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator("joint-submodel", 
+		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
 									       		joint_size, output_joint_size, embedding_size, merged_size, 
-												size=model_size, split_heads=split_head, embedding_kwargs=embedding_kwargs)()
+												size=model_size, split_heads=split_head, 
+												ppc_subnet_kwargs=ppc_subnet,
+												embedding_kwargs=embedding_kwargs)()
 		self.verbose = verbose
 		self.register_buffer("counter", torch.as_tensor(0))
 		self.register_buffer("warmup", torch.as_tensor(warmup))

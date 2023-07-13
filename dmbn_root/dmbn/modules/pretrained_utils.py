@@ -77,7 +77,7 @@ class PretrainedModelDispatcher():
 
         fcn_head = None
         
-        for name, child in reversed(list(model.named_children())):
+        for name, child in reversed(list(model.named_modules())):
             #last_non_trainable = child
             if isinstance(child, nn.Linear) and fcn_head is None:
                 return name, child

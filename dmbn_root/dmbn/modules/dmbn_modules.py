@@ -169,7 +169,14 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 		)
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
-	def __init__(self, name, joint_size, output_joint_size, embedding_size, merged_size, size="large", split_heads=False, embedding_kwargs={}):
+	def __init__(self, 
+		joint_size, output_joint_size, embedding_size, merged_size, size="large", 
+		split_heads=False,
+		ppc_subnet_kwargs={},
+		embedding_kwargs={}):
+
+		name = ppc_subnet_kwargs['name']
+
 		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
 		if size == "small":
@@ -180,9 +187,9 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 			dec_fcn_features = (512, 216, 128, 32)
 		else:
 			raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
-
-		self.encoder = SetRepresenter(
-			module=JointEncoder(
+		
+		if ppc_subnet_kwargs['type'] == "fcn":
+			model =JointEncoder(
 				f"{name}-encoder",
 				self.input_size, self.embedding_size,
 				enc_fcn_features, 
@@ -190,9 +197,21 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
 				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
 				embedder_params=embedding_kwargs
-			),
-			batch_first=True
-		)
+			)
+		elif ppc_subnet_kwargs['type'] == "transformer":
+			projector = nn.Linear(self.input_size[0], 128)
+			layer = nn.TransformerEncoderLayer(
+				batch_first=True, 
+				d_model=128,
+				**ppc_subnet_kwargs['layer_params']
+				)
+			model = nn.Sequential(
+				projector,
+				nn.TransformerEncoder(layer, num_layers=ppc_subnet_kwargs['num_layers'])
+			)
+
+
+		self.encoder = SetRepresenter(model, batch_first=True)
 
 		if not split_heads:
 			final_heads = None
