@@ -62,12 +62,19 @@ class PretrainedModelDispatcher():
 
         num_ftrs 	= fcn_head_layer.in_features
         head 		= Embedder(num_ftrs, embedding_size, **embedding_kwargs)
-        model.add_module(fcn_head_name, head)
+        self._add_head_to_tree_(model, fcn_head_name, head)
         model 		= nn.Sequential(PreprocessImages(self.weights), model) 
 
         return model, backbone_layers_dict
             
-            
+    def _add_head_to_tree_(self, model, head_name, head) -> None:
+        layers_ = head_name.split('.')
+        if len(layers_) == 1:
+            model.add_module(head_name, head)
+            return
+    
+        sm_ = model.get_submodule('.'.join(layers_[:-1]))
+        sm_.add_module(layers_[-1], head)
             
     def _get_head_(self, model) -> Tuple[str, nn.Module]:
         """NOTE: the trainable_cells is presented from bottom to top, in reverse order wrt to input propagation"""
