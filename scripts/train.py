@@ -7,13 +7,14 @@
 
 import torch
 from lightning.pytorch import Trainer
-from lightning.pytorch.callbacks import ModelCheckpoint, StochasticWeightAveraging
+from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
-from dmbn.lit_trainer import LitDMBN, PlotCallback, PrintCallback, LogEmbeddingCallback, LogGraph, UpdateDatamoduleEpochCallback
+from dmbn.lit_trainer import LitDMBN
+from dmbn.callbacks import PlotCallback, LogEmbeddingCallback, UpdateDatamoduleEpochCallback
 
 import logging
 import hydra
@@ -97,8 +98,6 @@ def main(cfg: InstanceConfig):
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
-			#PrintCallback(args.train.checkpoints.print, print_logger),
-			#LogGraph(tb_logger, test_dl),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
