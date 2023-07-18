@@ -53,9 +53,10 @@ class Embedding(_ACT_):
 @dataclass
 class Time(_ACT_):
   time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
-  time_support: str = "continuous"
+  time_support: str = "continuous" # ('continuous', 'discrete', 'ffn')
   normed: bool = False
   invert_join: bool = False
+  ffn_scale: float = 1.0
   _target_: str = '__main__.Time'
 
 @dataclass

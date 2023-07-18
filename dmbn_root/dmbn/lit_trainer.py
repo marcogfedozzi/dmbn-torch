@@ -152,8 +152,8 @@ class LitDMBN(pl.LightningModule):
 		"""
 
 		# TODO: if target includes observations do not pass them through the net twice
-		
-		e = self.model.encode(tgt, tgt_lens)
+		with torch.no_grad(): # DO NOT train encoder on targets
+			e = self.model.encode(tgt, tgt_lens)
 
 		return e
 	

@@ -496,9 +496,8 @@ class ProjectorTimeEncoder(TimeEncoder):
 
 class PositionalTimeEncoder(TimeEncoder):
 	"""Simple sinusoidal positional encoding"""
-	def __init__(self, d_model: int, dropout: float = 0.1, max_len: int = 5000):
+	def __init__(self, d_model: int, max_len: int = 5000):
 		super().__init__()
-		self.dropout = nn.Dropout(p=dropout)
 		self.d_model = d_model
 
 		position = torch.arange(max_len).unsqueeze(1)
@@ -513,6 +512,56 @@ class PositionalTimeEncoder(TimeEncoder):
 	
 	def get_output_size(self):
 		return self.d_model
+	
+class FFNTimeEncoder(ProjectorTimeEncoder):
+	"""
+	A time projector that uses a random Fourier Feature mapping before a FCN network
+	
+	Adapted from: https://github.com/XiYe20/NPVP/blob/main/models/submodules.py#L481
+	"""
+	def __init__(self, projected_size, activation=nn.ReLU, normed=False, ffn_scale=1, d_model=256, **kwargs):
+		super().__init__(projected_size, activation, normed, **kwargs)
+		
+		self.layer = nn.Sequential(
+			nn.Linear(2*projected_size, d_model),
+			activation(),
+			nn.Linear(d_model, projected_size),
+			activation(),
+			nn.LayerNorm(projected_size) if normed else nn.Identity()
+		)
+
+		self.scale = ffn_scale
+		self.register_buffer('B', torch.randn(projected_size, 1) * self.scale) # random projection matrix
+
+	def forward(self, t):
+		"""
+		Project the time wtih a random Fourier Feature mapping before a FCN network.
+
+		Two heads are used to predict the beta and gamma parameters for SPADE-like fusion.
+		"""
+
+		t = self._fourier_mapping_(t)
+		t = super().forward(t)
+		return t
+	
+	def get_output_size(self):
+		return self.projected_size
+
+
+	def _fourier_mapping_(self, t):
+		"""
+		t: [batch, sequence, 1]
+
+		returns: [batch, sequence, projected_size*2]
+		"""
+
+		t = (2. * math.pi * t) @ self.B.T
+
+		return torch.cat([torch.sin(t), torch.cos(t)], dim=-1)
+
+
+
+
 
 class TargetTimeJoiner(nn.Module):
 	"""
