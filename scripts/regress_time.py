@@ -30,7 +30,7 @@ from lightning.pytorch.callbacks import ModelCheckpoint
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
 from dmbn.lit_trainer import LitDMBN
-from dmbn.modules.utils import TimeDistributed, reshape_padded_td, expand_time_indexes
+from dmbn.modules.utils import reshape_padded_td, expand_time_indexes
 import os
 from typing import Any
 

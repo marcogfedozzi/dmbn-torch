@@ -18,8 +18,8 @@ from dmbn.modules.net_components import (
 	FrameDecoder, FrameEncoder,
 	JointDecoder, JointEncoder,
 	TimeConcat, TimeAdd, TimeSub,
-	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder,
-	MultimodalHiddenRepresenter, Embedder
+	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder, FFNTimeEncoder,
+	MultimodalHiddenRepresenter
 )
 from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
 from dmbn.modules.pretrained_utils import PretrainedModelDispatcher
@@ -257,6 +257,8 @@ class DMBNOriginalHiddenFabricator():
 
 		if time_support == "discrete":
 			time_enc = PositionalTimeEncoder(hidden_size, **time_kwargs)
+		elif time_support == "ffn":
+			time_enc = FFNTimeEncoder(hidden_size, **time_kwargs)
 		else:
 			time_enc = ProjectorTimeEncoder(hidden_size, **time_kwargs)
 
