@@ -61,13 +61,11 @@ class Time(_ACT_):
 @dataclass
 class Augmentation:
     target_include_observation: bool = True
-    obs_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
-    tgt_sample_lim:     Tuple[int] = field(default_factory=lambda: (1,5))
-    sequence_length:    Optional[Dict[int, float]] = None #field(default_factory=lambda: {0: 1.0})
     image_transform:    str = "default" # (default, normed, augmix, random)
     ppc_transform:      str = "default" # (default, normed, noise)
     input_transform:    str = "default" # (default, stop)
     obs_tgt_splitter:   str = "random"  # (no_split, random, random-subsequence)
+    obs_tgt_splitter_kwargs: Dict[str, Any] = field(default_factory=lambda: {})
     time_augmentation:  str = "default" # (default, discrete, random_contraction)
     time_inserter:      str = "channel" # ('channel', 'context', 'context-reproject', 'none')
     time_representation: str = "absolute" # ('absolute', 'relative', 'dilated', 'random_shift')
@@ -110,7 +108,7 @@ class ImageSubnet:
 
 @dataclass
 class PPCSubnet:
-    name:       str | None      = 'ppc-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
+    name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int            = 1
@@ -176,7 +174,7 @@ class InstanceConfig:
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
 
-        assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet_kwargs.weights is not None), \
+        assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet.weights is not None), \
             "Using a pretrained image encoder with channel time encoding is not supported yet."
 
 cs = ConfigStore.instance()

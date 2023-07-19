@@ -1,9 +1,13 @@
-target_include_observation: True
-obs_sample_lim:     [1,5]
-tgt_sample_lim:     [5,5]
 image_transform:    default
 ppc_transform:      default
 input_transform:    default
-obs_tgt_splitter:   random
 time_augmentation:  default
 time_inserter:      channel
+
+obs_tgt_splitter_kwargs:
+  name: random
+  target_include_observation: True
+  obs_min_samples:     1
+  obs_max_samples:     5
+  tgt_min_samples:     5
+  tgt_max_samples:     5

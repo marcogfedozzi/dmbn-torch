@@ -67,7 +67,8 @@ class ActionClassifier(LightningModule):
 	def __init__(self, name,
 	      backbone: nn.ModuleDict, backbone_output_size, 
 		  contextualizer,
-		  variational_net=None, is_vm_deep=False, n_samples=-1):
+		  variational_net=None, is_vm_deep=False, n_samples=-1, 
+		  savepath=None):
 		super().__init__()
 		self.save_hyperparameters()
 
@@ -78,7 +79,7 @@ class ActionClassifier(LightningModule):
 		self.variational_net = variational_net
 		self.is_vm_deep = is_vm_deep
 		self.n_samples = n_samples
-
+		self.savepath = savepath
 
 		if is_vm_deep:
 			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
@@ -200,6 +201,8 @@ class ActionClassifier(LightningModule):
 			cm_ = v.compute().detach().cpu().numpy().astype(np.int32)
 
 			fig_ = create_confusion_matrix(cm_, f"ConfusionMatrix {k}")
+			if self.savepath is not None:
+				plt.savefig(os.path.join(self.savepath,f"confusion_matrix_{k}.png"))
 			# log the confusion matrix as an image
 			self.logger.experiment.add_figure(f"ConfusionMatrix {k}", fig_, self.current_epoch)
 
@@ -277,34 +280,38 @@ def main(cfg: InstanceConfig):
 		print_logger.info("Randomly initialized model (frozen)")
 		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 	else:
-		fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
+		try:
+			fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
+					#   model_kwargs=args.model, train_kwargs=args.train,
+					#   print_logger=print_logger, 
+					#   modalities=tuple(args.dataset.params.modality_names)
+					#)
+		except KeyError as e:
+			print("### Unable to load model directly from checkpoint, resorting to hybrid loading ###")
+			hparams = torch.load(MODEL_SAVE_DIR)['hyper_parameters']
+			hparams['model_kwargs']['image_subnet'] = args.model.image_subnet
+			hparams['model_kwargs']['ppc_subnet'] = args.model.ppc_subnet
+			fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR, 
+					    model_kwargs=hparams['model_kwargs'])
 
 	print_logger.info(f"Num samples: {args.model.variational_kwargs.valid_samples}")
-
-
-	#if 'vm' in args.model.name:
-	#	s_ = args.model.name.split('-')
-	#	for i in range(len(s_)):
-	#		if 'vm' in s_[i] and len(s_[i]) > 2:
-	#			n_samples=int(s_[i][2:])
-	#			s_[i] = 'vm'
-	#			break
-	#	args.model.name = '-'.join(s_)
 	
+	REGR_SAVE_PATH = to_absolute_path(f"results_a/{args.model.name}/{args.dataset.augmentation.obs_tgt_splitter_kwargs.get('type', 'random')}")
+	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
+
 	model = ActionClassifier(args.model.name, 
 		       fullmodel.model.encoders, 
 				fullmodel.model.emb_len_before_xnp,
 				fullmodel.model.hidden.contextualizer,
 				variational_net=fullmodel.training_variational_model if fullmodel.is_variational else None,
 				is_vm_deep=fullmodel.variational_kwargs.deep,
-				n_samples=args.model.variational_kwargs.valid_samples
+				n_samples=args.model.variational_kwargs.valid_samples,
+				savepath=REGR_SAVE_PATH,
 			)
 
-	REGR_SAVE_PATH = to_absolute_path(f'results_a/{model.name}')
-	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
 	callbacks=[
-			EarlyStopping(monitor='validation_loss', patience=10, mode='min'),
+			EarlyStopping(monitor='validation_loss', patience=5, mode='min'),
 			ModelCheckpoint(dirpath=REGR_SAVE_PATH,
 				filename=model.name+"_{epoch}",
 				monitor="validation_loss",

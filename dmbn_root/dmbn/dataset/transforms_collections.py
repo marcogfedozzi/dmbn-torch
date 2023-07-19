@@ -149,7 +149,7 @@ class TransformGetter():
 		image_type 				= self.augmentation["image_transform"]
 		ppc_type 				= self.augmentation["ppc_transform"]
 		input_transform_type 	= self.augmentation["input_transform"]
-		obs_tgt_split_type 		= self.augmentation["obs_tgt_splitter"]
+		obs_tgt_split_kwargs 	= self.augmentation["obs_tgt_splitter_kwargs"]
 		time_inserter_type 		= self.augmentation["time_inserter"]
 		time_aug_type			= self.augmentation["time_augmentation"]
 		time_repr_type			= self.augmentation["time_representation"]
@@ -230,28 +230,38 @@ class TransformGetter():
 		else:
 			raise ValueError(f"Unknown input transform type {input_transform_type}")
 	
-		if obs_tgt_split_type == "no_split":
+		if obs_tgt_split_kwargs['name'] == "no_split":
 			obs_tgt_splitter_t = NoSplitObsTgtSampler()
-		elif obs_tgt_split_type == "random" or \
-			 (obs_tgt_split_type == "random-subsequence" and stage == "test"):
+		elif obs_tgt_split_kwargs['name'] == "random" or \
+			 (obs_tgt_split_kwargs['name'] == "random-subsequence" and stage == "test"):
 			
 			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
-				target_include_obs 	= 	self.augmentation["target_include_observation"],
-				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
-				obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
-				tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
-				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
+				**obs_tgt_split_kwargs
+				#target_include_obs 	= 	self.augmentation["target_include_observation"],
+				#obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
+				#obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
+				#tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
+				#tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
 			)
-		elif obs_tgt_split_type == "random-subsequence":
+		elif obs_tgt_split_kwargs['name'] == "random-subsequence":
 			# NOTE: during test we sample from the full subsequence 
 			obs_tgt_splitter_t = RandomSequenceSample(
-				target_include_obs 	= 	self.augmentation["target_include_observation"],
-				obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
-				obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
-				tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
-				tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1],
-				sequence_length 	=	self.augmentation["sequence_length"]
+				**obs_tgt_split_kwargs
+
+				#target_include_obs 	= 	self.augmentation["target_include_observation"],
+				#obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
+				#obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
+				#tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
+				#tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1],
+				#sequence_length 	=	self.augmentation["sequence_length"]
 			)
+
+		elif obs_tgt_split_kwargs['name'] == "fixed":
+			obs_tgt_splitter_t = FixedExtremaSample(
+				**obs_tgt_split_kwargs
+			)
+
+
 		if time_inserter_type == "channel":
 			time_inserter_t = TimeAsChannelTransform(time_repr_type)
 		elif time_inserter_type in ("context","context-reproject", "none"):

@@ -1,5 +1,5 @@
 __all__ = [
-	   "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler", "RandomSequenceSample"
+	   "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler", "RandomSequenceSample", "FixedExtremaSample"
 	   ]
 
 import torch
@@ -123,6 +123,7 @@ class RandomSequenceSample():
 	    target_include_obs=False, sequence_length={0: 0.1}, 
 	    obs_min_samples=1, obs_max_samples=1,
 	    tgt_min_samples=-1, tgt_max_samples=-1,
+	    **kwargs
 		):
 
 		self.target_include_obs = target_include_obs
@@ -184,3 +185,44 @@ class RandomSequenceSample():
 			frac = [v for k, v in self.milestones.items() if k <= epoch][-1]
 
 			return int(sequence_length*frac)
+		
+class FixedExtremaSample():
+	"""A sampler that always returns the start frames as observations, with targets immediately after"""
+	def __init__(self,
+	    target_include_obs=False, 
+	    obs_min_samples=1, obs_max_samples=1,
+	    tgt_min_samples=-1, tgt_max_samples=-1,
+	    type="start", **kwargs
+		):
+		assert type in ('start', 'end', 'extrema'), "type must be one of 'start', 'end', 'extrema'"
+		self.type 				= type
+
+		self.target_include_obs = target_include_obs
+		self.obs_min_samples 	= obs_min_samples
+		self.tgt_min_samples 	= tgt_min_samples
+		self.obs_max_samples 	= obs_max_samples
+		self.tgt_max_samples 	= tgt_max_samples
+
+	def __call__(self, sequence: Tuple[List[torch.Tensor],List[torch.Tensor]], epoch=0) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
+		"""Select among the sequece"""
+
+		seq_len = int(sequence[0].shape[0])
+
+		num_obs = torch.randint(self.obs_min_samples, self.obs_max_samples+1, (1,)).item()
+		num_tgt = torch.randint(self.tgt_min_samples, self.tgt_max_samples+1, (1,)).item()
+
+		if self.type == "start":
+			idxs_o = torch.arange(num_obs)
+			idxs_t = torch.arange(num_obs,num_tgt+num_obs)
+		elif self.type == 'end':
+			idxs_o = torch.arange(-num_obs,0) + seq_len
+			idxs_t = torch.arange(-(num_tgt+num_obs),-num_obs) + seq_len
+		else:
+			idxs_o = torch.arange(num_obs)
+			idxs_t = torch.arange(-num_tgt,0) + seq_len
+
+
+		observation = list(mod_seq[idxs_o].detach().clone() for mod_seq in sequence)
+		target      = list(mod_seq[idxs_t].detach().clone() for mod_seq in sequence)
+
+		return observation, target, idxs_o, idxs_t

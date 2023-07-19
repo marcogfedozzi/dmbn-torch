@@ -123,7 +123,7 @@ def main(cfg: InstanceConfig):
 			args.train.checkpoints.log_embeddings, tb_logger)
 		)
 	
-	if args.dataset.augmentation.sequence_length is not None:
+	if args.dataset.augmentation.obs_tgt_splitter_kwargs.get('sequence_length', None) is not None:
 		print_logger.info(f"Using sequence length {args.dataset.augmentation.sequence_length} for training.")
 		callbacks.append(UpdateDatamoduleEpochCallback())
 

@@ -1,9 +1,14 @@
-target_include_observation: False
-obs_sample_lim:     [10,10]
-tgt_sample_lim:     [10,10]
 image_transform:    default
 ppc_transform:      default
 input_transform:    default
-obs_tgt_splitter:   random
 time_augmentation:  default
 time_inserter:      channel
+
+obs_tgt_splitter_kwargs:
+  name: fixed
+  type: start
+  target_include_observation: False
+  obs_min_samples:     10
+  obs_max_samples:     10
+  tgt_min_samples:     10
+  tgt_max_samples:     10
