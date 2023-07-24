@@ -10,7 +10,11 @@ from collections import OrderedDict
 from functools import partial
 
 # Model structure:
-from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
+from dmbn.modules import (
+	DMBNOriginalFrameFabricator, 
+	DMBNOriginalJointFabricator, 
+	DMBNOriginalHiddenFabricator, 
+	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
 class DMBN(nn.Module):
 	def __init__(self,
@@ -24,6 +28,7 @@ class DMBN(nn.Module):
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
+				 mmws_kwargs={},
 				 image_subnet={},
 				 ppc_subnet={},
 				 *args, **kwargs
@@ -53,6 +58,9 @@ class DMBN(nn.Module):
 												size=model_size, split_heads=split_head, 
 												ppc_subnet_kwargs=ppc_subnet,
 												embedding_kwargs=embedding_kwargs)()
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(mmws_kwargs, modality_names)()
+
+
 		self.verbose = verbose
 		self.register_buffer("counter", torch.as_tensor(0))
 		self.register_buffer("warmup", torch.as_tensor(warmup))
@@ -81,6 +89,8 @@ class DMBN(nn.Module):
 		
 		for mod, obs in observation.items():
 			hidden_modalities.append(self.encoders[mod](obs, obs_lens))
+		
+		hidden_modalities = self.mmw_sampler(hidden_modalities)
 
 		return hidden_modalities
 
@@ -153,6 +163,7 @@ class DMBN(nn.Module):
 	def warm(self):
 		"""Increase counter and unfreeze variance layers if warmed up"""
 		self.counter += 1
+		self.mmw_sampler.warm()
 		if self.hot and self.frozen:
 			self.unfreeze_variance_layers()
 	

@@ -2,6 +2,7 @@ __all__ = [
 	"DMBNOriginalFrameFabricator", 
 	"DMBNOriginalJointFabricator", 
 	"DMBNOriginalHiddenFabricator",
+	"MultimodalWeightSamplerFabricator",
 	"DMBNLoss"
 	]
 
@@ -19,7 +20,8 @@ from dmbn.modules.net_components import (
 	JointDecoder, JointEncoder,
 	TimeConcat, TimeAdd, TimeSub,
 	IdentityTimeEncoder, ProjectorTimeEncoder, PositionalTimeEncoder, FFNTimeEncoder,
-	MultimodalHiddenRepresenter
+	MultimodalHiddenRepresenter,
+	MultimodalConstantWeighter, MultimodalDirichletRandomWeighter,StepperMultimodalDirichletRandomWeighter
 )
 from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
 from dmbn.modules.pretrained_utils import PretrainedModelDispatcher
@@ -561,3 +563,25 @@ class DMBNLoss(nn.Module):
 			)   
 
 
+class MultimodalWeightSamplerFabricator():
+	def __init__(self, mmws_kwargs: dict, modality_names) -> None:
+		num_mods = len(modality_names)
+		if mmws_kwargs is None or mmws_kwargs == {}:
+			mmws_kwargs = {"type": "constant", "alpha": torch.ones(num_mods)}
+		elif isinstance(mmws_kwargs["alpha"], float):
+			mmws_kwargs["alpha"] = torch.ones(num_mods)*mmws_kwargs["alpha"] 
+
+		mmws_type = mmws_kwargs["type"]
+		self.mmws = None
+
+		if mmws_type == "constant":
+			self.mmws = MultimodalConstantWeighter(**mmws_kwargs)
+		elif mmws_type == "random":
+			self.mmws = MultimodalDirichletRandomWeighter(**mmws_kwargs)
+		elif mmws_type == "random-incremental":
+			self.mmws = StepperMultimodalDirichletRandomWeighter(**mmws_kwargs)
+		else:
+			raise ValueError(f"Unknown multimodal weight sampler type {mmws_type}")
+	
+	def __call__(self):
+		return self.mmws

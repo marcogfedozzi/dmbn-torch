@@ -4,7 +4,8 @@ __all__ = [
 	"FrameDecoder", "FrameEncoder",
 	"JointDecoder", "JointEncoder",
 	"MMWeightedAdder", "ConstantWeightGenerator", "MMAdder",
-	"TimeConcat", "TimeAdd", "TimeSub", "IdentityTimeEncoder", "ProjectorTimeEncoder", "PositionalTimeEncoder"
+	"TimeConcat", "TimeAdd", "TimeSub", "IdentityTimeEncoder", "ProjectorTimeEncoder", "PositionalTimeEncoder",
+	"MultimodalWeighter", "MultimodalConstantWeighter", "MultimodalDirichletRandomWeighter", "StepperMultimodalDirichletRandomWeighter",
 	]
 
 def __dir__():
@@ -15,7 +16,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 import abc
-from typing import Optional, List
+from typing import Any, Optional, List
 
 from collections import OrderedDict
 from functools import partial
@@ -590,3 +591,87 @@ class TargetTimeJoiner(nn.Module):
 		return self.time_joiner.get_output_size(self.time_encoder.get_output_size())
 
 ##### //////// #####
+
+
+class MultimodalWeighter(abc.ABC):
+	def __init__(self, **kwargs):
+		self.weights = None
+
+	def __call__(self, modalities) -> List[torch.Tensor]:
+		return [w.unsqueeze(-1).unsqueeze(-1).to(m.device)*m for w, m in zip(self.weights, modalities)]
+
+
+	def warm(self):
+		pass
+
+class MultimodalConstantWeighter(MultimodalWeighter):
+	def __init__(self, alpha, **kwargs):
+		super().__init__()
+		self.weights = torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0)
+
+class MultimodalDirichletRandomWeighter(MultimodalWeighter):
+	"""
+	Generates random weights for the weighted addition of hidden representations.
+
+	The weights follow a Dirichlet distribution with parameters alpha (aka, weights sum to 1).
+	"""
+
+	def __init__(self, alpha, **kwargs):
+		"""
+		alpha: the parameters of the Dirichlet distribution [k,].
+			alpha=1 is the uniform distribution on the simplex.
+			alpha<1 favors sparse weights.
+			alpha>1 favors dense weights (each close to 1/k).
+		"""
+		super().__init__()
+
+		self.generator = torch.distributions.dirichlet.Dirichlet(torch.as_tensor(alpha))
+	
+	def __call__(self, modalities) -> List[torch.Tensor]:
+		self.weights = self.generator.sample(modalities[0].shape[0:1]).T
+		return super().__call__(modalities)
+
+class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
+	"""
+	Generates random weights for the weighted addition of hidden representations.
+
+	The weights follow a Dirichlet distribution with parameters alpha (aka, weights sum to 1).
+	"""
+
+	def __init__(self, alpha, final_alpha, warmup, scale, **kwargs):
+		"""
+		final_alpha: the final parameters of the Dirichlet distribution [k,].
+			alpha=1 is the uniform distribution on the simplex.
+			alpha<1 favors sparse weights.
+			alpha>1 favors dense weights (each close to 1/k).
+		n_steps: the number of steps to reach the final_alpha starting from 1
+		"""
+
+		super().__init__()
+		self.final_alpha 	= torch.as_tensor(final_alpha)
+		self.alpha 			= torch.as_tensor(alpha)
+		self.n_steps 		= warmup
+		self.scale 			= scale
+
+		if self.scale == 'linear':
+			self.step_size 		= (self.final_alpha - self.alpha)/ self.n_steps
+		elif self.scale == 'log':
+			self.step_size 		= torch.pow(self.final_alpha/self.alpha, 1/self.n_steps)
+		
+		# TODO: write functions that update alpha depending on the scale without conditional checks every warmup call.
+
+	def warm(self):
+		"""Increase (or decrease) the alpha parameter of the Dirichlet distribution"""
+
+
+
+		self.alpha = torch.clamp(self.alpha+self.step_size, min=0.0, max=1e3)
+	
+	def __call__(self, modalities) -> List[torch.Tensor]:
+		# NOTE: it might not be pretty to use the 'naked' torch function,
+		# but this avoids the overhead of creating a new distribution at each step
+
+		self.weights = torch.stack([torch._sample_dirichlet(self.alpha) for _ in range(modalities[0].shape[0])]).T
+		return super().__call__(modalities)
+
+

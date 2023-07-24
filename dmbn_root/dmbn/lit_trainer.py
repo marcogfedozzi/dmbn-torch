@@ -242,6 +242,13 @@ class LitDMBN(pl.LightningModule):
 		self.step_data['train'] = batch
 		self.step_data['train'].update(p)
 
+		# DEBUG:
+
+		#self.logger.experiment.add_embedding(
+		#	mat=self.model.mmw_sampler.weights.expand,
+		#	global_step=self.trainer.global_step,
+		#	tag='mm_weights'
+		#)
 		return p
 	
 	def on_train_epoch_end(self) -> None:

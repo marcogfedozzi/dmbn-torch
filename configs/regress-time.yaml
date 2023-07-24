@@ -24,6 +24,8 @@ model:
     warmup: ${train.warmup}
   image_subnet_kwargs:
     _target_: config.ImageSubnet
+  mmws_kwargs:
+    _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
   
 train:

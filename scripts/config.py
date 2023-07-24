@@ -6,12 +6,11 @@ __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 ############################################
 
 from dataclasses import dataclass, field
-from typing import Dict, Tuple, Optional
+from typing import Dict, Tuple, Optional, List, Any
 import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import  DictConfig, MISSING
-from typing import Any
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -48,7 +47,7 @@ class NPF:
 @dataclass
 class Embedding(_ACT_):
   normed: bool = False
-  _target_: str = '__main__.Embedding'
+  _target_: str = 'config.Embedding'
 
 @dataclass
 class Time(_ACT_):
@@ -57,7 +56,16 @@ class Time(_ACT_):
   normed: bool = False
   invert_join: bool = False
   ffn_scale: float = 1.0
-  _target_: str = '__main__.Time'
+  _target_: str = 'config.Time'
+
+@dataclass
+class MultimodalWeightSampler():
+    type:           str         = "constant" # (constant, random, random-incremental)
+    alpha:          Any         = 1.0 # float or List[float]
+    final_alpha:    Any         = 1.0 # float or List[float]
+    warmup:         int         = 1000
+    scale:          str         = 'log' # (log, linear)
+    _target_:       str         = 'config.MultimodalWeightSampler'
 
 @dataclass
 class Augmentation:
@@ -70,7 +78,7 @@ class Augmentation:
     time_augmentation:  str = "default" # (default, discrete, random_contraction)
     time_inserter:      str = "channel" # ('channel', 'context', 'context-reproject', 'none')
     time_representation: str = "absolute" # ('absolute', 'relative', 'dilated', 'random_shift')
-    _target_:           str = '__main__.Augmentation'
+    _target_:           str = 'config.Augmentation'
     
 @dataclass
 class DatasetParams:
@@ -86,7 +94,7 @@ class DatasetParams:
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
     generate_variance:  Optional[bool]  = None
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
-    _target_:   str = '__main__.DatasetParams'
+    _target_:   str = 'config.DatasetParams'
 
 @dataclass
 class Variational:
@@ -96,7 +104,7 @@ class Variational:
     wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
     deep:       bool       = False
     valid_samples: int     = 100
-    _target_:   str        = '__main__.Variational'
+    _target_:   str        = 'config.Variational'
 
 @dataclass
 class ImageSubnet:
@@ -105,7 +113,7 @@ class ImageSubnet:
     unfreeze_from: str | None   = None # name of the first layer to unfreeze, if None freeze all, if 'all' unfreeze all
     warmup:     int             = 1000
     kwargs:     Dict[str, Any]  = field(default_factory=lambda: {})
-    _target_:   str             = '__main__.ImageSubnet'
+    _target_:   str             = 'config.ImageSubnet'
 
 @dataclass
 class PPCSubnet:
@@ -113,7 +121,7 @@ class PPCSubnet:
     type:       str | None      = 'fcn' # (fcn, transformer)    
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int            = 1
-    _target_:   str             = '__main__.PPCSubnet'
+    _target_:   str             = 'config.PPCSubnet'
 
 ########################
 
@@ -132,6 +140,7 @@ class Model:
     variational_kwargs:     Variational = field(default_factory=Variational)
     image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
     ppc_subnet:             PPCSubnet   = field(default_factory=PPCSubnet)
+    mmws_kwargs:            MultimodalWeightSampler = field(default_factory=MultimodalWeightSampler)
     merged_size: int = 1024
     split_head: bool = True
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
@@ -139,7 +148,7 @@ class Model:
 
 @dataclass
 class Training:
-    _target_: str = '__main__.Training'
+    _target_: str = 'config.Training'
     min_epochs: int = 0
     epochs: int = 10000
     warmup: int = 0
@@ -164,7 +173,7 @@ class Training:
 
 @dataclass
 class InstanceConfig:
-    _target_:   str         = '__main__.InstanceConfig'
+    _target_:   str         = 'config.InstanceConfig'
     train:      Training    = field(default_factory=Training)
     model:      Model       = field(default_factory=Model)
     dataset:    Dataset     = field(default_factory=Dataset)
