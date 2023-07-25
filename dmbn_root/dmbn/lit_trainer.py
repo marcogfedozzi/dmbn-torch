@@ -5,7 +5,8 @@ import lightning.pytorch as pl
 import logging
 from functools import partial
 
-from dmbn.modules.dmbn_modules import DMBNLoss
+from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
+from dmbn.modules.net_components import MultimodalWeighter
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
@@ -69,7 +70,9 @@ class LitDMBN(pl.LightningModule):
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
-	
+
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmws_kwargs, modalities)()
+
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step
 		for s in self.step_data.keys():
@@ -173,9 +176,13 @@ class LitDMBN(pl.LightningModule):
 
 		return e
 	
-	def forward(self, batch, variational_model, n_samples=1) -> Any:
+	def forward(self, batch, variational_model, n_samples=1, weighted=False) -> Any:
 		
 		e = self.model.encode(batch['observation'], batch['obs_lens'])
+		if weighted:
+			e = self.mmw_sampler(e)
+		else:
+			e = e.div(2.0)
 
 		self.context['time'] =  batch['obs_times']
 
@@ -222,7 +229,7 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat, pz = self.get_rand(self(batch, variational_model=self.training_variational_model), batch)
+		y_hat, pz = self.get_rand(self(batch, variational_model=self.training_variational_model, n_samples=1, weighted=True), batch)
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
 		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
@@ -233,22 +240,20 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			self.clip_gradients(opt, gradient_clip_val=self.train_kwargs.clip_grad, gradient_clip_algorithm="norm")
 			opt.step()
+		
+		self.logger.experiment.add_scalars('train_loss', {'nllloss': nllloss, 'kldivloss': kldivloss, 'loss': loss}, self.trainer.global_step)
 
-		self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
+		# self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		# self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
+		# self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
 		p = {'loss': loss,'y_hat': y_hat, 'pz': pz}
 		self.step_data['train'] = batch
 		self.step_data['train'].update(p)
 
-		# DEBUG:
+		self.logger.experiment.add_scalars('modality_weights', 	{k: w[0].item() for k, w in zip(self.model.modality_names, self.mmw_sampler.weights)}, 	self.trainer.global_step)
+		self.logger.experiment.add_scalars('modality_alpha', 	{k: a.item() for k, a in zip(self.model.modality_names, self.mmw_sampler.alpha)}, 		self.trainer.global_step)
 
-		#self.logger.experiment.add_embedding(
-		#	mat=self.model.mmw_sampler.weights.expand,
-		#	global_step=self.trainer.global_step,
-		#	tag='mm_weights'
-		#)
 		return p
 	
 	def on_train_epoch_end(self) -> None:
@@ -259,6 +264,7 @@ class LitDMBN(pl.LightningModule):
 			sched.step()
 	
 		self.model.warm()
+		self.mmw_sampler.warm()
 		# self.training_variational_model.warm()
 
 		try: self.criterion.step() # for warmup

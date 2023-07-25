@@ -72,7 +72,7 @@ class UncorrelatedObsTgtSampler():
 	an empty intersection.
 	"""
 
-	def __init__(self, target_include_obs=False, **kwargs):
+	def __init__(self, target_include_observation=False, **kwargs):
 		obs_kwargs, tgt_kwargs = {}, {}
 		for key, value in kwargs.items():
 			if "observation" in key or "obs" in key:
@@ -82,13 +82,13 @@ class UncorrelatedObsTgtSampler():
 		
 		self.observation_sampler    = RandomSetSample(**obs_kwargs)
 		self.target_sampler         = RandomSetSample(**tgt_kwargs)
-		self.target_include_obs 		= target_include_obs
+		self.target_include_observation 		= target_include_observation
 
 	def __call__(self, sequence: Tuple[List[torch.Tensor],List[torch.Tensor]], _) -> Tuple[List[torch.Tensor],List[torch.Tensor], torch.Tensor, torch.Tensor]:
 		observation, idxs_o = self.observation_sampler(sequence)
 		target     , idxs_t = self.target_sampler(sequence)
 		
-		if self.target_include_obs:
+		if self.target_include_observation:
 			idxs_o_to_add = torch.as_tensor(list(set(idxs_o.numpy()) - set(idxs_t.numpy())), dtype=torch.long)
 			idxs_t        = torch.cat((idxs_t, idxs_o_to_add), dim=0)
 			for i, mod in enumerate(sequence):
@@ -115,18 +115,18 @@ class RandomSequenceSample():
 	`sequence_length` of consecutive items. Of that list, between `obs_min_samples` and `obs_max_samples`
 	items are selected as observations and between `tgt_min_samples` and `tgt_max_samples` of
 	the rest are selected as targets
-	(or the two subsets are returned as target if `target_include_obs==True`).
+	(or the two subsets are returned as target if `target_include_observation==True`).
 	
 	The idea behind this sampler is to strentghen the temporal coherence of the observations 
 	"""
 	def __init__(self,
-	    target_include_obs=False, sequence_length={0: 0.1}, 
+	    target_include_observation=False, sequence_length={0: 0.1}, 
 	    obs_min_samples=1, obs_max_samples=1,
 	    tgt_min_samples=-1, tgt_max_samples=-1,
 	    **kwargs
 		):
 
-		self.target_include_obs = target_include_obs
+		self.target_include_observation = target_include_observation
 		self.sequence_length 	= self.SequenceLengthScheduler(sequence_length)
 		self.obs_min_samples 	= obs_min_samples
 		self.tgt_min_samples 	= tgt_min_samples
@@ -154,7 +154,7 @@ class RandomSequenceSample():
 		idxs_o = idxs_[:num_observations_]
 
 		# Select the target set
-		if self.target_include_obs:
+		if self.target_include_observation:
 			idxs_t = idxs_[:num_observations_+num_targets_]
 		else:
 			idxs_t = idxs_[num_observations_:num_observations_+num_targets_]
@@ -189,7 +189,7 @@ class RandomSequenceSample():
 class FixedExtremaSample():
 	"""A sampler that always returns the start frames as observations, with targets immediately after"""
 	def __init__(self,
-	    target_include_obs=False, 
+	    target_include_observation=False, 
 	    obs_min_samples=1, obs_max_samples=1,
 	    tgt_min_samples=-1, tgt_max_samples=-1,
 	    type="start", **kwargs
@@ -197,7 +197,7 @@ class FixedExtremaSample():
 		assert type in ('start', 'end', 'extrema'), "type must be one of 'start', 'end', 'extrema'"
 		self.type 				= type
 
-		self.target_include_obs = target_include_obs
+		self.target_include_observation = target_include_observation
 		self.obs_min_samples 	= obs_min_samples
 		self.tgt_min_samples 	= tgt_min_samples
 		self.obs_max_samples 	= obs_max_samples

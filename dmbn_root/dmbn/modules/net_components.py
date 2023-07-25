@@ -243,14 +243,14 @@ class MultimodalHiddenRepresenter(nn.Module):
 		self.npf = NPF_module
 		self.contextualizer = contextualizer
 		
-	def forward(self, modalities: List[torch.Tensor], batch_lens, times, target_batch_lens, context: Optional[dict] = None):
+	def forward(self, modalities: torch.Tensor, batch_lens, times, target_batch_lens, context: Optional[dict] = None):
 
 		# 4 (5) steps:
-
+		M, B, T, C = modalities.shape
 		# 1.    Concatenation: for each batch create a single sequence of hidden representations,
 		#       mixing the different modalities
 		#       (NOTE: the sequences are already padded in each batch to have the same len)
-		sequence = torch.cat(modalities, dim=1) # [batch, time_mod1+time_mod2, hidden_len]
+		sequence = modalities.permute(1,0,2,3).reshape(B, M*T, C) # [batch, time_mod1+time_mod2, hidden_len]
 		# 2.    Context: contextual information (e.g. time, action label) can be added to each
 		#       element in the sequence
 		sequence = self.contextualizer(sequence, context)
@@ -593,13 +593,18 @@ class TargetTimeJoiner(nn.Module):
 ##### //////// #####
 
 
-class MultimodalWeighter(abc.ABC):
+class MultimodalWeighter(abc.ABC, nn.Module):
 	def __init__(self, **kwargs):
+		super().__init__()
 		self.weights = None
+	
+	@abc.abstractmethod
+	def _set_weights_(self, modalities):
+		pass
 
-	def __call__(self, modalities) -> List[torch.Tensor]:
-		return [w.unsqueeze(-1).unsqueeze(-1).to(m.device)*m for w, m in zip(self.weights, modalities)]
-
+	def forward(self, modalities) -> List[torch.Tensor]:
+		self._set_weights_(modalities)
+		return self.weights[:,:,None,None]*modalities
 
 	def warm(self):
 		pass
@@ -608,6 +613,12 @@ class MultimodalConstantWeighter(MultimodalWeighter):
 	def __init__(self, alpha, **kwargs):
 		super().__init__()
 		self.weights = torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0)
+	
+	@property
+	def alpha(self): return self.weights
+
+	def _set_weights_(self, modalities):
+		pass
 
 class MultimodalDirichletRandomWeighter(MultimodalWeighter):
 	"""
@@ -625,11 +636,11 @@ class MultimodalDirichletRandomWeighter(MultimodalWeighter):
 		"""
 		super().__init__()
 
-		self.generator = torch.distributions.dirichlet.Dirichlet(torch.as_tensor(alpha))
+		self.register_buffer('alpha', torch.as_tensor(alpha))
+		self.generator = torch.distributions.dirichlet.Dirichlet(self.alpha)
 	
-	def __call__(self, modalities) -> List[torch.Tensor]:
-		self.weights = self.generator.sample(modalities[0].shape[0:1]).T
-		return super().__call__(modalities)
+	def _set_weights_(self, modalities) -> List[torch.Tensor]:
+		self.weights = self.generator.sample(modalities.shape[1:2]).T
 
 class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 	"""
@@ -649,29 +660,39 @@ class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 
 		super().__init__()
 		self.final_alpha 	= torch.as_tensor(final_alpha)
-		self.alpha 			= torch.as_tensor(alpha)
+		self.init_alpha 	= torch.as_tensor(alpha)
+		self.register_buffer('alpha', torch.as_tensor(alpha))
 		self.n_steps 		= warmup
 		self.scale 			= scale
+		self.c_ = 0
 
 		if self.scale == 'linear':
-			self.step_size 		= (self.final_alpha - self.alpha)/ self.n_steps
+			self.updater = self._LinUpdate_(self.alpha, self.final_alpha, self.n_steps)
 		elif self.scale == 'log':
-			self.step_size 		= torch.pow(self.final_alpha/self.alpha, 1/self.n_steps)
-		
-		# TODO: write functions that update alpha depending on the scale without conditional checks every warmup call.
+			self.updater = self._LogUpdate_(self.alpha, self.final_alpha, self.n_steps)
+
 
 	def warm(self):
 		"""Increase (or decrease) the alpha parameter of the Dirichlet distribution"""
-
-
-
-		self.alpha = torch.clamp(self.alpha+self.step_size, min=0.0, max=1e3)
+		if self.c_ < self.n_steps:
+			self.alpha = self.updater(self.alpha)
+			self.c_ += 1
 	
-	def __call__(self, modalities) -> List[torch.Tensor]:
+	def _set_weights_(self, modalities) -> List[torch.Tensor]:
 		# NOTE: it might not be pretty to use the 'naked' torch function,
 		# but this avoids the overhead of creating a new distribution at each step
+		self.weights = torch.stack([torch._sample_dirichlet(self.alpha) for _ in range(modalities.shape[1])]).T
 
-		self.weights = torch.stack([torch._sample_dirichlet(self.alpha) for _ in range(modalities[0].shape[0])]).T
-		return super().__call__(modalities)
-
-
+	class _LinUpdate_(nn.Module):
+		def __init__(self, alpha, final_alpha, n_steps):
+			super().__init__()
+			self.register_buffer('k', (final_alpha - alpha)/ n_steps)
+		def __call__(self, alpha):
+			return torch.clamp(alpha+self.k, min=0.0, max=1e3)
+		
+	class _LogUpdate_(nn.Module):
+		def __init__(self, alpha, final_alpha, n_steps):
+			super().__init__()
+			self.register_buffer('k', torch.pow(final_alpha/alpha, 1/n_steps))
+		def __call__(self, alpha):
+			return torch.clamp(alpha*self.k, min=1e-5, max=1e5)

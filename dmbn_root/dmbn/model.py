@@ -58,7 +58,6 @@ class DMBN(nn.Module):
 												size=model_size, split_heads=split_head, 
 												ppc_subnet_kwargs=ppc_subnet,
 												embedding_kwargs=embedding_kwargs)()
-		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(mmws_kwargs, modality_names)()
 
 
 		self.verbose = verbose
@@ -84,15 +83,22 @@ class DMBN(nn.Module):
 		if not self.hot: self.freeze_variance_layers()
 	
 	def encode(self, observation, obs_lens):
-		"""Encode each modality individually"""
+		"""
+		Encode each modality individually
+		
+		return shape [M, B, T, D]
+		M: num of modalities
+		B: batch size
+		T: time length
+		D: embedding size
+		"""
+
 		hidden_modalities = []
 		
 		for mod, obs in observation.items():
 			hidden_modalities.append(self.encoders[mod](obs, obs_lens))
 		
-		hidden_modalities = self.mmw_sampler(hidden_modalities)
-
-		return hidden_modalities
+		return torch.stack(hidden_modalities, dim=0)
 
 	def decode(self, hidden_target_repr, tgt_lens):
 		"""Decode from a multimodal encoding to the unimodal signals"""
@@ -163,7 +169,6 @@ class DMBN(nn.Module):
 	def warm(self):
 		"""Increase counter and unfreeze variance layers if warmed up"""
 		self.counter += 1
-		self.mmw_sampler.warm()
 		if self.hot and self.frozen:
 			self.unfreeze_variance_layers()
 	
