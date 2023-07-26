@@ -176,7 +176,8 @@ class ShallowInferenceVM(InferenceVM):
 		super().__init__(capacity, emb_len, input_channels, projector, beta, batch_first)
 	
 	def _prepare_input_(self, e, _):
-		return torch.cat(e, dim=1)
+		M, B, T, C = e.shape
+		return e.permute(1,0,2,3).reshape(B, M*T, C)
 
 	
 class NullVM(GenericVM, Warmer):
