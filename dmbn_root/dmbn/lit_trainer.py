@@ -189,7 +189,7 @@ class LitDMBN(pl.LightningModule):
 		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
 
 		# (optional) Variational information addition
-		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
+		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens']) # TODO: adapt this to use tgt or obs depending on the net
 		pz 	= variational_model(e_t, batch['tgt_lens'])
 		z 	= variational_model.sample(pz, n_samples)
 		for i in range(n_samples):
@@ -242,10 +242,6 @@ class LitDMBN(pl.LightningModule):
 			opt.step()
 		
 		self.logger.experiment.add_scalars('train_loss', {'nllloss': nllloss, 'kldivloss': kldivloss, 'loss': loss}, self.trainer.global_step)
-
-		# self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		# self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		# self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
 
 		p = {'loss': loss,'y_hat': y_hat, 'pz': pz}
 		self.step_data['train'] = batch
