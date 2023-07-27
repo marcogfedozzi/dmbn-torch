@@ -97,14 +97,16 @@ class DatasetParams:
     _target_:   str = 'config.DatasetParams'
 
 @dataclass
-class Variational:
-    beta:     float | None = None # 1e-4
-    capacity:   int | None = None # 8
-    warmup:     int        = 0
-    wait:       int        = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
-    deep:       bool       = False
-    valid_samples: int     = 100
-    _target_:   str        = 'config.Variational'
+class VariationalSubnet:
+    beta:     float | None      = None # 1e-4
+    capacity:   int | None      = None # 8
+    warmup:     int             = 0
+    wait:       int             = 0 # the number of epochs to wait before starting teh training (var net is essentialy frozen until `wait` epochs are reached`)
+    deep:       bool            = False
+    valid_samples: int          = 100
+    informed_prior: bool        = False
+    share_net_post_prior: bool  = False
+    _target_:   str        = 'config.VariationalSubnet'
 
 @dataclass
 class ImageSubnet:
@@ -137,7 +139,7 @@ class Model:
     npf_kwargs:             NPF         = field(default_factory=NPF)
     time_kwargs:            Time        = field(default_factory=Time)
     embedding_kwargs:       Embedding   = field(default_factory=Embedding)
-    variational_kwargs:     Variational = field(default_factory=Variational)
+    variational_subnet:     VariationalSubnet = field(default_factory=VariationalSubnet)
     image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
     ppc_subnet:             PPCSubnet   = field(default_factory=PPCSubnet)
     mmws_kwargs:            MultimodalWeightSampler = field(default_factory=MultimodalWeightSampler)
@@ -180,7 +182,8 @@ class InstanceConfig:
 
     def __post_init__(self):
         # If has variational path do not generate variance
-        self.dataset.params.generate_variance = self.model.variational_kwargs.beta is None
+        self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
+        self.model.split_head = self.dataset.params.generate_variance
         
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"

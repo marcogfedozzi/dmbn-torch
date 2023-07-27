@@ -1,4 +1,4 @@
-__all__ = ["FixedVM", "InferenceVM", "NullVM", "get_variational_models"]
+__all__ = ["VMEnsamble"]
 
 def __dir__():
 	return __all__
@@ -22,6 +22,8 @@ class GenericVM(ABC, nn.Module):
 	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True) -> None:
 		super().__init__()
 		#self.capacity = capacity
+		capacity = torch.tensor([]) if capacity is None else capacity
+		beta = torch.tensor([]) if beta is None else beta
 		self.register_buffer('capacity', torch.as_tensor(capacity)) # the dimensionality of the variational part, represents the capacity of the net
 
 		#self.beta = beta
@@ -187,14 +189,14 @@ class NullVM(GenericVM, Warmer):
 		
 		self.projector = projector
 	
-	def forward(self, _, __) -> torch.Tensor:
-		return torch.empty(0,0)
+	def forward(self, e, __) -> torch.Tensor:
+		return torch.empty((0,0),device=self.projector.parameters().__next__().device)
 	def sample(self, _, n_samples=1):
-		return torch.empty(0,n_samples,0)
+		return torch.empty((0,n_samples,0),device=self.projector.parameters().__next__().device)
 	def project(self, h, _):
 		return self.projector(h)
 	def loss(self, pz):
-		return torch.as_tensor(0.0)
+		return torch.as_tensor(0.0,device=self.projector.parameters().__next__().device)
 	def warm(self):
 		pass
 
@@ -264,15 +266,29 @@ class VMEnsamble(GenericVM):
 				projector_sizes: Tuple[int, int],
 				beta: float=1e-4, deep=False,
 				batch_first=True,
-				informed_prior=False) -> None:
+				informed_prior=False,
+				share_net_post_prior=False,
+				valid_samples=1,
+				wait=0, warmup=0,
+				**kwargs) -> None:
+		"""
+		- informed_prior: if informed_prior is True, the prior learns to generate predictions to match the posterior,
+		by only receiving the observed elements as input [1].
+		- share_net_post_prior: if True, the posterior and the prior share the same network, otherwise they share only
+		the architecture, but not the weights (iff informed_prior is True, otherwise they are different networks, see above)
+
+		---
 		
-		self.posterior = None
-		self.prior = None
+		[1] Denton, Emily, and Rob Fergus. "Stochastic video generation with a learned prior." 
+			International conference on machine learning. PMLR, 2018.
+		"""
+
+		self.valid_samples = valid_samples
+		self.wait = wait
+		self.warmup = warmup
 		
 		if beta == None:
 			projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
-			net = NullVM(-1, -1, projector, batch_first=batch_first)
-			self.posterior, self.prior = net, net
 		else:
 			projector = nn.Sequential(
 				nn.Linear(
@@ -282,19 +298,45 @@ class VMEnsamble(GenericVM):
 				nn.ReLU()
 			)
 		
-		super().__init__(capacity, emb_len, None, beta, batch_first)
+		super().__init__(capacity, emb_len, projector, beta, batch_first)
 
-		XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
-		XValidation = XInferenceVM if informed_prior else FixedVM
+
+		if beta is None:
+			net = NullVM(-1, -1, projector, batch_first=batch_first)
+			_posterior, _prior = net, net
+			self._loss_fn = {"posterior": lambda _,__,capacity,beta: torch.as_tensor(0), "prior": lambda _,__,capacity,beta: torch.as_tensor(0)}
+		else:
+			XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
+			_posterior = XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
+			self._loss_fn 	= {"posterior": KL_bi_loss if informed_prior else KL_uni_loss, "prior": KL_uni_loss}
+			
+			if informed_prior:
+				if share_net_post_prior:
+					_prior = _posterior
+				else:
+					_prior = XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
+			else: 
+				_prior = FixedVM
 		
+		self.model = nn.ModuleDict(
+			{	
+				"posterior": 	_posterior,
+    			"prior": 		_prior
+			}
+		)
 
-		self.posterior 	= XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
-		self.prior		= XValidation( capacity, emb_len, projector, beta, batch_first, input_channels)
-		self.loss_fn 	= partial(KL_bi_loss if informed_prior else KL_uni_loss, capacity=capacity, beta=beta)
-	
-		self.p_dict	= {"train": self.posterior, "validation": self.prior, "test": self.prior}
 
-		self.pinput_dict = {"train": None, "validation": None, "test": None}
+		self.state2mode	= {
+			"train": 		"posterior", 
+			"validate": 	"prior", 
+			"test": 		"prior",
+			"predict": 		"prior",
+			"sanity_check": "prior"
+		}
+
+		self.pinput_dict = {"posterior": None, "prior": None}
+
+		self.pz = {"posterior": None, "prior": None}
 
 		# function to get the input for the posterior/prior:
 		# (encoded_obs, observation, target, tgt_lens, encode_fn)
@@ -314,15 +356,13 @@ class VMEnsamble(GenericVM):
 		if beta is None:
 			# No variational net, return the encoded observations
 			for k in self.pinput_dict.keys():
-				self.pinput_dict[k] = lambda h_obs, _, __, ___, ____ : (h_obs, -1)
+				self.pinput_dict[k] = lambda h_obs, _, __, ___, ____, _____ : (h_obs, -1)
 		elif deep:
-			self.pinput_dict["train"] =  lambda _, __, ___, tgt, tgt_lens, _____ : (list(tgt.values()), tgt_lens)
-			self.pinput_dict["validation"] = lambda _, obs, obs_lens, __, ___, ____ : (list(obs.values(), obs_lens))
-			self.pinput_dict["test"] = self.pinput_dict["validation"]
+			self.pinput_dict["posterior"] =  lambda _, __, ___, tgt, tgt_lens, _____ : (list(tgt.values()), tgt_lens)
+			self.pinput_dict["prior"] = lambda _, obs, obs_lens, __, ___, ____ : (list(obs.values(), obs_lens))
 		else:
-			self.pinput_dict["train"] = lambda _, __, ___, tgt, tgt_lens, enc_fn : (_encode_targets_(tgt, tgt_lens, enc_fn), tgt_lens)
-			self.pinput_dict["validation"] = lambda h_obs, _, obs_lens, ___, ____, _____ : (h_obs, obs_lens)
-			self.pinput_dict["test"] = self.pinput_dict["validation"]
+			self.pinput_dict["posterior"] = lambda _, __, ___, tgt, tgt_lens, enc_fn : (_encode_targets_(tgt, tgt_lens, enc_fn), tgt_lens)
+			self.pinput_dict["prior"] = lambda h_obs, _, obs_lens, ___, ____, _____ : (h_obs, obs_lens)
 		
 
 	def forward(self, 
@@ -331,91 +371,79 @@ class VMEnsamble(GenericVM):
 	     target, tgt_lens,
 	     encoder_fn,
 		 state="train") -> torch.Tensor:
-		"""Returns the distribution generated with the given input"""
-		# e shape [batch, time1+time2, emb_len]
-		# shape [batch, 1, 2*capacity]
+		"""
+		Returns the distribution generated with the given input.
+
+		Both posterior and prior are generated, but only the one 
+		corresponding to the given state is returned.
+		 - e shape [batch, time1+time2, emb_len]
+		 - shape [batch, 1, 2*capacity]
+		"""
+
+		_keys = ["posterior", "prior"] if state=="train" else ["prior",] # avoid posterior computation at validation/test time
+
+		for mode in _keys:
+			h, lens = self.pinput_dict[mode](e, observation, obs_lens, target, tgt_lens, encoder_fn)
+			self.pz[mode] = self.model[mode].forward(h, lens)
 		
-		h, lens = self.pinput_dict[state](e, observation, obs_lens, target, tgt_lens, encoder_fn)
-		
-		return self.p_dict[state].forward(h, lens)
+		return self.pz[self.state2mode[state]]
 
+	def sample(self, n_samples=None, state="train") -> torch.Tensor:
+		"""
+		Sample from the posterior at training time, from the prior at validation and test time
+		NOTE: sample only once for every batch, to have coherent reconstructions
+		return shape [batch, n_samples, capacity]
+		"""
 
+		n_samples = self.valid_samples if n_samples is None else n_samples
 
-	def sample(self, pz, n_samples=1, state="train"):
-		"""NOTE: sample only once for every batch, to have coherent reconstructions"""
-		# shape [batch, 1, capacity]
-		self.p_dict[state].sample(pz, n_samples)
+		mode = self.state2mode[state]
+		return self.model[mode].sample(self.pz[mode], n_samples)
 
 	def project(self, h, z, state="train"):
 		"""Projects into higher dimension for decoding"""
 		# shape [batch, time, projector_sizes[1]]
-		return self.p_dict[state].project(h, z)
 
-	def loss(self, pz):
-		pass
+		mode = self.state2mode[state]
+		
+		return self.model[mode].project(h, z)
 
+	def loss(self, state="train"):
+		"""
+		Returns KL_{div}(Posterior || Prior)
+		"""
 
+		# NOTE: if train return KL_div between posterior and prior;
+		# if validation return either the same(although the target should not be visible)
+		# or just the kldiv between the prior and the standard normal
 
-
-def  get_variational_models(capacity, emb_len,
-			  	input_channels: Tuple[torch.Tensor],
-				projector_sizes: Tuple[int, int],
-				beta: float=1e-4, deep=False,
-				batch_first=True,
-				informed_prior=False):
-	"""
-	returns:
-		- inference net (posterior)
-		- validation net (prior)
-		- kl_div_loss
-	
-	"""
-
-	if beta == None:
-		projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
-		net = NullVM(-1, -1, projector, batch_first=batch_first)
-		return net, net
-
-	projector = nn.Sequential(
-		nn.Linear(
-			in_features	=projector_sizes[0]+capacity, 
-			out_features=projector_sizes[1]
-		), 
-		nn.ReLU()
-	) # shared by the two nets
-
-	XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
-	XValidation = XInferenceVM if informed_prior else FixedVM
-
-	inference_net 	= XInferenceVM(capacity, emb_len, input_channels, projector, beta, batch_first)
-	validation_net 	= XValidation(capacity, emb_len, projector, beta, batch_first)
-
-	kldiv_loss_fn = KL_bi_loss if informed_prior else KL_uni_loss
-	kl_div_loss = partial(kldiv_loss_fn, capacity=capacity, beta=beta)
-
-	return inference_net, validation_net, kldiv_loss_fn
-	#return WarmupWrapperVM(warmup, validation_net, inference_net), validation_net
+		return self._loss_fn[self.state2mode[state]](
+			self.pz["posterior"], self.pz["prior"],
+			capacity=self.capacity, beta=self.beta
+		)
 
 def KL_uni_loss(pz_post, _, capacity, beta):
 	"""Simplified KL Divergence Loss between a unitary normal distribution and a non-unitary one"""
 	
-	mu = pz_post[:,:,:capacity]
-	logvar = pz_post[:,:,capacity:]
+	mu = pz_post[:,:capacity]
+	logvar = pz_post[:,capacity:]
 
 	return 0.5 * beta * torch.sum(logvar.exp() - logvar - 1 + mu.pow(2))
 
 def KL_bi_loss(pz_post, pz_pre, capacity, beta):
 	"""KL Divergence Loss between two non-unitary normal distributions"""
 
-	mu_post 	= pz_post[:,:,:capacity]
-	logvar_post = pz_post[:,:,capacity:]
+	mu_post 	= pz_post[:,:capacity]
+	logvar_post = pz_post[:,capacity:]
 
-	mu_pre 		= pz_pre[:,:,:capacity]
-	logvar_pre 	= pz_pre[:,:,capacity:]
+	mu_pre 		= pz_pre[:,:capacity]
+	logvar_pre 	= pz_pre[:,capacity:]
+
+	_log_post_m_pre = logvar_post - logvar_pre
 
 	return 0.5 * beta * torch.sum(
-		  logvar_post - logvar_pre
-		+ (mu_post - mu_pre).pow(2) / logvar_post.exp() 
-		+ logvar_pre.exp()/logvar_post.exp()
+		- _log_post_m_pre
+		+ (mu_pre - mu_post).pow(2) / logvar_pre.exp() 
+		+ _log_post_m_pre.exp()
 		- 1 
 	)

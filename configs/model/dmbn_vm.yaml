@@ -5,6 +5,5 @@ npf_kwargs:
   name: CNP
 time_kwargs:
   time_encoding: channel
-variational_kwargs:
-  beta: 1e-2
-  capacity: 10
+  
+variational_subnet: small

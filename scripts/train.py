@@ -97,7 +97,7 @@ def main(cfg: InstanceConfig):
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
-			EarlyStopping(monitor="valid_loss", mode="min", patience=10),
+			EarlyStopping(monitor="valid_loss/loss", mode="min", patience=10),
 #			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
@@ -106,13 +106,13 @@ def main(cfg: InstanceConfig):
 				dirpath=MODEL_SAVE_DIR,
 				filename=model.name+"_ep{epoch}",
 		   		every_n_epochs=args.train.checkpoints.save,
-				monitor="valid_loss",
+				monitor="valid_loss/loss",
 				save_last=True,
 				save_top_k=-1
 			)
 		)
 	
-	if 	args.model.variational_kwargs.beta is not None \
+	if 	args.model.variational_subnet.beta is not None \
 		and \
 		args.train.checkpoints.get('log_embeddings', None) is not None \
 		and \
@@ -132,10 +132,11 @@ def main(cfg: InstanceConfig):
 		min_epochs=max(
 			args.train.min_epochs,
 			args.train.lr_slow_start+args.train.warmup,
-			args.model.variational_kwargs.wait+args.model.variational_kwargs.warmup
+			args.model.variational_subnet.wait+args.model.variational_subnet.warmup
 		),
 		max_epochs=args.train.epochs,
 		logger=tb_logger,
+		num_sanity_val_steps=0
 		#profiler="simple"
 	)
 

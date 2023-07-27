@@ -19,7 +19,7 @@ import abc
 from typing import Any, Optional, List
 
 from collections import OrderedDict
-from functools import partial
+from functools import partial, cached_property
 
 from dmbn.modules.utils import TimeDistributed, LayerMultiHeadGenerator, DATA_TYPE_
 import math
@@ -611,11 +611,12 @@ class MultimodalWeighter(abc.ABC, nn.Module):
 
 class MultimodalConstantWeighter(MultimodalWeighter):
 	def __init__(self, alpha, **kwargs):
-		super().__init__()
-		self.weights = torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0)
-	
+		nn.Module.__init__(self)
+
+		self.register_buffer('alpha', torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0).unsqueeze(1))
+
 	@property
-	def alpha(self): return self.weights
+	def weights(self): return self.alpha
 
 	def _set_weights_(self, modalities):
 		pass
@@ -661,10 +662,11 @@ class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 		super().__init__()
 		self.final_alpha 	= torch.as_tensor(final_alpha)
 		self.init_alpha 	= torch.as_tensor(alpha)
-		self.register_buffer('alpha', torch.as_tensor(alpha))
 		self.n_steps 		= warmup
 		self.scale 			= scale
-		self.c_ = 0
+		self.c_ 			= 0
+
+		self.register_buffer('alpha', torch.as_tensor(alpha))
 
 		if self.scale == 'linear':
 			self.updater = self._LinUpdate_(self.alpha, self.final_alpha, self.n_steps)
