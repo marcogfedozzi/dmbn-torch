@@ -1,0 +1,5 @@
+type: constant
+alpha: 1.0
+final_alpha: null
+warmup: 0
+scale: null

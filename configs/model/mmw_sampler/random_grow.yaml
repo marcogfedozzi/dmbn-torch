@@ -1,0 +1,7 @@
+# Goes from dirac delta to 0.5-0.5 distibution of weighs
+
+type: random-incremental
+alpha: 0.001
+final_alpha: 1000
+warmup: 1000
+scale: log

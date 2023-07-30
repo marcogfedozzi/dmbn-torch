@@ -5,6 +5,7 @@ defaults:
   - model/image_subnet: default
   - model/ppc_subnet:   default
   - model/variational_subnet: default
+  - model/mmw_sampler: default
   - override hydra/help: train_help
   - _self_
 
@@ -21,7 +22,7 @@ model:
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
-  mmws_kwargs:
+  mmw_sampler:
     _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
   

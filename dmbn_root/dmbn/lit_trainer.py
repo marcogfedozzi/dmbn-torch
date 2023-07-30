@@ -59,7 +59,7 @@ class LitDMBN(pl.LightningModule):
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
 
-		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmws_kwargs, modalities)()
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, modalities)()
 
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step

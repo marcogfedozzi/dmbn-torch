@@ -63,8 +63,8 @@ class MultimodalWeightSampler():
     type:           str         = "constant" # (constant, random, random-incremental)
     alpha:          Any         = 1.0 # float or List[float]
     final_alpha:    Any         = 1.0 # float or List[float]
-    warmup:         int         = 1000
-    scale:          str         = 'log' # (log, linear)
+    warmup:         int | None  = 1000
+    scale:          str | None  = 'log' # (log, linear)
     _target_:       str         = 'config.MultimodalWeightSampler'
 
 @dataclass
