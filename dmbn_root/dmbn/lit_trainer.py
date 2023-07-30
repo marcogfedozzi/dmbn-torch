@@ -148,7 +148,9 @@ class LitDMBN(pl.LightningModule):
 
 		return opts, scheds
 	
-	def forward(self, batch, n_samples=None, weighted=False) -> Any:
+	def forward(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+
+		if state is None: state = self.trainer.state.stage
 		
 		e = self.model.encode(batch['observation'], batch['obs_lens'])
 		if weighted:
@@ -162,16 +164,16 @@ class LitDMBN(pl.LightningModule):
 
 		# (optional) Variational information addition
 		pz = self.variational_net.forward(
-			h, 
+			e, 
 			batch['observation'], batch['obs_lens'], 
 			batch['target'], batch['tgt_lens'],
 			self.model.encode,
-			self.trainer.state.stage
+			state
 		)
 
-		z 	= self.variational_net.sample(n_samples, self.trainer.state.stage)
+		z = self.variational_net.sample(n_samples, state)
 		for zi in z.permute(1,0,2):
-			hz 	= self.variational_net.project(h, zi.unsqueeze(1), self.trainer.state.stage)
+			hz 	= self.variational_net.project(h, zi.unsqueeze(1), state)
 			yield self.model.decode(hz, batch['tgt_lens'])
 	
 	
@@ -196,7 +198,7 @@ class LitDMBN(pl.LightningModule):
 
 		return self._get_bw_(iter_out, batch, lambda x, y: x > y)
 	
-	def get_rand(self, iter_out, batch):
+	def get_rand(self, iter_out, batch=None):
 		"""Return a random prediction from the multiple samples of the variational model"""
 		return next(iter_out)
 

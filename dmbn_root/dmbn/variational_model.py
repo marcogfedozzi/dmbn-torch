@@ -123,9 +123,7 @@ class InferenceVM(GenericVM, ABC):
 
 		e_mean = e.masked_fill(~mask, torch.nan).nanmean(dim=1, keepdim=True)
 
-		pz = self.net(e_mean)
-
-		return pz
+		return self.net(e_mean)
 
 
 class DeepInferenceVM(InferenceVM):
@@ -200,54 +198,6 @@ class NullVM(GenericVM, Warmer):
 	def warm(self):
 		pass
 
-# NOTE: the following class is not used anymore, but it's kept for future reference
-# since the warmup is taken care entirely by the lr scheduler
-class WarmupWrapperVM(GenericVM, Warmer):
-	"""
-	A wrapper class that return the validation model (no training params beside the projector)
-	while still cold (below `warmup` epochs) and the inference model (with learned posterior)
-	afterwards.
-	"""
-
-	def __init__(self, warmup: int, cold_net: GenericVM, hot_net: GenericVM):
-		nn.Module.__init__(self)
-
-
-		self.warmup = warmup
-		self.register_buffer('counter', torch.as_tensor(0, dtype=torch.int64))
-
-		self.nets = nn.ModuleDict({'cold': cold_net, 'hot': hot_net})
-	
-	@property
-	def temperature(self):
-		return 'hot' if self.counter >= self.warmup else 'cold'
-	
-	def warm(self):
-		self.counter += 1
-	
-	def forward(self, e: List[Tensor], batch_len) -> Tensor:
-		return self.nets[self.temperature].forward(e, batch_len)
-	def sample(self, pz, n_samples=1):
-		return self.nets[self.temperature].sample(pz, n_samples)
-	def project(self, h, z):
-		return self.nets[self.temperature].project(h, z)
-	def loss(self, pz):
-		return self.nets[self.temperature].loss(pz)
-	
-
-# NOTE: the following class is not used anymore, but it's kept for future reference
-# class WarmupInferenceVM(InferenceVM, Warmer):
-# 	
-# 	def _init_cold_linear_layer_(self):
-# 		"""init the self.net last linear layer so that it outputs a tensor with 0 as the first half and 1 for the rest"""
-# 		nn.init.zeros_(self.net[-1].weight.data)
-# 		nn.init.zeros_(self.net[-1].bias.data)
-# 	
-# 	def _init_hot_linear_layer_(self):
-# 		nn.init.normal_(self.net[-1].weight.data, mean=0.0, std=0.1)
-# 		nn.init.uniform_(self.net[-1].bias.data, a=-0.1, 	b=0.1)
-		
-
 ###################
 
 class VMEnsamble(GenericVM):
@@ -270,6 +220,7 @@ class VMEnsamble(GenericVM):
 				share_net_post_prior=False,
 				valid_samples=1,
 				wait=0, warmup=0,
+				regularize_posterior=False,
 				**kwargs) -> None:
 		"""
 		- informed_prior: if informed_prior is True, the prior learns to generate predictions to match the posterior,
@@ -286,6 +237,8 @@ class VMEnsamble(GenericVM):
 		self.valid_samples = valid_samples
 		self.wait = wait
 		self.warmup = warmup
+		self.informed_prior = informed_prior
+		self.share_net_post_prior = share_net_post_prior
 		
 		if beta == None:
 			projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
@@ -301,6 +254,7 @@ class VMEnsamble(GenericVM):
 		super().__init__(capacity, emb_len, projector, beta, batch_first)
 
 
+
 		if beta is None:
 			net = NullVM(-1, -1, projector, batch_first=batch_first)
 			_posterior, _prior = net, net
@@ -308,7 +262,16 @@ class VMEnsamble(GenericVM):
 		else:
 			XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
 			_posterior = XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
-			self._loss_fn 	= {"posterior": KL_bi_loss if informed_prior else KL_uni_loss, "prior": KL_uni_loss}
+			self._loss_fn 	= {}
+			if informed_prior:
+				if regularize_posterior:
+					self._loss_fn["posterior"] = KL_bi_reg_loss
+				else:
+					self._loss_fn["posterior"] = KL_bi_loss
+			else:
+				self._loss_fn["posterior"] = KL_uni_loss
+			
+			self._loss_fn["prior"] = KL_uni_loss
 			
 			if informed_prior:
 				if share_net_post_prior:
@@ -325,7 +288,6 @@ class VMEnsamble(GenericVM):
 			}
 		)
 
-
 		self.state2mode	= {
 			"train": 		"posterior", 
 			"validate": 	"prior", 
@@ -336,7 +298,8 @@ class VMEnsamble(GenericVM):
 
 		self.pinput_dict = {"posterior": None, "prior": None}
 
-		self.pz = {"posterior": None, "prior": None}
+		self.pz = {"posterior": torch.cat([torch.zeros((1,1,capacity)), torch.ones((1,1,capacity))], dim=-1), 
+	     				"prior": 			torch.cat([torch.zeros((1,1,capacity)), torch.ones((1,1,capacity))], dim=-1)}
 
 		# function to get the input for the posterior/prior:
 		# (encoded_obs, observation, target, tgt_lens, encode_fn)
@@ -376,7 +339,7 @@ class VMEnsamble(GenericVM):
 
 		Both posterior and prior are generated, but only the one 
 		corresponding to the given state is returned.
-		 - e shape [batch, time1+time2, emb_len]
+		 - e shape [modality, batch, time1+time2, emb_len]
 		 - shape [batch, 1, 2*capacity]
 		"""
 
@@ -418,7 +381,7 @@ class VMEnsamble(GenericVM):
 		# or just the kldiv between the prior and the standard normal
 
 		return self._loss_fn[self.state2mode[state]](
-			self.pz["posterior"], self.pz["prior"],
+			self.pz["posterior"].squeeze(1), self.pz["prior"].squeeze(1),
 			capacity=self.capacity, beta=self.beta
 		)
 
@@ -447,3 +410,6 @@ def KL_bi_loss(pz_post, pz_pre, capacity, beta):
 		+ _log_post_m_pre.exp()
 		- 1 
 	)
+
+def KL_bi_reg_loss(pz_post, pz_pre, capacity, beta):
+	return KL_bi_loss(pz_post, pz_pre, capacity, beta) + KL_uni_loss(pz_post, None, capacity, beta/100)

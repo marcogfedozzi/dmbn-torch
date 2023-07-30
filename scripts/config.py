@@ -106,6 +106,7 @@ class VariationalSubnet:
     valid_samples: int          = 100
     informed_prior: bool        = False
     share_net_post_prior: bool  = False
+    regularize_posterior: bool  = False
     _target_:   str        = 'config.VariationalSubnet'
 
 @dataclass
@@ -142,7 +143,7 @@ class Model:
     variational_subnet:     VariationalSubnet = field(default_factory=VariationalSubnet)
     image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
     ppc_subnet:             PPCSubnet   = field(default_factory=PPCSubnet)
-    mmws_kwargs:            MultimodalWeightSampler = field(default_factory=MultimodalWeightSampler)
+    mmw_sampler:            MultimodalWeightSampler = field(default_factory=MultimodalWeightSampler)
     merged_size: int = 1024
     split_head: bool = True
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())

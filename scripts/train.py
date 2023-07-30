@@ -140,8 +140,6 @@ def main(cfg: InstanceConfig):
 		#profiler="simple"
 	)
 
-		
-
 	if args.train.load:
 		ckpt_path = os.path.join(MODEL_SAVE_DIR, "last.ckpt")
 	else:

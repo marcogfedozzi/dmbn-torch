@@ -375,6 +375,10 @@ class WrapMSELoss(nn.MSELoss):
 	def forward(self, input: Tensor, target: Tensor, _) -> Tensor:
 		return super().forward(input, target)
 	
+class WrapL1Loss(nn.L1Loss):
+	def forward(self, input: Tensor, target: Tensor, _) -> Tensor:
+		return super().forward(input, target)
+	
 class WrapLPIPSLoss(nn.Module):
 	def __init__(self, beta):
 		"""
@@ -537,6 +541,10 @@ class DMBNLoss(nn.Module):
 		elif criterion_type=="perceptualloss": 					
 			c_ = WrapLPIPSLoss(beta=self.beta)
 			d_ = WrapMSELoss(reduction="none")
+			self.get_t = self._get_ot_
+		elif criterion_type=="perceptualloss-l1": 					
+			c_ = WrapLPIPSLoss(beta=self.beta)
+			d_ = WrapL1Loss(reduction="none")
 			self.get_t = self._get_ot_
 
 		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
