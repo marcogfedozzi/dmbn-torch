@@ -1,0 +1,6 @@
+beta: 1e-2
+capacity: 64
+warmup: 1000
+wait: 500
+deep: False
+valid_samples: 100

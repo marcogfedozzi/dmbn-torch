@@ -10,7 +10,11 @@ from collections import OrderedDict
 from functools import partial
 
 # Model structure:
-from dmbn.modules import DMBNOriginalFrameFabricator, DMBNOriginalJointFabricator, DMBNOriginalHiddenFabricator
+from dmbn.modules import (
+	DMBNOriginalFrameFabricator, 
+	DMBNOriginalJointFabricator, 
+	DMBNOriginalHiddenFabricator, 
+	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
 class DMBN(nn.Module):
 	def __init__(self,
@@ -24,6 +28,7 @@ class DMBN(nn.Module):
 				 npf_kwargs={},
 				 time_kwargs={},
 				 embedding_kwargs={},
+				 mmws_kwargs={},
 				 image_subnet={},
 				 ppc_subnet={},
 				 *args, **kwargs
@@ -53,6 +58,8 @@ class DMBN(nn.Module):
 												size=model_size, split_heads=split_head, 
 												ppc_subnet_kwargs=ppc_subnet,
 												embedding_kwargs=embedding_kwargs)()
+
+
 		self.verbose = verbose
 		self.register_buffer("counter", torch.as_tensor(0))
 		self.register_buffer("warmup", torch.as_tensor(warmup))
@@ -76,13 +83,22 @@ class DMBN(nn.Module):
 		if not self.hot: self.freeze_variance_layers()
 	
 	def encode(self, observation, obs_lens):
-		"""Encode each modality individually"""
+		"""
+		Encode each modality individually
+		
+		return shape [M, B, T, D]
+		M: num of modalities
+		B: batch size
+		T: time length
+		D: embedding size
+		"""
+
 		hidden_modalities = []
 		
 		for mod, obs in observation.items():
 			hidden_modalities.append(self.encoders[mod](obs, obs_lens))
-
-		return hidden_modalities
+		
+		return torch.stack(hidden_modalities, dim=0)
 
 	def decode(self, hidden_target_repr, tgt_lens):
 		"""Decode from a multimodal encoding to the unimodal signals"""

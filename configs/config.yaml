@@ -4,11 +4,15 @@ defaults:
   - train: short
   - model/image_subnet: default
   - model/ppc_subnet:   default
+  - model/variational_subnet: default
+  - model/mmw_sampler: default
   - override hydra/help: train_help
   - _self_
 
 # Notice how the time_kwargs of the net depend on the data augmentation
 model:
+  variational_subnet:
+    _target_: config.VariationalSubnet
   image_subnet:
     _target_: config.ImageSubnet
   ppc_subnet:
@@ -18,9 +22,8 @@ model:
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
-  variational_kwargs:
-    _target_: config.Variational
-    warmup: ${train.warmup}
+  mmw_sampler:
+    _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
   
 train:

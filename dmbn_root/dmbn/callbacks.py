@@ -169,57 +169,49 @@ class LogEmbeddingCallback(StoreEpochCallback):
 		# TODO: multiple 'z' values could be sampled from pz and logged
 
 		out_imgs_list_ 	= []
-		mat_list_d_ 	= []
-		# mat_list_s_ 	= []
+		mat_list_post_ 	= []
+		mat_list_pre_ 	= []
 		labels_list_ 	= []
 
 		for out in self.epoch_data[step]: # for is slow, but necessary given the different sizes of each time sequence
 			time_lens_ = out['tgt_lens']
 
 			tgt_times_, ind = torch.sort(out['tgt_times'].cpu(), dim=1, descending=True)
-			#print(f"#####\n{ind=}{tgt_times_=}\n#####")
 
 			out_imgs_ 	= out['target']['frame'][:,:].cpu()
-			#print(f"#####\n{out_imgs_[:,:,3,0,0]=}\n#####")
 
 			out_imgs_ 	= out_imgs_.view(-1, *list(out_imgs_.shape[2:]))
 			indexes_ 	= torch.arange(0, time_lens_.shape[0])*max(time_lens_)+ind[:,0]
-			#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
-
-			#print(f"#####\n{indexes_=}\n#####")
 
 			out_imgs_list_.append(torch.index_select(
 					out_imgs_, 0, indexes_
 				).squeeze(1))
 			
-			mat_list_d_.append(out['pz'].squeeze(1))
-			#mat_list_s_.append(out['z'].squeeze(1))
+			mat_list_post_.append(out['pz_post'].squeeze(1))
+			mat_list_pre_.append(out['pz_pre'].squeeze(1))
 
 			labels_list_+=out['label'].tolist()
 			
 		metadata	= labels_list_
-		mat_d 		= torch.cat(mat_list_d_)
-		#mat_s 		= torch.cat(mat_list_s_)
+		mat_post 	= torch.cat(mat_list_post_)
+		mat_pre 	= torch.cat(mat_list_pre_)
 		label_img 	= torch.cat(out_imgs_list_)[:,:3]
 		
-		#print(f"#####\n{out_imgs_[:,3,0,0]=}\n#####")
-	
-		#print(f"####\n{output[-1]['target']['frame'].shape=}{out_imgs_.shape=}{output[-1]['tgt_lens']=}\n####")
 
 		self.logger.add_embedding(
-			mat=mat_d,
+			mat=mat_post,
 			metadata=metadata,
 			label_img=label_img,
 			global_step=epoch,
-			tag='latent-distribution'
+			tag='latent-distribution-post'
 		)
-		# self.logger.add_embedding(
-		# 	mat=mat_s,
-		# 	metadata=metadata,
-		# 	label_img=label_img,
-		# 	global_step=epoch,
-		# 	tag='latent-sample'
-		# )
+		self.logger.add_embedding(
+			mat=mat_pre,
+			metadata=metadata,
+			label_img=label_img,
+			global_step=epoch,
+			tag='latent-distribution-pre'
+		)
 
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
 		self._func_('train', trainer.current_epoch, None)

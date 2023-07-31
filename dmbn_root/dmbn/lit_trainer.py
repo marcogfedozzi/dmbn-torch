@@ -5,11 +5,12 @@ import lightning.pytorch as pl
 import logging
 from functools import partial
 
-from dmbn.modules.dmbn_modules import DMBNLoss
+from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
+from dmbn.modules.net_components import MultimodalWeighter
 from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 from dmbn import DMBN
-from dmbn.variational_model import get_variational_models
+from dmbn.variational_model import VMEnsamble
 import abc
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
@@ -19,7 +20,6 @@ class LitDMBN(pl.LightningModule):
 		super().__init__()
 		self.save_hyperparameters()
 		self.train_kwargs = train_kwargs
-		self.variational_kwargs = model_kwargs.variational_kwargs
 		self.print_logger = print_logger
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
@@ -29,26 +29,15 @@ class LitDMBN(pl.LightningModule):
 
 		self.is_attentive = model_kwargs.npf_kwargs.name == 'AttnCNP'
 		self.time_as_channel = model_kwargs.time_kwargs.time_encoding == 'channel'
-		self.is_variational = model_kwargs.variational_kwargs.beta != None
-		self.vm_valid_samples = model_kwargs.variational_kwargs.get('valid_samples', 1)
+		self.is_variational = model_kwargs.variational_subnet.beta != None
 
-
-		self.training_variational_model, self.validation_variational_model = get_variational_models(
-			model_kwargs.variational_kwargs.capacity,
-			self.model.emb_len_before_xnp,
-			(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
-			(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
-			beta=model_kwargs.variational_kwargs.beta,
-			deep=model_kwargs.variational_kwargs.deep,
-			warmup=self.variational_kwargs.warmup
+		self.variational_net = VMEnsamble(
+			emb_len=self.model.emb_len_before_xnp,
+			input_channels=(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
+			projector_sizes=(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
+			batch_first=True,
+			**model_kwargs.variational_subnet
 		)
-
-		if model_kwargs.variational_kwargs.beta == None:
-			self.get_vm_input = lambda h_obs, _, __: h_obs
-		elif model_kwargs.variational_kwargs.deep==False:
-			self.get_vm_input = self._get_variational_input_
-		else:
-			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
 
 		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
 
@@ -69,7 +58,9 @@ class LitDMBN(pl.LightningModule):
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
 		)
-	
+
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, modalities)()
+
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step
 		for s in self.step_data.keys():
@@ -77,7 +68,7 @@ class LitDMBN(pl.LightningModule):
 
 		self.automatic_optimization = False
 
-		self.print_logger.debug(f"#############\n{model}\n#############\n{self.training_variational_model}\n#############")
+		self.print_logger.debug(f"#############\n{model}\n#############\n{self.variational_net}\n#############")
 
 		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
 
@@ -124,15 +115,15 @@ class LitDMBN(pl.LightningModule):
 			)
 			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
 			
-		variational_optimizer = torch.optim.Adam(self.training_variational_model.parameters(), lr=1e-3, weight_decay=1e-3)
+		variational_optimizer = torch.optim.Adam(self.variational_net.parameters(), lr=1e-3, weight_decay=1e-3)
 
 		# Variational Net scheduler:
 		# - constant at 0 until `wait` epochs
 		# - grows from zero to `lr` in warmup epochs
 		# - decays exponantially afterwards
 
-		wt_ = self.variational_kwargs.wait
-		wm_ = self.variational_kwargs.warmup
+		wt_ = self.variational_net.wait
+		wm_ = self.variational_net.warmup
 		variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
 			[
 				torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
@@ -156,51 +147,47 @@ class LitDMBN(pl.LightningModule):
 			scheds.append(backbone_lr_scheduler)
 
 		return opts, scheds
-
-	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
-		"""
-		Note that the variational inference model should take as input the *target*
-		sequence, in order to have a correct estimation of the posterior distribution
-		of the latent variable.
-		
-		See: 	Denton, Emily, and Rob Fergus. "Stochastic video generation with a learned prior." 
-					International conference on machine learning. PMLR, 2018.
-		"""
-
-		# TODO: if target includes observations do not pass them through the net twice
-		with torch.no_grad(): # DO NOT train encoder on targets
-			e = self.model.encode(tgt, tgt_lens)
-
-		return e
 	
-	def forward(self, batch, variational_model, n_samples=1) -> Any:
+	def forward(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+
+		if state is None: state = self.trainer.state.stage
 		
 		e = self.model.encode(batch['observation'], batch['obs_lens'])
+		if weighted:
+			e = self.mmw_sampler(e)
+		else:
+			e = e.div(2.0)
 
 		self.context['time'] =  batch['obs_times']
 
 		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
 
 		# (optional) Variational information addition
-		e_t = self.get_vm_input(e, batch['target'], batch['tgt_lens'])
-		pz 	= variational_model(e_t, batch['tgt_lens'])
-		z 	= variational_model.sample(pz, n_samples)
-		for i in range(n_samples):
-			hz 	= variational_model.project(h, z[:,i].unsqueeze(1))
-			yield self.model.decode(hz, batch['tgt_lens']), pz
+		pz = self.variational_net.forward(
+			e, 
+			batch['observation'], batch['obs_lens'], 
+			batch['target'], batch['tgt_lens'],
+			self.model.encode,
+			state
+		)
+
+		z = self.variational_net.sample(n_samples, state)
+		for zi in z.permute(1,0,2):
+			hz 	= self.variational_net.project(h, zi.unsqueeze(1), state)
+			yield self.model.decode(hz, batch['tgt_lens'])
 	
 	
 	def _get_bw_(self, iter_out, batch, compare_fn):
 		out_y_hat = None
 		curr_loss = float('inf')
 
-		for y_hat, pz in iter_out:
-			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) + self.validation_variational_model.loss(pz)
+		for y_hat in iter_out:
+			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
 
 			if compare_fn(loss, curr_loss):
 				curr_loss = loss
 				out_y_hat = y_hat
-		return out_y_hat, pz, curr_loss
+		return out_y_hat, curr_loss
 	
 	def get_best(self, iter_out, batch):
 		"""Return the best prediction from the multiple samples of the variational model during validation"""
@@ -211,7 +198,7 @@ class LitDMBN(pl.LightningModule):
 
 		return self._get_bw_(iter_out, batch, lambda x, y: x > y)
 	
-	def get_rand(self, iter_out, batch):
+	def get_rand(self, iter_out, batch=None):
 		"""Return a random prediction from the multiple samples of the variational model"""
 		return next(iter_out)
 
@@ -222,25 +209,31 @@ class LitDMBN(pl.LightningModule):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat, pz = self.get_rand(self(batch, variational_model=self.training_variational_model), batch)
+		y_hat = self.get_rand(self(batch, weighted=True), batch)
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
 		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
-		kldivloss = self.training_variational_model.loss(pz)
+		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
 		self.manual_backward(loss)
 		for opt in opts:
 			self.clip_gradients(opt, gradient_clip_val=self.train_kwargs.clip_grad, gradient_clip_algorithm="norm")
 			opt.step()
+		
+		self.logger.experiment.add_scalars('train_loss', {'nllloss': nllloss, 'kldivloss': kldivloss, 'loss': loss}, self.trainer.global_step)
 
-		self.log("train_nllloss_loss", 	nllloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		self.log("train_klvdiv_loss", 	kldivloss, 	on_step=False, on_epoch=True, prog_bar=False, logger=True)
-		self.log("train_loss", 			loss, 		on_step=False, on_epoch=True, prog_bar=True,  logger=True)
-
-		p = {'loss': loss,'y_hat': y_hat, 'pz': pz}
+		p = {
+			'loss': loss,'y_hat': y_hat, 
+			'pz_post': self.variational_net.pz['posterior'], 
+			'pz_pre': self.variational_net.pz['prior']
+			}
+		
 		self.step_data['train'] = batch
 		self.step_data['train'].update(p)
+
+		self.logger.experiment.add_scalars('modality_weights', 	{k: w[0].item() for k, w in zip(self.model.modality_names, self.mmw_sampler.weights)}, 	self.trainer.global_step)
+		self.logger.experiment.add_scalars('modality_alpha', 	{k: a.item() for k, a in zip(self.model.modality_names, self.mmw_sampler.alpha)}, 		self.trainer.global_step)
 
 		return p
 	
@@ -252,6 +245,7 @@ class LitDMBN(pl.LightningModule):
 			sched.step()
 	
 		self.model.warm()
+		self.mmw_sampler.warm()
 		# self.training_variational_model.warm()
 
 		try: self.criterion.step() # for warmup
@@ -263,10 +257,13 @@ class LitDMBN(pl.LightningModule):
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, _, loss = self.get_best(self(batch, variational_model=self.validation_variational_model, n_samples=self.vm_valid_samples), batch)
+		y_hat, nllloss = self.get_best(self(batch), batch)
+		kldivloss = self.variational_net.loss(self.trainer.state.stage)
+		loss = nllloss + kldivloss
 
-		self.log("valid_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
+		self.logger.experiment.add_scalars('valid_loss', {'nllloss': nllloss, 'kldivloss': kldivloss, 'loss': loss}, self.trainer.global_step)
 
+		self.log("valid_loss/loss", loss, on_step=False, on_epoch=True, prog_bar=False, logger=False)
 		p = {'loss': loss,'y_hat': y_hat}
 		self.step_data['validation'] = batch
 		self.step_data['validation'].update(p)
@@ -276,12 +273,15 @@ class LitDMBN(pl.LightningModule):
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 
-		y_hat, pz, loss = self.get_best(self(batch, variational_model=self.validation_variational_model, n_samples=self.vm_valid_samples), batch)
+		y_hat, nllloss = self.get_best(self(batch), batch)
+		kldivloss = self.variational_net.loss(self.trainer.state.stage)
+		loss = nllloss + kldivloss
 
+		self.log_dict({"test_loss/loss": loss, 'test_loss/nllloss': nllloss, 'test_loss/kldivloss': kldivloss,}, on_step=False, on_epoch=True, prog_bar=False, logger=True)
 
-		self.log("test_loss", loss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
-
-		p = {'loss': loss,'y_hat': y_hat, 'pz': pz}
+		p = {'loss': loss,'y_hat': y_hat,
+			'pz_post': self.variational_net.pz['posterior'], 
+			'pz_pre': self.variational_net.pz['prior']}
 		self.step_data['test'] = batch
 		self.step_data['test'].update(p)
 

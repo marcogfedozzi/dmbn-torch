@@ -1,0 +1,6 @@
+beta: null
+capacity: -1
+warmup: 0
+wait: 0
+deep: False
+valid_samples: 1

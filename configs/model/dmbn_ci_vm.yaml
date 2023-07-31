@@ -6,6 +6,5 @@ npf_kwargs:
 time_kwargs:
   time_encoding: context
   invert_join: True
-variational_kwargs:
-  beta: 1e-2
-  capacity: 10
+  
+variational_subnet: small

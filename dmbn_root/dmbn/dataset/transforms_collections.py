@@ -237,23 +237,11 @@ class TransformGetter():
 			
 			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
 				**obs_tgt_split_kwargs
-				#target_include_obs 	= 	self.augmentation["target_include_observation"],
-				#obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
-				#obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
-				#tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
-				#tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1]
 			)
 		elif obs_tgt_split_kwargs['name'] == "random-subsequence":
 			# NOTE: during test we sample from the full subsequence 
 			obs_tgt_splitter_t = RandomSequenceSample(
 				**obs_tgt_split_kwargs
-
-				#target_include_obs 	= 	self.augmentation["target_include_observation"],
-				#obs_min_samples 	=	self.augmentation["obs_sample_lim"][0], 
-				#obs_max_samples 	=	self.augmentation["obs_sample_lim"][1],
-				#tgt_min_samples 	=	self.augmentation["tgt_sample_lim"][0], 
-				#tgt_max_samples 	=	self.augmentation["tgt_sample_lim"][1],
-				#sequence_length 	=	self.augmentation["sequence_length"]
 			)
 
 		elif obs_tgt_split_kwargs['name'] == "fixed":
