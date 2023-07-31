@@ -11,6 +11,9 @@ import torch.nn as nn
 import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import  DictConfig, MISSING
+from dmbn import LitDMBN, LitAE
+
+from functools import partial
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -136,6 +139,7 @@ class Dataset:
 
 @dataclass
 class Model:
+    type:                   Any         = field(default_factory=partial(LitDMBN)) # (LitDMBN, LitAE)
     name:                   str         = "dmbn"
     npf_kwargs:             NPF         = field(default_factory=NPF)
     time_kwargs:            Time        = field(default_factory=Time)
@@ -154,6 +158,7 @@ class Training:
     _target_: str = 'config.Training'
     min_epochs: int = 0
     epochs: int = 10000
+    wait: int = 0
     warmup: int = 0
     checkpoints: Dict[str, Optional[int]] = field(default_factory=lambda: {})
     lr_cycle: int | None = None

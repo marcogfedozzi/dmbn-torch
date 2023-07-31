@@ -1,0 +1,42 @@
+defaults:
+  - dataset: dmbn
+  - model: dmbn
+  - train: short
+  - model/image_subnet: default
+  - model/ppc_subnet:   default
+  - model/variational_subnet: default
+  - model/mmw_sampler: default
+  - override hydra/help: train_help
+  - override dataset/augmentation: autoenc
+  - _self_
+
+# Notice how the time_kwargs of the net depend on the data augmentation
+model:
+  type: dmbn.LitAE
+  variational_subnet:
+    _target_: config.VariationalSubnet
+  image_subnet:
+    _target_: config.ImageSubnet
+  ppc_subnet:
+    _target_: config.PPCSubnet
+  time_kwargs:
+    _target_: config.Time
+    time_support:   ${dataset.augmentation.time_augmentation}
+  embedding_kwargs:
+    _target_: config.Embedding
+  mmw_sampler:
+    _target_: config.MultimodalWeightSampler
+  modality_names: ${dataset.params.modality_names}
+  
+train:
+  _target_: config.Training
+
+dataset:
+  augmentation:
+    _target_: config.Augmentation
+    time_inserter: ${model.time_kwargs.time_encoding}
+  params:
+    _target_: config.DatasetParams
+    generate_variance: ${model.split_head}
+
+_target_: config.InstanceConfig

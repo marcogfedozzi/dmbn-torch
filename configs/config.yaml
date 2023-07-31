@@ -11,6 +11,7 @@ defaults:
 
 # Notice how the time_kwargs of the net depend on the data augmentation
 model:
+  type: dmbn.LitDMBN
   variational_subnet:
     _target_: config.VariationalSubnet
   image_subnet:

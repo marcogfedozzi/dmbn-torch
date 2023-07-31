@@ -48,7 +48,8 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 	      		split_heads=False, 
 				image_subnet_kwargs={}, 
 				embedding_kwargs={}, 
-				backbone_layers_dict={}
+				backbone_layers_dict={},
+				**kwargs
 	):
 		
 		name 	= image_subnet_kwargs['name']
@@ -175,7 +176,8 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		joint_size, output_joint_size, embedding_size, merged_size, size="large", 
 		split_heads=False,
 		ppc_subnet_kwargs={},
-		embedding_kwargs={}):
+		embedding_kwargs={},
+		**kwargs):
 
 		name = ppc_subnet_kwargs['name']
 

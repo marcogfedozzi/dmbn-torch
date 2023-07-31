@@ -14,6 +14,7 @@ from lightning import Fabric
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
 from dmbn.lit_trainer import LitDMBN
+from dmbn.lit_AE import LitAE
 from dmbn.callbacks import PlotCallback, LogEmbeddingCallback, UpdateDatamoduleEpochCallback
 
 import logging
@@ -92,13 +93,14 @@ def main(cfg: InstanceConfig):
 
 	# Model
 
-	model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
+	#model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
+	LITMODEL = args.model.type
+	model = LITMODEL(args, print_logger)
 
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="valid_loss/loss", mode="min", patience=10),
-#			StochasticWeightAveraging(swa_lrs=1e-2) # currently not supported for multiple optimizers/schedulers
 		]
 
 	if not args.train.no_save:

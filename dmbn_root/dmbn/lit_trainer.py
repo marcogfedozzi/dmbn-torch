@@ -16,11 +16,15 @@ import abc
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
 class LitDMBN(pl.LightningModule):
-	def __init__(self, model_kwargs, train_kwargs, print_logger, modalities=('frame', 'joint')) -> None:
+	def __init__(self, args, print_logger=None) -> None:
 		super().__init__()
 		self.save_hyperparameters()
-		self.train_kwargs = train_kwargs
-		self.print_logger = print_logger
+		model_kwargs = args.model_kwargs
+		train_kwargs = args.train_kwargs
+
+		modalities = args.dataset.params.modalities
+
+		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
 		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
 		self.name = self.model.name

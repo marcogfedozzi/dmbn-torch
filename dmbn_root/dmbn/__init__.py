@@ -11,3 +11,4 @@ from .metrics import *
 from .lit_trainer import *
 from .callbacks import *
 from .variational_model import *
+from .lit_AE import *

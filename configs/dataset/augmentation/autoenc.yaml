@@ -1,0 +1,14 @@
+image_transform:    blur
+ppc_transform:      noise
+input_transform:    default
+time_augmentation:  default
+time_inserter:      context-reproject
+
+
+obs_tgt_splitter_kwargs:
+  name: random
+  target_include_observation: False
+  obs_min_samples:     10
+  obs_max_samples:     10
+  tgt_min_samples:     0
+  tgt_max_samples:     0
