@@ -7,63 +7,68 @@ from functools import partial
 
 from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
 from dmbn.modules.net_components import MultimodalWeighter
-from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
-from dmbn.modules import reshape_padded_td, expand_time_indexes
-from dmbn import DMBN
 from dmbn.variational_model import VMEnsamble
-import abc
+
+# Model structure:
+from dmbn.model import IMeanVarianceEstimator
+from dmbn.modules import (
+	DMBNOriginalFrameFabricator, 
+	DMBNOriginalJointFabricator, 
+	DMBNOriginalHiddenFabricator, 
+	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
-class LitDMBN(pl.LightningModule):
+class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def __init__(self, args, print_logger=None) -> None:
 		super().__init__()
-		self.save_hyperparameters()
-		model_kwargs = args.model_kwargs
-		train_kwargs = args.train_kwargs
 
-		modalities = args.dataset.params.modalities
+		self.save_hyperparameters()
+		model_kwargs = args.model
+		self.train_kwargs = args.train
+
+
+		self.name = args.model.name
+		self.modality_names = args.model.modality_names
+		self.image_subnet_kwargs = args.model.image_subnet
+
+		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
+									       		**model_kwargs,
+												backbone_layers_dict=self.backbone_layers)()
+		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
+									       		**model_kwargs)()
+		
+		self.hidden, self.projector_in_features = DMBNOriginalHiddenFabricator(
+										"hidden", 
+										hidden_size=model_kwargs.embedding_size, output_size=model_kwargs.merged_size, 
+										npf_kwargs=model_kwargs.npf_kwargs, time_kwargs=model_kwargs.time_kwargs)()
+		
+		self.emb_len_before_xnp = model_kwargs.embedding_size
+		self.emb_len_after_xnp 	= self.projector_in_features
+		self.emb_len_before_decoding = model_kwargs.merged_size
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
-		self.model = model = DMBN(**model_kwargs, warmup=train_kwargs.warmup)
-		self.name = self.model.name
-
-		has_var = model_kwargs.split_head
+		self.has_variance = model_kwargs.split_head
 
 		self.is_attentive = model_kwargs.npf_kwargs.name == 'AttnCNP'
 		self.time_as_channel = model_kwargs.time_kwargs.time_encoding == 'channel'
 		self.is_variational = model_kwargs.variational_subnet.beta != None
 
 		self.variational_net = VMEnsamble(
-			emb_len=self.model.emb_len_before_xnp,
+			emb_len=self.emb_len_before_xnp,
 			input_channels=(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
-			projector_sizes=(self.model.emb_len_after_xnp, self.model.emb_len_before_decoding),
+			projector_sizes=(self.emb_len_after_xnp, self.emb_len_before_decoding),
 			batch_first=True,
 			**model_kwargs.variational_subnet
 		)
 
-		#self.print_logger.debug(f"#############\n{self.training_variational_model}\n#############")
-
-		if IS_PYTORCH_2:
-			if self.train_kwargs.compile:
-				self.print_logger.debug(f"Attempting to compile model as pytorch version is {torch.__version__}")
-				try:
-					self.model = torch.compile(self.model, backend='eager', mode='reduce-overhead')
-					torch._dynamo.config.log_level=logging.ERROR
-					#torch._dynamo.config.verbose=True
-					# https://pytorch.org/docs/master/compile/troubleshooting.html#torchdynamo-errors
-				except AttributeError as e:
-					self.print_logger.debug(f"Unable to compile the model, will fall back to eager execution. {e}")
-				else:
-					self.print_logger.debug("Model successfuly compiled")
-
 		self.criterion = DMBNLoss(
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
-			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=modalities
+			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
 		)
 
-		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, modalities)()
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()
 
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step
@@ -72,91 +77,123 @@ class LitDMBN(pl.LightningModule):
 
 		self.automatic_optimization = False
 
-		self.print_logger.debug(f"#############\n{model}\n#############\n{self.variational_net}\n#############")
+		self.varlayers_wait 	= self.train_kwargs.wait
+		self.varlayers_warmup 	= self.train_kwargs.warmup
 
-		self.print_logger.info(f"Model warmup status: {'HOT' if model.hot else 'COLD'}")
-
+		self.init_variance_layers(self.has_variance)
 
 	def configure_optimizers(self) -> Any:
 
-		has_var = self.model.variance_layers != {}
-
+		base_params 	= (p for m in self.base_layers.values() 		for p in m.parameters())
+		mu_params 		= (p for m in self.mean_layers.values() 		for p in m.parameters())
+		psvar_params 	= (p for m in self.variance_layers.values() 	for p in m.parameters())
+		
 		pgroups_ = [
-			{'params': (p for m in self.model.base_layers.values() for p in m.parameters())},
-			{'params': (p for m in self.model.mean_layers.values() for p in m.parameters())},
+			{'params': base_params},
+			{'params': mu_params},
 		]
 		trisched_low_ 	= [1e-3, 1e-2]
 		trisched_high_ 	= [1e-3, 1e-4]
 
-		if has_var:
-			pgroups_.append({'params': (p for m in self.model.variance_layers.values() for p in m.parameters()), 
-				'lr': 1e-9 if IS_PYTORCH_2 else 1e-3, 'weight_decay': 1e-1})
-			trisched_low_ 	= [1e-3, 1e-3, 1e-9]
-			trisched_high_ 	= [1e-3, 1e-9, 1e-3]
+		if self.has_variance: 
+			trisched_low_ 	= [1e-3, 1e-3] #, 1e-9]
+			trisched_high_ 	= [1e-3, 1e-9] #, 1e-3]
+
+		optimizers = []
+		lr_schedulers = []
 
 		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
 
-		
-		#### Variational LR Scheduler ####
-
-		lr_scheduler = None
-		if IS_PYTORCH_2:
-			# NOTE: add this only if pytorch ver > 2.0 (pickle error for lower ver)
-			lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
+		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 				trisched_low_, trisched_high_,
 				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
-		
-			self.print_logger.info(f"LR Scheduler with lr cycle {self.train_kwargs.lr_cycle}")
-		
-		if self.train_kwargs.lr_slow_start > 0:
-			milestone = int(self.train_kwargs.lr_slow_start)
-			lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
-				[
-					torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-6, end_factor=1, total_iters=milestone),
-					lr_scheduler
-				],
-				[milestone]
-			)
-			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
-			
-		variational_optimizer = torch.optim.Adam(self.variational_net.parameters(), lr=1e-3, weight_decay=1e-3)
+	
+		optimizers.append(optimizer)
+		lr_schedulers.append(lr_scheduler)
 
-		# Variational Net scheduler:
-		# - constant at 0 until `wait` epochs
-		# - grows from zero to `lr` in warmup epochs
-		# - decays exponantially afterwards
+		# Variance Head
+		# 
+		if self.has_variance:
+			wt_ = self.varlayers_wait
+			wm_ = self.varlayers_warmup
+			# Find the first cycle peak after the wait+warmup epochs
+			wf_ = ((wt_+wm_) // self.train_kwargs.lr_cycle +1 ) * self.train_kwargs.lr_cycle
 
-		wt_ = self.variational_net.wait
-		wm_ = self.variational_net.warmup
-		variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
+			if ((wt_+wm_) // self.train_kwargs.lr_cycle) % 2 == 0:
+				# if even, the next slope will be descending
+				m_, M_ = 1e-3, 1e-9
+			else:
+				# if odd the next slope will be ascending
+				m_, M_ = 1e-9, 1e-3
+
+			lr_psvar_optimizer = torch.optim.AdamW(psvar_params, lr=1e-3, weight_decay=1e-1)
+			lr_psvar_scheduler = torch.optim.lr_scheduler.SequentialLR(lr_psvar_optimizer,
 			[
-				torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
-				torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_),
-				torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+				torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_),
+				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1e-6, 	end_factor=1, total_iters=wm_),
+				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1, 		end_factor=1, total_iters=wm_),
+				torch.optim.lr_scheduler.CyclicLR(lr_psvar_optimizer, 
+					m_, M_,
+					self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
 			],
-			(wt_, wm_)
-		)
+			(wt_, wm_, wf_))
 
-		opts = [optimizer, variational_optimizer]
-		scheds = [lr_scheduler, variational_lr_scheduler]
+			optimizers.append(lr_psvar_optimizer)
+			lr_schedulers.append(lr_psvar_scheduler)
+		
+		
+		if self.is_variational:
+			variational_optimizer = torch.optim.AdamW(self.variational_net.parameters(), lr=1e-3, weight_decay=1e-3)
+
+			# Variational Net scheduler:
+			# - constant at 0 until `wait` epochs
+			# - grows from zero to `lr` in warmup epochs
+			# - decays exponantially afterwards
+
+			wt_ = self.variational_net.wait
+			wm_ = self.variational_net.warmup
+			variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
+				[
+					torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
+					torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_),
+					torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+				],
+				(wt_, wm_)
+			)
+			optimizers.append(variational_optimizer)
+			lr_schedulers.append(variational_lr_scheduler)
+		
+		# TODO: add slow start to attentive layers only
+		#if self.train_kwargs.lr_slow_start > 0:
+		#	milestone = int(self.train_kwargs.lr_slow_start)
+		#	lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
+		#		[
+		#			torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-6, end_factor=1, total_iters=milestone),
+		#			lr_scheduler
+		#		],
+		#		[milestone]
+		#	)
+		#	self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
+
 
 		#### Backbone LR Scheduler ####
 
-		self.print_logger.debug(f"Backbone layers: {self.model.backbone_layers.keys()}")
+		self.print_logger.debug(f"Backbone layers: {self.backbone_layers.keys()}")
 
-		if self.model.backbone_layers != {}:
-			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.model.backbone_layers.values() for p in m.parameters())}], lr=1e-5)
+		if self.backbone_layers != {}:
+			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.backbone_layers.values() for p in m.parameters())}], lr=1e-5)
 			backbone_lr_scheduler = torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.model.image_subnet_kwargs.warmup)
-			opts.append(backbone_optimizer)
-			scheds.append(backbone_lr_scheduler)
+			
+			optimizers.append(backbone_optimizer)
+			lr_schedulers.append(backbone_lr_scheduler)
 
-		return opts, scheds
+		return optimizers, lr_schedulers
 	
 	def forward(self, batch, n_samples=None, weighted=False, state=None) -> Any:
 
 		if state is None: state = self.trainer.state.stage
 		
-		e = self.model.encode(batch['observation'], batch['obs_lens'])
+		e = self.encode(batch['observation'], batch['obs_lens'])
 		if weighted:
 			e = self.mmw_sampler(e)
 		else:
@@ -164,21 +201,21 @@ class LitDMBN(pl.LightningModule):
 
 		self.context['time'] =  batch['obs_times']
 
-		h = self.model.xnp(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
+		h = self.hidden(e, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
 
 		# (optional) Variational information addition
 		pz = self.variational_net.forward(
 			e, 
 			batch['observation'], batch['obs_lens'], 
 			batch['target'], batch['tgt_lens'],
-			self.model.encode,
+			self.encode,
 			state
 		)
 
 		z = self.variational_net.sample(n_samples, state)
 		for zi in z.permute(1,0,2):
 			hz 	= self.variational_net.project(h, zi.unsqueeze(1), state)
-			yield self.model.decode(hz, batch['tgt_lens'])
+			yield self.decode(hz, batch['tgt_lens'])
 	
 	
 	def _get_bw_(self, iter_out, batch, compare_fn):
@@ -236,8 +273,8 @@ class LitDMBN(pl.LightningModule):
 		self.step_data['train'] = batch
 		self.step_data['train'].update(p)
 
-		self.logger.experiment.add_scalars('modality_weights', 	{k: w[0].item() for k, w in zip(self.model.modality_names, self.mmw_sampler.weights)}, 	self.trainer.global_step)
-		self.logger.experiment.add_scalars('modality_alpha', 	{k: a.item() for k, a in zip(self.model.modality_names, self.mmw_sampler.alpha)}, 		self.trainer.global_step)
+		self.logger.experiment.add_scalars('modality_weights', 	{k: w[0].item() for k, w in zip(self.modality_names, self.mmw_sampler.weights)}, 	self.trainer.global_step)
+		self.logger.experiment.add_scalars('modality_alpha', 	{k: a.item() for k, a in zip(self.modality_names, self.mmw_sampler.alpha)}, 		self.trainer.global_step)
 
 		return p
 	
@@ -247,9 +284,8 @@ class LitDMBN(pl.LightningModule):
 		scheds = self.lr_schedulers()
 		for sched in scheds:
 			sched.step()
-	
-		self.model.warm()
-		self.mmw_sampler.warm()
+
+		self.mmw_sampler.step()
 		# self.training_variational_model.warm()
 
 		try: self.criterion.step() # for warmup
@@ -267,7 +303,7 @@ class LitDMBN(pl.LightningModule):
 
 		self.logger.experiment.add_scalars('valid_loss', {'nllloss': nllloss, 'kldivloss': kldivloss, 'loss': loss}, self.trainer.global_step)
 
-		self.log("valid_loss/loss", loss, on_step=False, on_epoch=True, prog_bar=False, logger=False)
+		self.log("validation_loss/loss", loss, on_step=False, on_epoch=True, prog_bar=False, logger=False)
 		p = {'loss': loss,'y_hat': y_hat}
 		self.step_data['validation'] = batch
 		self.step_data['validation'].update(p)
