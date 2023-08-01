@@ -1,7 +1,7 @@
 __all__ = ["Normalize1D", "GaussNoise1D", "StopMotion", "RemoveRandomModality", 
 	   "TimeImageSplitTransform", "TimeAsChannelTransform", 
 	   "ConstantContinuousTimeDeltaGenerator", "ConstantDiscreteTimeDeltaGenerator", 
-	   "SinusoidTimeDeltaGenerator"]
+	   "SinusoidTimeDeltaGenerator", "InvertTime"]
 
 import torch
 from typing import List, Tuple, Dict
@@ -72,6 +72,23 @@ class RemoveRandomModality(torch.nn.Module):
 
 		mm_sequence[modality_idx] = (torch.randn_like(mm_sequence[modality_idx])*(M-m)/5.0 + (m+M)/2.0).clamp(m, M)
 		return mm_sequence
+
+class InvertTime(torch.nn.Module):
+	"""
+	A transformation that inverts the time axis of the input sequence
+	(aka inverts the order of the input) with probability p
+	"""
+
+	def __init__(self, p=0.5) -> None:
+		super().__init__()
+		self.p = p
+	
+	def forward(self, mm_sequence):
+		if torch.rand(1).item() < self.p:
+			for i in range(len(mm_sequence)):
+				mm_sequence[i] = torch.flip(mm_sequence[i], dims=[0])
+		return mm_sequence
+
 
 ###################################################################
 		

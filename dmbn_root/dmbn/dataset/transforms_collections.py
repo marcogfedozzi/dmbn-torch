@@ -227,6 +227,13 @@ class TransformGetter():
 				all=nn.Identity(),
 				target=nn.Identity()
 			)
+		elif "invert-time" in input_transform_type: # e.g. invert-time_0.5
+			p_ = float(input_transform_type.split("_")[1])
+			input_t = MultiTransform(
+				observation=nn.Identity(),
+				target=nn.Identity(),
+				all=InvertTime(p_),
+			)
 		else:
 			raise ValueError(f"Unknown input transform type {input_transform_type}")
 	
@@ -235,7 +242,7 @@ class TransformGetter():
 		elif obs_tgt_split_kwargs['name'] == "random" or \
 			 (obs_tgt_split_kwargs['name'] == "random-subsequence" and stage == "test"):
 			
-			obs_tgt_splitter_t = UncorrelatedObsTgtSampler(
+			obs_tgt_splitter_t = RandomSetSample(
 				**obs_tgt_split_kwargs
 			)
 		elif obs_tgt_split_kwargs['name'] == "random-subsequence":
