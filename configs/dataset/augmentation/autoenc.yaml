@@ -4,11 +4,11 @@ input_transform:    default
 time_augmentation:  default
 time_inserter:      context-reproject
 
-
+# the target contains only the untransformed  observed elements
 obs_tgt_splitter_kwargs:
   name: random
-  target_include_observation: False
-  obs_min_samples:     10
-  obs_max_samples:     10
+  target_include_observation: True
+  obs_min_samples:     5
+  obs_max_samples:     5
   tgt_min_samples:     0
   tgt_max_samples:     0

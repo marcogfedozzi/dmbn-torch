@@ -9,12 +9,11 @@ import torch
 from lightning.pytorch import Trainer
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
+from lightning.pytorch.callbacks import TQDMProgressBar, LearningRateMonitor
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning import Fabric
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
-from dmbn.lit_trainer import LitDMBN
-from dmbn.lit_AE import LitAE
 from dmbn.callbacks import PlotCallback, LogEmbeddingCallback, UpdateDatamoduleEpochCallback
 
 import logging
@@ -100,7 +99,7 @@ def main(cfg: InstanceConfig):
 
 	callbacks = [
 			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
-			EarlyStopping(monitor="valid_loss/loss", mode="min", patience=10),
+			EarlyStopping(monitor="validation_loss/loss", mode="min", patience=10),
 		]
 
 	if not args.train.no_save:
@@ -128,6 +127,9 @@ def main(cfg: InstanceConfig):
 		print_logger.info(f"Using sequence length {args.dataset.augmentation.sequence_length} for training.")
 		callbacks.append(UpdateDatamoduleEpochCallback())
 
+	callbacks.append(TQDMProgressBar(refresh_rate=10))
+	callbacks.append(LearningRateMonitor(logging_interval='epoch'))
+
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
@@ -138,7 +140,8 @@ def main(cfg: InstanceConfig):
 		),
 		max_epochs=args.train.epochs,
 		logger=tb_logger,
-		num_sanity_val_steps=0
+		num_sanity_val_steps=0,
+		benchmark=args.train.benchmark,
 		#profiler="simple"
 	)
 

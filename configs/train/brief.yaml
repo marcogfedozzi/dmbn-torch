@@ -1,0 +1,9 @@
+epochs: 5000
+min_epochs: 1000
+warmup: 500
+checkpoints: 
+  valid: 100
+  print: 5000
+  plot:  200
+  save:  5000
+  log_embeddings: 5000

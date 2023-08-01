@@ -9,11 +9,14 @@ from dataclasses import dataclass, field
 from typing import Dict, Tuple, Optional, List, Any
 import torch.nn as nn
 import hydra
+from hydra.utils import get_class
 from hydra.core.config_store import ConfigStore
 from omegaconf import  DictConfig, MISSING
 from dmbn import LitDMBN, LitAE
+from omegaconf import OmegaConf
 
 from functools import partial
+
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -139,7 +142,7 @@ class Dataset:
 
 @dataclass
 class Model:
-    type:                   Any         = field(default_factory=partial(LitDMBN)) # (LitDMBN, LitAE)
+    type:                   Any         = MISSING #field(default_factory=lambda : LitDMBN) # (LitDMBN, LitAE)
     name:                   str         = "dmbn"
     npf_kwargs:             NPF         = field(default_factory=NPF)
     time_kwargs:            Time        = field(default_factory=Time)
@@ -148,9 +151,10 @@ class Model:
     image_subnet:           ImageSubnet = field(default_factory=ImageSubnet)
     ppc_subnet:             PPCSubnet   = field(default_factory=PPCSubnet)
     mmw_sampler:            MultimodalWeightSampler = field(default_factory=MultimodalWeightSampler)
-    merged_size: int = 1024
-    split_head: bool = True
-    modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
+    embedding_size:         int         = 128
+    merged_size:            int         = 1024
+    split_head:             bool        = True
+    modality_names:         Tuple[str, str] = field(default_factory=lambda: ())
 
 
 @dataclass
@@ -172,6 +176,7 @@ class Training:
     loss_beta: float = 0.5
     test: bool = True
     clip_grad: float = 0.5
+    benchmark: bool = False
 
     def __post_init__(self):
         if self.lr_cycle is None:
@@ -197,9 +202,6 @@ class InstanceConfig:
         assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet.weights is not None), \
             "Using a pretrained image encoder with channel time encoding is not supported yet."
 
-cs = ConfigStore.instance()
-cs.store(name="pippo_config", node=InstanceConfig)
-
 def _update_activation_(cfg_obj: DictConfig):
     def _recurse_(d):
         for v in d.values():
@@ -211,6 +213,9 @@ def _update_activation_(cfg_obj: DictConfig):
     
     _recurse_(cfg_obj.model)
 
+cs = ConfigStore.instance()
+cs.store(name="dmbn_config", node=InstanceConfig)
+
 def hydra_instantiate(cfg: InstanceConfig):
     """
     This workaround forcefully inserts the activation functions classes
@@ -218,10 +223,14 @@ def hydra_instantiate(cfg: InstanceConfig):
     OmegaConf on initialization. We lose a bit of control in favor of ease of use.
     """
 
+    OmegaConf.register_new_resolver(name="model", resolver= lambda cls: get_class(cls))
+    OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations(cls))
+
     obj = hydra.utils.instantiate(cfg)
     _update_activation_(obj)
 
     return obj
+
 
 
 @hydra.main(config_path="../configs", config_name="config", version_base='1.2')

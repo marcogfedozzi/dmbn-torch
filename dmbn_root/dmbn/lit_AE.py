@@ -2,9 +2,6 @@ __dir__ = ["LitAE"]
 
 import torch
 import torch.nn as nn
-from collections import OrderedDict
-
-from functools import partial
 
 # Model structure:
 from dmbn.modules import (
@@ -15,18 +12,14 @@ from dmbn.modules import (
 
 from typing import Any, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
+from lightning.pytorch.utilities import grad_norm
 import torch
 import lightning.pytorch as pl
 import logging
-from functools import partial
 
 from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
 from dmbn.modules.net_components import MultimodalWeighter
-from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
-from dmbn.modules import reshape_padded_td, expand_time_indexes
-from dmbn import DMBN
-from dmbn.variational_model import VMEnsamble
-import abc
+from dmbn import IMeanVarianceEstimator
 
 ############# QUESTIONS #############
 #
@@ -36,7 +29,7 @@ import abc
 # 2.	Try to implement a (patch)GAN loss
 ############# ///////// #############
 
-class LitAE(pl.LightningModule, DMBN):
+class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 	"""
 	Pytorch Lightning module implementing only the encoder and decoder of the DMBN model.
 
@@ -54,70 +47,59 @@ class LitAE(pl.LightningModule, DMBN):
 		super().__init__()
 		self.save_hyperparameters()
 		
-		model_args = args.model
-		train_args = args.train
-		dataset_args = args.dataset
+		self.name = args.model.name
+		model_kwargs = args.model
+		train_kwargs = args.train
+		dataset_kwargs = args.dataset
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
-		self.modality_names = dataset_args.params.modality_names
-		
-		self.encoders 			= nn.ModuleDict()
-		self.decoders 			= nn.ModuleDict()
-
-		self.base_layers 			= OrderedDict()
-		self.mean_layers 			= OrderedDict()
-		self.variance_layers 		= OrderedDict()
-		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
+		self.modality_names = model_kwargs.modality_names
 
 		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
-									       		**model_args,
+									       		**model_kwargs,
 												backbone_layers_dict=self.backbone_layers)()
 		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
-									       		**model_args)()
+									       		**model_kwargs)()
 		
-		self.emb_len_before_xnp = model_args.embedding_size
-		self.emb_len_before_decoding = model_args.merged_size
+		self.emb_len_before_xnp = model_kwargs.embedding_size
+		self.emb_len_before_decoding = model_kwargs.merged_size
 
-		self.discover_variance_layers()
-		if model_args.split_head:
-			self._init_variance_wb_()
 
-		self.freeze_variance_layers     = partial(self._fuf_variance_layers_, False)
-		self.unfreeze_variance_layers   = partial(self._fuf_variance_layers_, True)
-		self.frozen = False
-		if not self.hot: self.freeze_variance_layers()
+		self.has_variance 		= model_kwargs.split_head
+		self.varlayers_wait 	= train_kwargs.wait
+		self.varlayers_warmup 	= train_kwargs.warmup
 
-		self.has_variance 		= model_args.split_head
-		self.varlayers_wait 	= train_args.wait
-		self.varlayers_warmup 	= train_args.warmup
-
-		self.lr_cycle 			= train_args.lr_cycle
+		self.lr_cycle 			= train_kwargs.lr_cycle
 		self.automatic_optimization = False
 
 
 		self.criterion = DMBNLoss(
-			weights={'frame':1.0, 'joint':1.0}, criterion_type=train_args.loss, 
-			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
+			weights={k: 1.0 for k in self.modality_names}, criterion_type=train_kwargs.loss, 
+			beta=train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
 		)
+		self.clip_grad = train_kwargs.clip_grad
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()
 
 		# Linear projection between encoder and decoder, to match sizes of the full network
 		# NOTE: no non-linearities beside layernorm
-		self.projectors = nn.ModuleDict({
-			m: nn.Sequential(nn.LayerNorm(self.emb_len_before_xnp),
+		self.projector = nn.Sequential(nn.LayerNorm(self.emb_len_before_xnp),
 							nn.Linear(self.emb_len_before_xnp, self.emb_len_before_decoding))
-							for m in self.modality_names
-		})
+		
+		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step
+		
+
+		self.init_variance_layers(self.has_variance)
 	
 	def configure_optimizers(self):
 
-		ae_params 		= (p for m in self.model.base_layers.values() 		for p in m.parameters())
-		mu_params 		= (p for m in self.model.mean_layers.values() 		for p in m.parameters())
-		psvar_params 	= (p for m in self.model.variance_layers.values() 	for p in m.parameters())
+		ae_params 		= (p for m in self.base_layers.values() 		for p in m.parameters())
+		mu_params 		= (p for m in self.mean_layers.values() 		for p in m.parameters())
+		psvar_params 	= (p for m in self.variance_layers.values() 	for p in m.parameters())
 		
 		pgroups_ = [
-			{'params': ae_params},
-			{'params': mu_params},
+			{'params': ae_params, 'name': 'AE'},
+			{'params': mu_params, 'name': 'mu'},
 		]
 		trisched_low_ 	= [1e-3, 1e-2]
 		trisched_high_ 	= [1e-3, 1e-4]
@@ -144,40 +126,79 @@ class LitAE(pl.LightningModule, DMBN):
 		wt_ = self.varlayers_wait
 		wm_ = self.varlayers_warmup
 		if self.has_variance:
+
+			psvargroup_ = [{'params': psvar_params, 'name': 'psvar'},]
 			
 			# Find the first cycle peak after the wait+warmup epochs
-			wf_ = ((wt_+wm_) // self.lr_cycle +1 ) * self.lr_cycle
+			k = (wt_+wm_) // self.lr_cycle +1*((wt_+wm_) % self.lr_cycle > 0)
+			wf_ = k * self.lr_cycle
 
-			if ((wt_+wm_) // self.lr_cycle) % 2 == 0:
+			if k % 2 == 0:
 				# if even, the next slope will be descending
-				m_, M_ = 1e-3, 1e-9
+				m_, M_ = 1e-9, 1e-3
 			else:
 				# if odd the next slope will be ascending
-				m_, M_ = 1e-9, 1e-3
+				m_, M_ = 1e-3, 1e-9
 
-			lr_psvar_optimizer = torch.optim.AdamW(psvar_params, lr=1e-3, weight_decay=1e-1)
-			lr_psvar_scheduler = torch.optim.lr_scheduler.SequentialLR(lr_psvar_optimizer,
-			[
-				torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_),
-				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1e-6, 	end_factor=1, total_iters=wm_),
-				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1, 		end_factor=1, total_iters=wm_),
-				torch.optim.lr_scheduler.CyclicLR(lr_psvar_optimizer, 
+			lr_psvar_optimizer = torch.optim.AdamW(psvargroup_, lr=1e-3, weight_decay=1e-1)
+			scheds = []
+			milestones = []
+
+			print(f"wf_={wf_}, wm_={wm_}, wt_={wt_}")
+
+			if wt_ > 0:
+				scheds.append(torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_))
+				milestones.append(wt_)
+			if wm_ > 0:
+				scheds.append(torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_-wt_))
+				milestones.append(wm_)
+			if wf_ > wm_:
+				scheds.append(torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1, end_factor=1, total_iters=wf_-wm_-wt_))
+				milestones.append(wf_)
+			
+			scheds.append(torch.optim.lr_scheduler.CyclicLR(lr_psvar_optimizer, 
 					m_, M_,
-					self.lr_cycle, mode="triangular2", cycle_momentum=False)
-			],
-			(wt_, wm_, wf_))
+					self.lr_cycle, mode="triangular2", cycle_momentum=False))
+			
+			if len(scheds) > 1:
+				lr_psvar_scheduler = torch.optim.lr_scheduler.SequentialLR(lr_psvar_optimizer, scheds, milestones)
+			else:
+				lr_psvar_scheduler = scheds[0]
 
 			optimizers.append(lr_psvar_optimizer)
 			lr_schedulers.append(lr_psvar_scheduler)
 
 		return optimizers, lr_schedulers
+		
+	def on_before_optimizer_step(self, optimizer):
+		# Compute the 2-norm for each layer
+		# If using mixed precision, the gradients are already unscaled here
+		norms = {}
+		for module in (self.encoders, self.decoders):
+			for name, layer in module.items():
+				norms.update(grad_norm(layer, norm_type=2))
+		norms.update(grad_norm(self.projector, norm_type=2))
 
-	def forward(self, batch) -> Any:
-		h = self.encode(batch['observation'], batch['obs_lens'])
+		self.log_dict(norms)
 
-		hp = {}
-		for i, mod in enumerate(self.projectors): # keep modality separated
-			hp[mod] = self.projectors[mod](h[i])
+	def forward(self, batch, weighted=False) -> Any:
+		# e: [M,B,T,C]
+		# M: modalities
+		# B: batch
+		# T: time
+		# C: channels
+		e = self.encode(batch['observation'], batch['obs_lens'])
+
+		if not weighted:
+			e = e.div(2.0)
+		else:
+			e = self.mmw_sampler(e)
+
+		# h: [B,T,C]
+		h = torch.sum(e, dim=0) # DIM 0: Modalities
+
+		# hp: [B,T,C]
+		hp = self.projector(h)
 
 		y_hat = self.decode(hp, batch['obs_lens'])
 
@@ -185,18 +206,36 @@ class LitAE(pl.LightningModule, DMBN):
 
 	
 	def _x_step_(self, batch, batch_idx, step_name) -> STEP_OUTPUT:
-		y_hat = self(batch)
-		nllloss = self.criterion(y_hat, batch['observation'], batch['obs_lens']) # autoencoding
+		y_hat = self(batch, weighted=step_name == 'train')
+		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens']) # autoencoding
 
-		self.log(f'{step_name}_nllloss', nllloss, on_step=True, on_epoch=True, prog_bar=True, logger=True)
+		self.step_data[step_name] = batch
+		self.step_data[step_name]['y_hat'] 	= y_hat
+		self.step_data[step_name]['loss'] 	= nllloss
+
+		self.log(f'{step_name}_loss/loss', nllloss, on_step=False, on_epoch=True, prog_bar=True, logger=True)
 		return {'loss': nllloss}
 
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		opts = self.optimizers()
 		for opt in opts:
 			opt.zero_grad()
+
+		out = self._x_step_(batch, batch_idx, 'train')
+
+		self.manual_backward(out['loss'])
+		for opt in opts:
+			self.clip_gradients(opt, gradient_clip_val=self.clip_grad, gradient_clip_algorithm="norm")
+			opt.step()
 		
-		return self._x_step_(batch, batch_idx, 'train')
+		return out
+
+	def on_train_epoch_end(self) -> None:
+		for sched in self.lr_schedulers():
+			sched.step()
+
+
+		self.mmw_sampler.step()
 	
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		return self._x_step_(batch, batch_idx, 'validation')

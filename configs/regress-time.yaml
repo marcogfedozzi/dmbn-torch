@@ -12,6 +12,9 @@ defaults:
 
 # Notice how the time_kwargs of the net depend on the data augmentation
 model:
+  type: ${model:dmbn.LitDMBN}
+  embedding_size: 128
+  merged_size: 1024
   variational_subnet:
     _target_: config.VariationalSubnet
   image_subnet:
@@ -29,9 +32,14 @@ model:
   mmw_sampler:
     _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
-  
 train:
   _target_: config.Training
+  batch: 8
+  clip_grad: 0.5
+  compile: false
+  loss: gnllloss-beta
+  loss_beta: 0.5
+  benchmark: true
 
 dataset:
   augmentation:

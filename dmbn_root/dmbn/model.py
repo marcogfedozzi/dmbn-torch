@@ -1,4 +1,4 @@
-__all__ = ["DMBN"]
+__all__ = ["IMeanVarianceEstimator"]
 
 def __dir__():
 	return __all__
@@ -16,28 +16,9 @@ from dmbn.modules import (
 	DMBNOriginalHiddenFabricator, 
 	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
-class DMBN(nn.Module):
-	def __init__(self,
-				 frame_size, joint_size,
-				 output_frame_size, output_joint_size,
-				 embedding_size=128, merged_size=1024,
-				 verbose=False, name="",
-				 model_size="large", split_head=False, 
-				 warmup=0,
-				 modality_names=("frame", "joint"),
-				 npf_kwargs={},
-				 time_kwargs={},
-				 embedding_kwargs={},
-				 mmws_kwargs={},
-				 image_subnet={},
-				 ppc_subnet={},
-				 *args, **kwargs
-		):
-		super().__init__()
-		# Submodels
-		self.name = name
-		self.modality_names = modality_names
-		self.image_subnet_kwargs = image_subnet
+class IMeanVarianceEstimator(nn.Module):
+	def  __init__(self, *args, **kwargs) -> None:
+		super().__init__(*args, **kwargs)
 
 		self.encoders = nn.ModuleDict()
 		self.decoders = nn.ModuleDict()
@@ -47,41 +28,11 @@ class DMBN(nn.Module):
 		self.variance_layers 		= OrderedDict()
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
 
-		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
-									       		frame_size, output_frame_size, embedding_size, merged_size,
-												size=model_size, split_heads=split_head,
-												image_subnet_kwargs=image_subnet,
-												embedding_kwargs=embedding_kwargs,
-												backbone_layers_dict=self.backbone_layers)()
-		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
-									       		joint_size, output_joint_size, embedding_size, merged_size, 
-												size=model_size, split_heads=split_head, 
-												ppc_subnet_kwargs=ppc_subnet,
-												embedding_kwargs=embedding_kwargs)()
-
-
-		self.verbose = verbose
-		self.register_buffer("counter", torch.as_tensor(0))
-		self.register_buffer("warmup", torch.as_tensor(warmup))
-
-		self.hidden, self.projector_in_features = DMBNOriginalHiddenFabricator(
-										"hidden", 
-										hidden_size=embedding_size, output_size=merged_size, 
-										npf_kwargs=npf_kwargs, time_kwargs=time_kwargs)()
-		
-		self.emb_len_before_xnp = embedding_size
-		self.emb_len_after_xnp 	= self.projector_in_features
-		self.emb_len_before_decoding = merged_size
-
+	def init_variance_layers(self, split_head):
 		self.discover_variance_layers()
 		if split_head:
 			self._init_variance_wb_()
-		
-		self.freeze_variance_layers     = partial(self._fuf_variance_layers_, False)
-		self.unfreeze_variance_layers   = partial(self._fuf_variance_layers_, True)
-		self.frozen = False
-		if not self.hot: self.freeze_variance_layers()
-	
+
 	def encode(self, observation, obs_lens):
 		"""
 		Encode each modality individually
@@ -108,27 +59,11 @@ class DMBN(nn.Module):
 		
 		return output_modalities
 
-	def xnp(self, hidden_modalities, obs_lens, tgt_times, tgt_lens, context):
-		"""Apply the Neural Process instance"""
-		hidden_target_repr = self.hidden(hidden_modalities, obs_lens, tgt_times, tgt_lens, context=context)
-
-		return hidden_target_repr
-	
 	def _init_variance_wb_(self):
 		"""Initialize parameters of variance layers"""
 		op_weight   = lambda t :  t.data.normal_(mean=0.0, std=0.1)
 		op_bias     = lambda t :  t.data.zero_().add_(1.0)
 		self._apply_to_variance_layers_(op_weight, op_bias)
-
-	def _fuf_variance_layers_(self, unfreeze: bool):
-		"""Freeze parameters of variance layers"""
-		op_weight   = lambda t :  t.requires_grad_(unfreeze)
-		op_bias     = lambda t :  t.requires_grad_(unfreeze)
-		self._apply_to_variance_layers_(op_weight, op_bias)
-		self.frozen = not unfreeze
-		
-		if self.verbose:
-			print(f"{'un' if unfreeze else ''}freezing variance layers")
 	
 	def _gradprint_variance_layers_(self):
 		"""Print layer's grads"""
@@ -161,28 +96,3 @@ class DMBN(nn.Module):
 		self.base_layers 		= OrderedDict(sorted(b_.items()))
 		self.mean_layers 		= OrderedDict(sorted(m_.items()))
 		self.variance_layers 	= OrderedDict(sorted(v_.items()))
-
-	@property
-	def hot(self):
-		return self.counter >= self.warmup
-
-	def warm(self):
-		"""Increase counter and unfreeze variance layers if warmed up"""
-		self.counter += 1
-		if self.hot and self.frozen:
-			self.unfreeze_variance_layers()
-	
-	def set_grad(self):
-		"""
-		Set variance grad to None explicitly
-		
-		Might be needed for Adam optimizer to correctly handle
-		freezing/defreezing layers, given its stateful nature.
-
-		NOTE: Must be called after loss.backward() but before optim.step()
-		"""
-
-		if self.hot: return
-		
-		self._gradnone_variance_layers_()
-	

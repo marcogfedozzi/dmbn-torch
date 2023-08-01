@@ -44,16 +44,19 @@ from collections import OrderedDict
 import lpips
 
 class DMBNOriginalFrameFabricator(SingleModalityFabricator):
-	def __init__(self,  frame_size, output_frame_size, embedding_size, merged_size, size="large", 
-	      		split_heads=False, 
-				image_subnet_kwargs={}, 
+	def __init__(self, 
+	      		frame_size=(3,128,128), 
+	      		output_frame_size=(6,128,128),
+				embedding_size=128, merged_size=1024, size="large", 
+	      		split_head=False, 
+				image_subnet={}, 
 				embedding_kwargs={}, 
 				backbone_layers_dict={},
 				**kwargs
 	):
 		
-		name 	= image_subnet_kwargs['name']
-		weights = image_subnet_kwargs['weights']
+		name 	= image_subnet['name']
+		weights = image_subnet['weights']
 
 		super().__init__(name, frame_size, output_frame_size, embedding_size, merged_size)
 
@@ -96,7 +99,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 			
 		else:
 
-			model, bbld = PretrainedModelDispatcher(name, weights, **image_subnet_kwargs['kwargs'])(image_subnet_kwargs['unfreeze_from'], embedding_size, embedding_kwargs)
+			model, bbld = PretrainedModelDispatcher(name, weights, **image_subnet['kwargs'])(image_subnet['unfreeze_from'], embedding_size, embedding_kwargs)
 			backbone_layers_dict.update(bbld) # inplace update
 			
 		
@@ -123,7 +126,7 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 					padding=1, output_padding=1
 			)
 		)
-		if not split_heads:
+		if not split_head:
 			final_heads = None
 		else:
 			final_heads = OrderedDict(
@@ -173,13 +176,15 @@ class DMBNOriginalFrameFabricator(SingleModalityFabricator):
 
 class DMBNOriginalJointFabricator(SingleModalityFabricator):
 	def __init__(self, 
-		joint_size, output_joint_size, embedding_size, merged_size, size="large", 
-		split_heads=False,
-		ppc_subnet_kwargs={},
+		joint_size=(7,), 
+		output_joint_size=(14,), 
+		embedding_size=128, merged_size=1024, size="large", 
+		split_head=False,
+		ppc_subnet={},
 		embedding_kwargs={},
 		**kwargs):
 
-		name = ppc_subnet_kwargs['name']
+		name = ppc_subnet['name']
 
 		super().__init__(name, joint_size, output_joint_size, embedding_size, merged_size)
 
@@ -192,7 +197,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		else:
 			raise ValueError(f"Expected size to be either `small` or `large`, got {size} instead")
 		
-		if ppc_subnet_kwargs['type'] == "fcn":
+		if ppc_subnet['type'] == "fcn":
 			model =JointEncoder(
 				f"{name}-encoder",
 				self.input_size, self.embedding_size,
@@ -202,22 +207,22 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 				pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
 				embedder_params=embedding_kwargs
 			)
-		elif ppc_subnet_kwargs['type'] == "transformer":
+		elif ppc_subnet['type'] == "transformer":
 			projector = nn.Linear(self.input_size[0], 128)
 			layer = nn.TransformerEncoderLayer(
 				batch_first=True, 
 				d_model=128,
-				**ppc_subnet_kwargs['layer_params']
+				**ppc_subnet['layer_params']
 				)
 			model = nn.Sequential(
 				projector,
-				nn.TransformerEncoder(layer, num_layers=ppc_subnet_kwargs['num_layers'])
+				nn.TransformerEncoder(layer, num_layers=ppc_subnet['num_layers'])
 			)
 
 
 		self.encoder = SetRepresenter(model, batch_first=True)
 
-		if not split_heads:
+		if not split_head:
 			final_heads = None
 		else:
 			final_heads = OrderedDict(
@@ -517,7 +522,7 @@ class DMBNLoss(nn.Module):
 	
 	@property
 	def hot(self):
-		return self.counter > self.warmup
+		return self.counter >= self.warmup
 
 	def get_extra_state(self):
 		return {
