@@ -1,5 +1,5 @@
 __all__ = [
-	   "RandomSetSample", "UncorrelatedObsTgtSampler", "NoSplitObsTgtSampler", "RandomSequenceSample", "FixedExtremaSample"
+	   "RandomSetSample", "RandomSetSample", "NoSplitObsTgtSampler", "RandomSequenceSample", "FixedExtremaSample"
 	   ]
 
 import torch
@@ -66,6 +66,7 @@ class RandomSetSample():
 				def __call__(self, tot: int) -> int:
 						return min(self.val, tot) if not self.is_perc else self.round_(self.val*tot)
 
+# NOTE: this class is not used but it is kept for future reference
 class UncorrelatedObsTgtSampler():
 	"""
 	Can be used for both observations and targets in parallel, as the two sets need not have
@@ -109,25 +110,19 @@ class NoSplitObsTgtSampler():
 		return observation, target, idxs_o, idxs_t
 	
 
-class RandomSequenceSample():
+class RandomSetSample():
 	"""
-	A sampler that, given the full sequence of (framse,joints) selects a subsequecne with length 
-	`sequence_length` of consecutive items. Of that list, between `obs_min_samples` and `obs_max_samples`
-	items are selected as observations and between `tgt_min_samples` and `tgt_max_samples` of
-	the rest are selected as targets
-	(or the two subsets are returned as target if `target_include_observation==True`).
+	A sampler that, given the full sequence of (frames, joints) returns to random subsets of them.
+	"""
 	
-	The idea behind this sampler is to strentghen the temporal coherence of the observations 
-	"""
 	def __init__(self,
-	    target_include_observation=False, sequence_length={0: 0.1}, 
+	    target_include_observation=False, 
 	    obs_min_samples=1, obs_max_samples=1,
 	    tgt_min_samples=-1, tgt_max_samples=-1,
 	    **kwargs
 		):
 
 		self.target_include_observation = target_include_observation
-		self.sequence_length 	= self.SequenceLengthScheduler(sequence_length)
 		self.obs_min_samples 	= obs_min_samples
 		self.tgt_min_samples 	= tgt_min_samples
 		self.obs_max_samples 	= obs_max_samples
@@ -142,14 +137,8 @@ class RandomSequenceSample():
 		num_observations_ = torch.randint(self.obs_min_samples, self.obs_max_samples+1, (1,)).item()
 		num_targets_      = torch.randint(self.tgt_min_samples, self.tgt_max_samples+1, (1,)).item()
 
-		sl_ = max(self.sequence_length(seq_len, epoch), num_observations_+num_targets_)
-
-		# Select a random starting point
-		start_idx = torch.randint(0, max(seq_len-sl_,1), (1,))
-
 		# Select the sequence (randomize the order)
-		idxs_ = torch.randperm(sl_)+start_idx
-
+		idxs_ = self._get_idxs_(seq_len, epoch, num_observations_+num_targets_)
 		# Select the observation set
 		idxs_o = idxs_[:num_observations_]
 
@@ -158,11 +147,45 @@ class RandomSequenceSample():
 			idxs_t = idxs_[:num_observations_+num_targets_]
 		else:
 			idxs_t = idxs_[num_observations_:num_observations_+num_targets_]
-
+		
 		# For each tensor in the list return a view to only selected indexes
 		observation = list(mod_seq[idxs_o].detach().clone() for mod_seq in sequence)
 		target      = list(mod_seq[idxs_t].detach().clone() for mod_seq in sequence)
 		return observation, target, idxs_o, idxs_t
+
+	def _get_idxs_(self, seq_len, epoch, num_tot):
+		return torch.randperm(seq_len)
+
+
+class RandomSequenceSample(RandomSetSample):
+	"""
+	A sampler that, given the full sequence of (frames,joints) selects a subsequecne with length 
+	`sequence_length` of consecutive items. Of that list, between `obs_min_samples` and `obs_max_samples`
+	items are selected as observations and between `tgt_min_samples` and `tgt_max_samples` of
+	the rest are selected as targets
+	(or the two subsets are returned as target if `target_include_observation==True`).
+	
+	The idea behind this sampler is to strentghen the temporal coherence of the observations 
+	"""
+	def __init__(self,
+	    target_include_observation=False, sequence_length={0: 0.1}, 
+	    obs_min_samples=1, obs_max_samples=1,
+	    tgt_min_samples=-1, tgt_max_samples=-1,
+	    **kwargs
+		):
+		super().__init__(target_include_observation, obs_min_samples, obs_max_samples, tgt_min_samples, tgt_max_samples, **kwargs)
+		self.sequence_length = self.SequenceLengthScheduler(sequence_length)
+
+	
+	def _get_idxs_(self, seq_len, epoch, num_tot):
+		
+		sl_ = max(self.sequence_length(seq_len, epoch), num_tot)
+
+		# Select a random starting point
+		start_idx = torch.randint(0, max(seq_len-sl_,1), (1,))
+
+		# Select the sequence (randomize the order)
+		return torch.randperm(sl_)+start_idx
 
 
 	class SequenceLengthScheduler():

@@ -606,7 +606,7 @@ class MultimodalWeighter(abc.ABC, nn.Module):
 		self._set_weights_(modalities)
 		return self.weights[:,:,None,None]*modalities
 
-	def warm(self):
+	def step(self):
 		pass
 
 class MultimodalConstantWeighter(MultimodalWeighter):
@@ -674,7 +674,7 @@ class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 			self.updater = self._LogUpdate_(self.alpha, self.final_alpha, self.n_steps)
 
 
-	def warm(self):
+	def step(self):
 		"""Increase (or decrease) the alpha parameter of the Dirichlet distribution"""
 		if self.c_ < self.n_steps:
 			self.alpha = self.updater(self.alpha)
