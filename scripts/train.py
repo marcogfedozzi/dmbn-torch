@@ -91,8 +91,6 @@ def main(cfg: InstanceConfig):
 	tb_logger = TensorBoardLogger(save_dir=LOG_SAVE_PATH)
 
 	# Model
-
-	#model = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
 	LITMODEL = args.model.type
 	model = LITMODEL(args, print_logger)
 
@@ -155,7 +153,7 @@ def main(cfg: InstanceConfig):
 
 	if args.train.test:
 		datamodule.setup('test')
-		cp_ = "last" if args.dataset.augmentation.obs_tgt_splitter == "random-subsequence" else "best"
+		cp_ = "last" if args.dataset.augmentation.obs_tgt_splitter == "random-subsequence" or args.train.checkpoints.save == 0 else "best"
 		# always load the last checkpoint for testing if "incremental sequence length" is used
 		epoch_cumloss = trainer.test(model, datamodule, ckpt_path=cp_)
 		print_logger.info(f"Final model test loss on one epoch: {epoch_cumloss}")

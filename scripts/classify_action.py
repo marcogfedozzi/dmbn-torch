@@ -12,6 +12,7 @@ from torch import nn
 from torchmetrics.classification import MulticlassConfusionMatrix
 
 from lightning.pytorch import Trainer, LightningModule, Callback
+from lightning.pytorch.callbacks import TQDMProgressBar
 from lightning import Fabric
 from lightning.pytorch.loggers import TensorBoardLogger
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
@@ -25,6 +26,8 @@ from typing import Any, List
 
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 
+from lightning.pytorch import LightningModule
+
 
 import logging
 import hydra
@@ -36,8 +39,8 @@ from typing import Dict
 import matplotlib.pyplot as plt
 import numpy as np
 from functools import partial
-from omegaconf import OmegaConf
-from config import InstanceConfig, hydra_instantiate
+from omegaconf import OmegaConf, DictConfig, open_dict
+from config import InstanceConfig, hydra_instantiate, MultimodalWeightSampler, VariationalSubnet
 
 
 import pandas as pd
@@ -64,8 +67,7 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 class ActionClassifier(LightningModule):
 	def __init__(self, name,
-	      backbone: nn.ModuleDict, backbone_output_size, 
-		  contextualizer,
+		  backbone: nn.ModuleDict, backbone_output_size, 
 		  variational_net=None, is_vm_deep=False, n_samples=-1, 
 		  savepath=None):
 		super().__init__()
@@ -74,7 +76,6 @@ class ActionClassifier(LightningModule):
 		self.name = name
 		self.modalities = list(backbone.keys())
 		self.backbone = backbone
-		self.contextualizer = contextualizer
 		self.variational_net = variational_net
 		self.is_vm_deep = is_vm_deep
 		self.n_samples = n_samples
@@ -275,36 +276,37 @@ def main(cfg: InstanceConfig):
 
 	print_logger.debug(f"Model save dir: {MODEL_SAVE_DIR}")
 
+	LITMODEL: LightningModule = args.model.type
+
 	if args.model.name[:6] == 'random':
 		print_logger.info("Randomly initialized model (frozen)")
-		fullmodel = LitDMBN(args.model, args.train, print_logger, modalities=tuple(args.dataset.params.modality_names))
+		fullmodel = LITMODEL(args, print_logger)
 	else:
-		try:
-			fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR)
-					#   model_kwargs=args.model, train_kwargs=args.train,
-					#   print_logger=print_logger, 
-					#   modalities=tuple(args.dataset.params.modality_names)
-					#)
-		except KeyError as e:
-			print("### Unable to load model directly from checkpoint, resorting to hybrid loading ###")
-			hparams = torch.load(MODEL_SAVE_DIR)['hyper_parameters']
-			hparams['model_kwargs']['image_subnet'] = args.model.image_subnet
-			hparams['model_kwargs']['ppc_subnet'] = args.model.ppc_subnet
-			fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR, 
-					    model_kwargs=hparams['model_kwargs'])
+		kwargs, state_dict = fix_old_models(MODEL_SAVE_DIR, args)
+		
+		#try:
+		fullmodel = LITMODEL(**kwargs)
+		LITMODEL.load_state_dict(fullmodel, state_dict=state_dict, strict=False)
+		
+		#except KeyError as e:
+		#	print("### Unable to load model directly from checkpoint, resorting to hybrid loading ###")
+		#	hparams = torch.load(MODEL_SAVE_DIR)['hyper_parameters']
+		#	hparams['model_kwargs']['image_subnet'] = args.model.image_subnet
+		#	hparams['model_kwargs']['ppc_subnet'] = args.model.ppc_subnet
+		#	fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR, 
+		#				model_kwargs=hparams['model_kwargs'])
 
-	print_logger.info(f"Num samples: {args.model.variational_kwargs.valid_samples}")
+	print_logger.info(f"Num samples: {args.model.variational_subnet.valid_samples}")
 	
 	REGR_SAVE_PATH = to_absolute_path(f"results_a/{args.model.name}/{args.dataset.augmentation.obs_tgt_splitter_kwargs.get('type', 'random')}")
 	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
 	model = ActionClassifier(args.model.name, 
-		       fullmodel.model.encoders, 
-				fullmodel.model.emb_len_before_xnp,
-				fullmodel.model.hidden.contextualizer,
-				variational_net=fullmodel.training_variational_model if fullmodel.is_variational else None,
-				is_vm_deep=fullmodel.variational_kwargs.deep,
-				n_samples=args.model.variational_kwargs.valid_samples,
+			   fullmodel.encoders, 
+				fullmodel.emb_len_before_xnp,
+				variational_net=fullmodel.variational_subnet if hasattr(fullmodel, 'is_variational') and fullmodel.is_variational else None,
+				is_vm_deep=args.model.variational_subnet.deep,
+				n_samples=args.model.variational_subnet.valid_samples,
 				savepath=REGR_SAVE_PATH,
 			)
 
@@ -324,6 +326,8 @@ def main(cfg: InstanceConfig):
 
 	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
 
+	callbacks.append(TQDMProgressBar(refresh_rate=10))
+
 	trainer = Trainer(
 		check_val_every_n_epoch=10, 
 		logger=tb_logger, default_root_dir=MODEL_SAVE_DIR,
@@ -338,6 +342,70 @@ def main(cfg: InstanceConfig):
 	loss = trainer.test(model, datamodule=datamodule, ckpt_path='best')
 	
 	print(f"Final model test losses: {loss}")
+
+def fix_old_models(checkpoint, args):
+	CP = torch.load(checkpoint, map_location=lambda storage, loc: storage)
+
+	hyperparams:DictConfig = CP["hyper_parameters"]
+	kwargs = {}
+
+	if "model_kwargs" in hyperparams:
+		if 'variational_kwargs' in hyperparams['model_kwargs']:
+			with open_dict(hyperparams['model_kwargs']):
+				hyperparams['model_kwargs']['variational_subnet'] = VariationalSubnet(**hyperparams['model_kwargs']['variational_kwargs'])
+				hyperparams['model_kwargs']['variational_subnet']['_target_']  = 'config.VariationalSubnet'
+
+				tmp = hyperparams['model_kwargs']['variational_subnet']['capacity']
+				if tmp is None or tmp<0:
+					hyperparams['model_kwargs']['variational_subnet']['capacity'] = 0
+
+		if not 'embedding_size' in hyperparams['model_kwargs']:
+			with open_dict(hyperparams['model_kwargs']):
+				hyperparams['model_kwargs']['embedding_size'] = 128
+
+		if not 'mmw_sampler' in hyperparams['model_kwargs']:
+			with open_dict(hyperparams['model_kwargs']):
+				hyperparams['model_kwargs']['mmw_sampler'] = MultimodalWeightSampler()
+
+		args = DictConfig({'model': hyperparams['model_kwargs'], 'train': hyperparams['train_kwargs'],
+			'modalities': hyperparams['model_kwargs']['modality_names']})
+
+	kwargs['args'] = args
+
+
+	state_dict = CP['state_dict']
+
+	for k in list(state_dict.keys()):
+		# check if k begins with 'model.'
+		if k[:6] == 'model.':
+			state_dict[k[6:]] = state_dict.pop(k)
+	
+	if 'training_variational_model.projector.0.bias' in state_dict:
+		beta = hyperparams['model_kwargs']['variational_subnet']['beta'] if 'model_kwargs' in hyperparams else hyperparams['args'].model.variational_subnet.beta
+		beta = torch.as_tensor([]) if beta is None else torch.as_tensor(beta)
+		state_dict['variational_net.beta'] = beta
+
+
+		capacity  = hyperparams['model_kwargs']['variational_subnet']['capacity'] if 'model_kwargs' in hyperparams else hyperparams['args'].model.variational_subnet.capacity
+		state_dict['variational_net.capacity'] = torch.as_tensor(capacity)
+
+		state_dict['variational_net.projector.0.bias'] = state_dict.pop('training_variational_model.projector.0.bias')
+		state_dict['variational_net.projector.0.weight'] = state_dict.pop('training_variational_model.projector.0.weight')
+
+		state_dict.pop('validation_variational_model.projector.0.bias')
+		state_dict.pop('validation_variational_model.projector.0.weight')
+
+		state_dict['variational_net.model.posterior.projector.0.bias'] = state_dict['variational_net.projector.0.bias']
+		state_dict['variational_net.model.posterior.projector.0.weight'] = state_dict['variational_net.projector.0.weight']
+		state_dict['variational_net.model.prior.projector.0.bias'] = state_dict['variational_net.projector.0.bias']
+		state_dict['variational_net.model.prior.projector.0.weight'] = state_dict['variational_net.projector.0.weight']
+	
+	if 'mmw_sampler.alpha' in state_dict:
+		if state_dict['mmw_sampler.alpha'].dim() == 1:	state_dict['mmw_sampler.alpha'].unsqueeze_(1)
+
+
+
+	return kwargs, state_dict
 
 if __name__=='__main__':
 	main()

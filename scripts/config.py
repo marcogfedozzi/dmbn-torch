@@ -17,6 +17,8 @@ from omegaconf import OmegaConf
 
 from functools import partial
 
+OmegaConf.register_new_resolver(name="model", resolver= lambda cls: get_class(cls))
+OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations(cls))
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -102,6 +104,7 @@ class DatasetParams:
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     _target_:   str = 'config.DatasetParams'
 
+
 @dataclass
 class VariationalSubnet:
     beta:     float | None      = None # 1e-4
@@ -114,6 +117,9 @@ class VariationalSubnet:
     share_net_post_prior: bool  = False
     regularize_posterior: bool  = False
     _target_:   str        = 'config.VariationalSubnet'
+
+Variational = VariationalSubnet # tapullo to load old checkpoints
+
 
 @dataclass
 class ImageSubnet:
@@ -222,9 +228,6 @@ def hydra_instantiate(cfg: InstanceConfig):
     into the DictConfig, even though their type wouldn't be accepted by
     OmegaConf on initialization. We lose a bit of control in favor of ease of use.
     """
-
-    OmegaConf.register_new_resolver(name="model", resolver= lambda cls: get_class(cls))
-    OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations(cls))
 
     obj = hydra.utils.instantiate(cfg)
     _update_activation_(obj)
