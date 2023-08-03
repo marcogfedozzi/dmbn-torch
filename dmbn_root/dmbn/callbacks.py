@@ -23,14 +23,14 @@ class PeriodicCallback(pl.Callback, abc.ABC):
 		for s in self.next_step.keys():
 			setattr(self, f'on_{s}_epoch_end', partial(getattr(self, f'on_x_epoch_end'), step=s))
 
-	
+	@rank_zero_only
 	def on_x_epoch_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule, step: str) -> None:
-		if len(pl_module.step_data[step]) == 0: 
+		if len(pl_module.step_data[step]) == 0 or 'observation' not in pl_module.step_data[step]:
 			return
 		if trainer.current_epoch - self.next_step[step] < 0: return
 		
 		self.next_step[step] += self.period
-		
+
 		self._func_(step, trainer.current_epoch, pl_module.step_data[step])
 
 	def on_train_end(self, trainer: pl.Trainer, pl_module: pl.LightningModule) -> None:
@@ -99,6 +99,7 @@ class PlotCallback(PeriodicCallback):
 	@rank_zero_only
 	def _func_(self, step, epoch, data):
 		"""Plot"""
+		if len(data) == 0: return
 
 		plot_observed_target_generated(
 			data['observation'][self.modality_names[0]].detach().cpu(),

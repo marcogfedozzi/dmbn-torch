@@ -613,10 +613,10 @@ class MultimodalConstantWeighter(MultimodalWeighter):
 	def __init__(self, alpha, **kwargs):
 		nn.Module.__init__(self)
 
-		self.register_buffer('alpha', torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0).unsqueeze(1))
+		self.register_buffer('alpha', torch.nn.functional.normalize(torch.as_tensor(alpha),p=1,dim=0),persistent=False)
 
 	@property
-	def weights(self): return self.alpha
+	def weights(self): return self.alpha.unsqueeze(1)
 
 	def _set_weights_(self, modalities):
 		pass
@@ -637,13 +637,15 @@ class MultimodalDirichletRandomWeighter(MultimodalWeighter):
 		"""
 		super().__init__()
 
-		self.register_buffer('alpha', torch.as_tensor(alpha))
-		self.generator = torch.distributions.dirichlet.Dirichlet(self.alpha)
-	
-	def _set_weights_(self, modalities) -> List[torch.Tensor]:
-		self.weights = self.generator.sample(modalities.shape[1:2]).T
+		self.register_buffer('alpha', torch.as_tensor(alpha),persistent=False)
 
-class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
+	def _set_weights_(self, modalities) -> List[torch.Tensor]:
+		# NOTE: it might not be pretty to use the 'naked' torch function,
+		# but this avoids the overhead of creating a new distribution at each step
+		self.weights = torch.stack([torch._sample_dirichlet(self.alpha) for _ in range(modalities.shape[1])]).T
+
+
+class StepperMultimodalDirichletRandomWeighter(MultimodalDirichletRandomWeighter):
 	"""
 	Generates random weights for the weighted addition of hidden representations.
 
@@ -659,19 +661,18 @@ class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 		n_steps: the number of steps to reach the final_alpha starting from 1
 		"""
 
-		super().__init__()
+		super().__init__(alpha)
 		self.final_alpha 	= torch.as_tensor(final_alpha)
 		self.init_alpha 	= torch.as_tensor(alpha)
 		self.n_steps 		= warmup
 		self.scale 			= scale
 		self.c_ 			= 0
 
-		self.register_buffer('alpha', torch.as_tensor(alpha))
 
 		if self.scale == 'linear':
-			self.updater = self._LinUpdate_(self.alpha, self.final_alpha, self.n_steps)
+			self.updater = self._LinUpdate_(self.init_alpha, self.final_alpha, self.n_steps)
 		elif self.scale == 'log':
-			self.updater = self._LogUpdate_(self.alpha, self.final_alpha, self.n_steps)
+			self.updater = self._LogUpdate_(self.init_alpha, self.final_alpha, self.n_steps)
 
 
 	def step(self):
@@ -680,21 +681,16 @@ class StepperMultimodalDirichletRandomWeighter(MultimodalWeighter):
 			self.alpha = self.updater(self.alpha)
 			self.c_ += 1
 	
-	def _set_weights_(self, modalities) -> List[torch.Tensor]:
-		# NOTE: it might not be pretty to use the 'naked' torch function,
-		# but this avoids the overhead of creating a new distribution at each step
-		self.weights = torch.stack([torch._sample_dirichlet(self.alpha) for _ in range(modalities.shape[1])]).T
-
 	class _LinUpdate_(nn.Module):
 		def __init__(self, alpha, final_alpha, n_steps):
 			super().__init__()
-			self.register_buffer('k', (final_alpha - alpha)/ n_steps)
+			self.register_buffer('k', (final_alpha - alpha)/ n_steps, persistent=False)
 		def __call__(self, alpha):
 			return torch.clamp(alpha+self.k, min=0.0, max=1e3)
 		
 	class _LogUpdate_(nn.Module):
 		def __init__(self, alpha, final_alpha, n_steps):
 			super().__init__()
-			self.register_buffer('k', torch.pow(final_alpha/alpha, 1/n_steps))
+			self.register_buffer('k', torch.pow(final_alpha/alpha, 1/n_steps), persistent=False)
 		def __call__(self, alpha):
 			return torch.clamp(alpha*self.k, min=1e-5, max=1e5)

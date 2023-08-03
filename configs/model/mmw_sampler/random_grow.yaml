@@ -2,6 +2,6 @@
 
 type: random-incremental
 alpha: 0.001
-final_alpha: 1000
+final_alpha: 1000.0
 warmup: 1000
 scale: log

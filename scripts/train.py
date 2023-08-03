@@ -105,7 +105,7 @@ def main(cfg: InstanceConfig):
 				dirpath=MODEL_SAVE_DIR,
 				filename=model.name+"_ep{epoch}",
 		   		every_n_epochs=args.train.checkpoints.save,
-				monitor="valid_loss/loss",
+				monitor="validation_loss/loss",
 				save_last=True,
 				save_top_k=-1
 			)

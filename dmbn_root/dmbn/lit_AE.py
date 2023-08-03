@@ -130,7 +130,7 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 			psvargroup_ = [{'params': psvar_params, 'name': 'psvar'},]
 			
 			# Find the first cycle peak after the wait+warmup epochs
-			k = (wt_+wm_) // self.lr_cycle +1*((wt_+wm_) % self.lr_cycle > 0)
+			k = wt_ // self.lr_cycle +1*(wt_ % self.lr_cycle > 0)
 			wf_ = k * self.lr_cycle
 
 			if k % 2 == 0:

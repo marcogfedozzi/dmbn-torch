@@ -20,6 +20,7 @@ from lightning.pytorch.callbacks import ModelCheckpoint
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
 from dmbn.lit_DMBN import LitDMBN
+from dmbn.lit_AE import LitAE
 from dmbn.modules.masking import get_masked_len
 import os
 from typing import Any, List
@@ -40,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from functools import partial
 from omegaconf import OmegaConf, DictConfig, open_dict
-from config import InstanceConfig, hydra_instantiate, MultimodalWeightSampler, VariationalSubnet
+from config import InstanceConfig, hydra_instantiate, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
 
 
 import pandas as pd
@@ -67,33 +68,46 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 class ActionClassifier(LightningModule):
 	def __init__(self, name,
-		  backbone: nn.ModuleDict, backbone_output_size, 
-		  variational_net=None, is_vm_deep=False, n_samples=-1, 
-		  savepath=None):
+	      	backbone_type,
+	      	backbone_kwargs,  
+			backbone_state_dict=None, 
+			n_samples=None, 
+		  	savepath=None):
+		
 		super().__init__()
-		self.save_hyperparameters()
+
+		self.save_hyperparameters(ignore='backbone_state_dict')
 
 		self.name = name
-		self.modalities = list(backbone.keys())
-		self.backbone = backbone
-		self.variational_net = variational_net
-		self.is_vm_deep = is_vm_deep
+
+		self.backbone = backbone_type(backbone_kwargs)
+
+		if backbone_state_dict is not None:
+			print(f"Loading pretrained backbone")
+			backbone_type.load_state_dict(self.backbone, state_dict=backbone_state_dict, strict=False)
+
+		backbone_output_size = self.backbone.emb_len_before_xnp
+		self.modalities = self.backbone.modality_names
+		self.backbone.freeze()
+
+
+		self.is_variational = hasattr(self.backbone, 'variational_net') and self.backbone.is_variational
+
+		if self.is_variational and n_samples is None:
+			n_samples = self.backbone.variational_subnet.valid_samples,
+
 		self.n_samples = n_samples
 		self.savepath = savepath
 
-		if is_vm_deep:
-			self.get_vm_input = lambda _, tgt, __: list(tgt.values())
-		else:
-			self.get_vm_input = self._get_variational_input_
-
 		# FCN classifier that takes as input the output of the backbone and outputs the action (binary value)
 
-		keys = list(backbone.keys())
+		keys = self.modalities.copy()
 		insize = {k: backbone_output_size for k in keys}
 
-		if self.variational_net is not None:
-			keys.append('multi')
-			insize['multi'] = 2*self.variational_net.capacity if self.n_samples <= 0 else self.variational_net.capacity
+		if self.is_variational:
+			for p in ('posterior', 'prior'):
+				keys.append(f'variational-{p}')
+				insize[f'variational-{p}'] = 2*self.backbone.variational_net.capacity if self.n_samples <= 0 else self.backbone.variational_net.capacity
 
 		self.classify_z = self._classify_pz_ if self.n_samples <= 0 else self._classify_z_samples_
 
@@ -105,18 +119,15 @@ class ActionClassifier(LightningModule):
 		self.classifier = nn.ModuleDict(
 			{k: nn.Linear(insize[k], 2) for k in keys}
 		) # two actions: 0 = grasp, 1 = move
+
+		self.classifier.add_module('hidden', nn.Linear(self.backbone.emb_len_after_xnp if isinstance(self.backbone, LitDMBN) else self.backbone.emb_len_before_decoding,2))
+
 		self.criterion = nn.CrossEntropyLoss()
 		
 		self.metric = nn.ModuleDict({k: MulticlassConfusionMatrix(num_classes=2) for k in self.classifier.keys()})
 
 		for s in ('training', 'validation', 'test'):
 			setattr(self, f'{s}_step', partial(getattr(self, f'x_step'), step=s))
-	
-	def setup(self, stage: str) -> None:
-		
-		self.logger.experiment.add_scalar('Num Samples', self.n_samples, global_step=0)
-		self.logger.experiment.add_text('VM Deep', str(self.is_vm_deep), global_step=0)
-
 	
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
@@ -127,44 +138,71 @@ class ActionClassifier(LightningModule):
 				e.append(self.backbone[k](tgt[k], tgt_lens).squeeze(1))
 		return e
 
-	def _classify_pz_(self, pz):
+	def _classify_pz_(self, pz_post, pz_pre):
 		"""take as input the latent distribution and return the action logits"""
-		return self.classifier['multi'](pz.squeeze(1))
+		return self.classifier['variational-posterior'](pz_post.squeeze(1)),self.classifier['variational-prior'](pz_pre.squeeze(1))
 	
-	def _classify_z_samples_(self, pz):
+	def _classify_z_samples_(self, pz_post, pz_pre):
 		"""take as input samples from the latent distribution and return the action logits"""
-		z = self.variational_net.sample(pz, self.n_samples)
-		return self.classifier['multi'](z).mean(dim=1)
+		z_post = self.backbone.variational_net.sample(self.n_samples, 'train')
+		z_pre = self.backbone.variational_net.sample(self.n_samples, 'test')
+
+		return self.classifier['variational-posterior'](z_post).mean(dim=1), \
+				self.classifier['variational-prior'](z_pre).mean(dim=1)
+
 	
 	def forward(self, batch) -> Dict[str, torch.Tensor]:
 		a_hat = {}
 		x = {}
-		for k in self.modalities:
-			with torch.no_grad():
-				x[k] = self.backbone[k](batch['observation'][k], batch['obs_lens']).squeeze(1) # [batch, time, b_o_s]
+		e = self.backbone.encode(batch['observation'], batch['obs_lens'])
+
+		for i, k in enumerate(self.modalities):
+			x[k] = e[i] # [batch, time, b_o_s]
 			
 			per_frame_logits = self.classifier[k](x[k]) # [batch, time, 2]
+
 			# we need to reduce the dimensionality by averaging the logits over time, ignoring padding
 			mask = get_masked_len(per_frame_logits, batch['obs_lens'], True).unsqueeze(-1) # [batch, time, 1]
-
 			a_hat[k] = per_frame_logits.masked_fill(~mask, torch.nan).nanmean(dim=1) # [batch, 2]
+		
 
-		if self.variational_net is not None: # shallow and deep VM
+		# TODO: make this as transparent as possible
+		if isinstance(self.backbone, LitDMBN):
+			# generate the hidden representation after the XNP by querying for the last time step
+			tgt_lens = torch.ones_like(batch['tgt_lens'], dtype=torch.int64, device=batch['tgt_lens'].device)
+			tgt_times = torch.ones((batch['tgt_times'].shape[0],1), dtype=torch.float32, device=batch['tgt_times'].device)
+
+			h = self.backbone.hidden(e, batch['obs_lens'], tgt_times, tgt_lens, context={'time': batch['obs_times']})
+		
+		elif isinstance(self.backbone, LitAE):
+			# generaate the hidden representation after the projection by simply averaing the values
+			# across the autoencoded signal
+
+			h = self.backbone.projector(torch.sum(e, dim=0)) # [batch, 1, capacity]
+
+			mask = get_masked_len(h, batch['obs_lens'], True).unsqueeze(-1) # [batch, time, 1]
+			h = h.masked_fill(~mask, torch.nan).nanmean(dim=1) # [batch, 2]
+
+		a_hat['hidden'] = self.classifier['hidden'](h.squeeze(1))
+
+		if self.is_variational: # shallow and deep VM
 			# NOTE: For a deep variational net, only the frame information is used
 			with torch.no_grad():
-				e = self.get_vm_input(
-							x,
-							batch['target'],
-							batch['tgt_lens']
-						)
-				pz = self.variational_net(
-						e,
-						batch['tgt_lens']
-					) # [batch, 2*capacity]
+				self.backbone.variational_net.forward(
+					e, 
+					batch['observation'], batch['obs_lens'], 
+					batch['target'], batch['tgt_lens'],
+					self.backbone.encode,
+					'train' # to generate both posterior and prior pz
+				)
 				
-			# print the self.variational_net weights
+				pz_post = self.backbone.variational_net.pz['posterior']
+				pz_pre = self.backbone.variational_net.pz['prior']
 
-			a_hat['multi'] = self.classify_z(pz) # [batch, 2]
+			# print the self.backbone.variational_net weights
+
+			a_hat['variational-posterior'], a_hat['variational-prior'] = self.classify_z(pz_post, pz_pre) # [batch, 2]
+		
 
 		return a_hat
 
@@ -242,8 +280,6 @@ class ZeroOutTime(Callback):
 def main(cfg: InstanceConfig):
 	args = hydra_instantiate(cfg)
 
-	print(OmegaConf.to_yaml(cfg))
-
 	print_logger.setLevel(args.train.verbose)
 
 	print_logger.info(f"PyTorch version: {torch.__version__}")
@@ -277,16 +313,17 @@ def main(cfg: InstanceConfig):
 	print_logger.debug(f"Model save dir: {MODEL_SAVE_DIR}")
 
 	LITMODEL: LightningModule = args.model.type
+	
 
 	if args.model.name[:6] == 'random':
 		print_logger.info("Randomly initialized model (frozen)")
-		fullmodel = LITMODEL(args, print_logger)
+		state_dict = None
 	else:
-		kwargs, state_dict = fix_old_models(MODEL_SAVE_DIR, args)
+		print_logger.info(f"Loading state dict and kwargs from  {MODEL_SAVE_DIR}")
+
+		args, state_dict = fix_old_models(MODEL_SAVE_DIR, args)
 		
 		#try:
-		fullmodel = LITMODEL(**kwargs)
-		LITMODEL.load_state_dict(fullmodel, state_dict=state_dict, strict=False)
 		
 		#except KeyError as e:
 		#	print("### Unable to load model directly from checkpoint, resorting to hybrid loading ###")
@@ -296,20 +333,19 @@ def main(cfg: InstanceConfig):
 		#	fullmodel = LitDMBN.load_from_checkpoint(MODEL_SAVE_DIR, 
 		#				model_kwargs=hparams['model_kwargs'])
 
+
 	print_logger.info(f"Num samples: {args.model.variational_subnet.valid_samples}")
 	
 	REGR_SAVE_PATH = to_absolute_path(f"results_a/{args.model.name}/{args.dataset.augmentation.obs_tgt_splitter_kwargs.get('type', 'random')}")
 	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
 	model = ActionClassifier(args.model.name, 
-			   fullmodel.encoders, 
-				fullmodel.emb_len_before_xnp,
-				variational_net=fullmodel.variational_subnet if hasattr(fullmodel, 'is_variational') and fullmodel.is_variational else None,
-				is_vm_deep=args.model.variational_subnet.deep,
+			   	LITMODEL,
+				backbone_kwargs=args,
+				backbone_state_dict=state_dict, 
 				n_samples=args.model.variational_subnet.valid_samples,
 				savepath=REGR_SAVE_PATH,
 			)
-
 
 	callbacks=[
 			EarlyStopping(monitor='validation_loss', patience=5, mode='min'),
@@ -321,7 +357,7 @@ def main(cfg: InstanceConfig):
 				save_top_k=1)
 		]
 	if "notime" in args.model.name:
-		callbacks.append(ZeroOutTime(fullmodel.time_as_channel))
+		callbacks.append(ZeroOutTime(model.backbone.time_as_channel))
 		print_logger.info("Zeroing out time in the observation")
 
 	tb_logger = TensorBoardLogger(save_dir=REGR_SAVE_PATH)
@@ -366,11 +402,17 @@ def fix_old_models(checkpoint, args):
 		if not 'mmw_sampler' in hyperparams['model_kwargs']:
 			with open_dict(hyperparams['model_kwargs']):
 				hyperparams['model_kwargs']['mmw_sampler'] = MultimodalWeightSampler()
+		
+		if not 'image_subnet' in hyperparams['model_kwargs']:
+			with open_dict(hyperparams['model_kwargs']):
+				hyperparams['model_kwargs']['image_subnet'] = ImageSubnet()
+		if not 'ppc_subnet' in hyperparams['model_kwargs']:
+			with open_dict(hyperparams['model_kwargs']):
+				hyperparams['model_kwargs']['ppc_subnet'] = PPCSubnet()
 
-		args = DictConfig({'model': hyperparams['model_kwargs'], 'train': hyperparams['train_kwargs'],
+
+		args = DictConfig({'model': hyperparams['model_kwargs'], 'train': hyperparams['train_kwargs'], 'dataset':args.dataset,
 			'modalities': hyperparams['model_kwargs']['modality_names']})
-
-	kwargs['args'] = args
 
 
 	state_dict = CP['state_dict']
@@ -405,7 +447,7 @@ def fix_old_models(checkpoint, args):
 
 
 
-	return kwargs, state_dict
+	return args, state_dict
 
 if __name__=='__main__':
 	main()
