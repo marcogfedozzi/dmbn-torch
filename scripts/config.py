@@ -135,7 +135,7 @@ class PPCSubnet:
     name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
-    num_layers:       int            = 1
+    num_layers:       int       = 1
     _target_:   str             = 'config.PPCSubnet'
 
 ########################
@@ -161,6 +161,8 @@ class Model:
     merged_size:            int         = 1024
     split_head:             bool        = True
     modality_names:         Tuple[str, str] = field(default_factory=lambda: ())
+    pretrained_AE_name:     Optional[str]   = None
+    pretrained_AE_path:     Optional[str]   = '.'
 
 
 @dataclass

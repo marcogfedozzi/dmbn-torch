@@ -4,10 +4,12 @@ import torch
 import lightning.pytorch as pl
 import logging
 from functools import partial
+import os
 
 from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn.variational_model import VMEnsamble
+from dmbn.lit_AE import LitAE
 
 # Model structure:
 from dmbn.model import IMeanVarianceEstimator
@@ -16,6 +18,8 @@ from dmbn.modules import (
 	DMBNOriginalJointFabricator, 
 	DMBNOriginalHiddenFabricator, 
 	MultimodalWeightSamplerFabricator, MultimodalWeighter)
+
+from hydra.utils import get_original_cwd, to_absolute_path
 
 IS_PYTORCH_2 = int(torch.__version__.split('.')[0]) >= 2
 
@@ -32,11 +36,21 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.modality_names = args.model.modality_names
 		self.image_subnet_kwargs = args.model.image_subnet
 
-		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
-									       		**model_kwargs,
-												backbone_layers_dict=self.backbone_layers)()
-		self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
-									       		**model_kwargs)()
+		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
+
+
+		if not hasattr(args.model, 'pretrained_AE_name') or args.model.pretrained_AE_name is None:
+			self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
+													**model_kwargs,
+													backbone_layers_dict=self.backbone_layers)()
+			self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
+													**model_kwargs)()
+		else:
+			ae_path = os.path.join(to_absolute_path(args.model.pretrained_AE_path), args.model.pretrained_AE_name, 'models', 'last.ckpt')
+			self.print_logger.info(f"Loading and freezing pretrained AE from checkpoint {ae_path}")
+			backbone = LitAE.load_from_checkpoint(ae_path, strict=False)
+			backbone.freeze()
+			self.encoders, self.decoders = backbone.encoders, backbone.decoders
 		
 		self.hidden, self.projector_in_features = DMBNOriginalHiddenFabricator(
 										"hidden", 
@@ -47,7 +61,6 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.emb_len_after_xnp 	= self.projector_in_features
 		self.emb_len_before_decoding = model_kwargs.merged_size
 
-		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
 		self.has_variance = model_kwargs.split_head
 

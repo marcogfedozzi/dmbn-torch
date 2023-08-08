@@ -28,6 +28,8 @@ model:
   mmw_sampler:
     _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
+  pretrained_AE_name: null
+  pretrained_AE_path: results_ae
   
 train:
   _target_: config.Training
