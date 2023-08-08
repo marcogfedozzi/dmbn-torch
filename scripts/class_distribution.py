@@ -58,6 +58,9 @@ plt.style.use('seaborn')
 matplotlib.rcParams['mathtext.fontset'] = 'stix'
 matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
+colors = ['tab:blue', 'tab:orange', 'tab:purple']#, 'tab:red']
+
+
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
 def main(cfg: InstanceConfig):
 	seed_everything(42, workers=True)
@@ -115,7 +118,7 @@ def main(cfg: InstanceConfig):
 	k = 0
 
 	mks = list(model.metric.keys())
-	print(f"###\n{mks}\n###")
+
 
 	for j, test_sequence in enumerate(test_dl):
 
@@ -138,11 +141,56 @@ def main(cfg: InstanceConfig):
 					params[k][tail][mod][i,:] = get_mu_sigma(v)
 		k += 1
 
+	plot2(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH)
 
-	colors = ['tab:blue', 'tab:orange', 'tab:purple']#, 'tab:red']
+	plt.show(block=False)
 
-	#for fig_num, (subcolors, submod) in enumerate(zip(np.array_split(colors,len(colors)//2), np.array_split(mks,len(mks)//2))):
+	# input()
+
 	
+def get_obs(test_sequence, num_obs, tail='start'):
+	"""Get a random observation from the test sequence"""
+	out = {}
+	#idxs_ = torch.randperm(num_obs)
+
+	with torch.device('cuda' if torch.cuda.is_available() else 'cpu'):
+		for k, v in test_sequence.items():
+
+			if k == 'obs_lens' or k == 'tgt_lens':
+				out[k] = torch.as_tensor(num_obs).unsqueeze(0)
+				continue
+
+			if k == 'label':
+				out[k] = v
+				continue
+
+			if isinstance(v, dict):
+				out[k] = {}
+				for kk, vv in test_sequence[k].items():
+					out[k][kk] = vv[:,:num_obs] if tail=='start' else vv[:,-num_obs:]
+					out[k][kk] = torch.as_tensor(out[k][kk])
+			
+			else:
+
+				out[k] = v[:,:num_obs] if tail=='start' else v[:,-num_obs:]
+				out[k] = torch.as_tensor(out[k])
+
+	return out
+
+def get_mu_sigma(logits):
+	"""
+	Compute the mean and standard deviation of the Bernoulli emerging from the logits
+	"""
+
+	qp = nn.functional.softmax(logits, dim=-1).squeeze(0).detach().cpu().numpy()
+
+	mu = qp[1]
+	sigma = np.sqrt(qp[1]*qp[0])
+
+	return mu, sigma
+
+def plot1(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH):
+
 	fig, axes = plt.subplots(num_test_sequences,2)
 
 	supp_ = np.arange(max_len)
@@ -194,51 +242,68 @@ def main(cfg: InstanceConfig):
 	fig.savefig(os.path.join(LOG_SAVE_PATH, 'random', f'distribution{max_len}-0.png'), dpi=300)
 
 
-	plt.show(block=False)
+def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
+	# Plot the distance between the mean of the classifier Bernoulli the label
+	# for all actions in the same graph (dividing start and end)
+	# Ignore the STD as it can be derived from the mean
 
-	input()
+	fig, axes = plt.subplots(2, 1, figsize=(6,7))
+
+	supp_ = np.arange(max_len)
+	nth_tick = 5
+
+	for ax, tail in zip(axes, ('start', 'end')):
+		# reference lines
+		ax.plot(supp_, np.zeros_like(supp_), 	color='tab:green', linestyle='--')
+		ax.plot(supp_, np.ones_like(supp_)*0.5, color='tab:grey',  linestyle='--')
+
+
+		for c, mod in zip(colors, mks):
+			dmu = []
+			for p, label in zip(params, labels):
+				mu = p[tail][mod][:,0]
+				delta_mu = np.abs(mu - label)
+				dmu.append(delta_mu)
+				# mse_mu = (mu - label)**2
+				ax.plot(delta_mu, label=mod, color=c, alpha=0.4, linestyle=(0, (3,1,1,1,1,1)), linewidth=1)
+		
+			mean_mu = np.mean(dmu, axis=0)
+			std_mu = np.std(dmu, axis=0)
+
+			ax.plot(mean_mu, label='mean', color=c, linestyle='-', linewidth=4)
+			ax.fill_between(supp_, mean_mu+std_mu, mean_mu-std_mu, alpha=0.2, color=c)
+
+
+		ax.set_xticks(supp_, supp_+1)
+		ax.set_yticks(np.linspace(0,1,11), np.arange(0,11)/10, fontsize=14)
+		ax.set_xlim([0, max_len-1])
+		ax.set_ylim([-0.1, 1.1])
+
+		ax.set_title(f'{tail} observations', 
+				fontfamily='STIXGeneral',
+				fontweight='bold',fontsize=20)
+		ax.set_ylabel('$|y - \mu_y|$',
+				fontfamily='STIXGeneral',fontsize=16)
+
+		ax.set_xticks(supp_, supp_+1, fontsize=14)
+		[l.set_visible(False) for (i,l) in enumerate(ax.xaxis.get_ticklabels()) if ((i+1) % nth_tick != 0 and i != 0)]	
+		[l.set_visible(False) for l in ax.yaxis.get_ticklabels() if l.get_text() not in ['0.0', '0.5', '1.0']]
+
+		ax.set_aspect(10)
 
 	
-def get_obs(test_sequence, num_obs, tail='start'):
-	"""Get a random observation from the test sequence"""
-	out = {}
-	#idxs_ = torch.randperm(num_obs)
+	axes[-1].set_xlabel('number of observations',
+			fontfamily='STIXGeneral',fontsize=16)
+	handles = [
+		plt.plot([],[], color=c, label=m.replace('variational-posterior', 'post').replace('variational-prior', 'prior'))[0] 
+					for c, m in zip(colors, mks)
+	]
+	axes[0].legend(handles=handles, fontsize=16, loc='upper center', bbox_to_anchor=(0.5, 1.07), ncol=3, handlelength=1.0)
 
-	with torch.device('cuda' if torch.cuda.is_available() else 'cpu'):
-		for k, v in test_sequence.items():
+	#fig.subplots_adjust(**subplot_adjust)
+	fig.tight_layout()
+	fig.savefig(os.path.join(LOG_SAVE_PATH, 'random', f'distribution{max_len}-1.png'), dpi=300)
 
-			if k == 'obs_lens' or k == 'tgt_lens':
-				out[k] = torch.as_tensor(num_obs).unsqueeze(0)
-				continue
-
-			if k == 'label':
-				out[k] = v
-				continue
-
-			if isinstance(v, dict):
-				out[k] = {}
-				for kk, vv in test_sequence[k].items():
-					out[k][kk] = vv[:,:num_obs] if tail=='start' else vv[:,-num_obs:]
-					out[k][kk] = torch.as_tensor(out[k][kk])
-			
-			else:
-
-				out[k] = v[:,:num_obs] if tail=='start' else v[:,-num_obs:]
-				out[k] = torch.as_tensor(out[k])
-
-	return out
-
-def get_mu_sigma(logits):
-	"""
-	Compute the mean and standard deviation of the Bernoulli emerging from the logits
-	"""
-
-	qp = nn.functional.softmax(logits, dim=-1).squeeze(0).detach().cpu().numpy()
-
-	mu = qp[1]
-	sigma = np.sqrt(qp[1]*qp[0])
-
-	return mu, sigma
 
 if __name__=='__main__':
 	main()
