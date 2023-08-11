@@ -19,7 +19,7 @@ from dmbn.modules.utils import (
 )
 
 class GenericVM(ABC, nn.Module):
-	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True) -> None:
+	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True, is_post=True) -> None:
 		super().__init__()
 		#self.capacity = capacity
 		capacity = torch.tensor([]) if capacity is None else capacity
@@ -34,6 +34,9 @@ class GenericVM(ABC, nn.Module):
 		
 		self.projector = projector
 
+		if is_post is not None:
+			self.project = self.project_post if is_post else self.project_pre
+
 	@abstractmethod
 	def forward(self, e: List[torch.Tensor], batch_len) -> torch.Tensor:
 		"""Returns the distribution generated with the given input"""
@@ -47,10 +50,14 @@ class GenericVM(ABC, nn.Module):
 		# shape [batch, 1, capacity]
 		pass
 
-	def project(self, h, z):
+	def project_post(self, h, z):
 		"""Projects into higher dimension for decoding"""
 		# shape [batch, time, projector_sizes[1]]
 		return self.projector(torch.cat([h, z.expand(-1, h.shape[1], -1)], dim=-1))
+	def project_pre(self, e, z):
+		"""Projects into higher dimension for decoding"""
+		# shape [batch, time, projector_sizes[1]]
+		return self.projector(z).expand(-1, e.shape[1], -1) + e
 
 	@abstractmethod
 	def loss(self, pz):
@@ -77,16 +84,14 @@ class FixedVM(GenericVM):
 		return torch.as_tensor(0.0)
 
 class InferenceVM(GenericVM, ABC):
-	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
-		super().__init__(capacity, emb_len, projector, beta, batch_first)
+	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
+		super().__init__(capacity, emb_len, projector, beta, batch_first, is_post)
 
 		self.net = nn.Sequential(
 			nn.Linear(emb_len, hidden_len),
 			nn.ReLU(),
 			nn.Linear(hidden_len, 2*capacity)
 		)
-	
-
 
 	def sample(self, pz, n_samples=1):
 		mu = pz[:,:,:self.capacity]
@@ -127,8 +132,8 @@ class InferenceVM(GenericVM, ABC):
 
 
 class DeepInferenceVM(InferenceVM):
-	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
-		super().__init__(capacity, emb_len, projector, input_channels, beta, batch_first)
+	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
+		super().__init__(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
 
 		self.input_channels = input_channels
 
@@ -161,8 +166,8 @@ class DeepInferenceVM(InferenceVM):
 
 
 class ShallowInferenceVM(InferenceVM):
-	def __init__(self, capacity, emb_len, projector: nn.Module, _, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
-		super().__init__(capacity, emb_len, projector, _, beta, batch_first)
+	def __init__(self, capacity, emb_len, projector: nn.Module, _, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
+		super().__init__(capacity, emb_len, projector, _, beta, batch_first, is_post)
 	
 	def _prepare_input_(self, e, _):
 		M, B, T, C = e.shape
@@ -210,6 +215,7 @@ class VMEnsamble(GenericVM):
 				valid_samples=1,
 				wait=0, warmup=0,
 				regularize_posterior=False,
+				is_post=True,
 				**kwargs) -> None:
 		"""
 		- informed_prior: if informed_prior is True, the prior learns to generate predictions to match the posterior,
@@ -229,21 +235,30 @@ class VMEnsamble(GenericVM):
 		self.warmup = warmup
 		self.informed_prior = informed_prior
 		self.share_net_post_prior = share_net_post_prior
+
+
 		
 		if beta == None:
 			projector = nn.Sequential(nn.Linear(*projector_sizes), nn.ReLU())
 		else:
-			projector = nn.Sequential(
-				nn.Linear(
-					in_features	=projector_sizes[0]+capacity, 
-					out_features=projector_sizes[1]
-				), 
-				nn.ReLU()
-			)
+			if is_post:
+				projector = nn.Sequential(
+					nn.Linear(
+						in_features		= projector_sizes[0]+capacity, 
+						out_features	= projector_sizes[1]
+					), 
+					nn.ReLU()
+				)
+			else:
+				projector = nn.Sequential(
+					nn.Linear(
+						in_features		= capacity, 
+						out_features	= projector_sizes[1]
+					), 
+					nn.ReLU()
+				)
 		
-		super().__init__(capacity, emb_len, projector, beta, batch_first)
-
-
+		super().__init__(capacity, emb_len, projector, beta, batch_first, None)
 
 		if beta is None:
 			net = NullVM(-1, -1, projector, batch_first=batch_first)
@@ -251,7 +266,7 @@ class VMEnsamble(GenericVM):
 			self._loss_fn = {"posterior": lambda _,__,capacity,beta: torch.as_tensor(0), "prior": lambda _,__,capacity,beta: torch.as_tensor(0)}
 		else:
 			XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
-			_posterior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first)
+			_posterior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
 			self._loss_fn 	= {}
 			if informed_prior:
 				if regularize_posterior:
@@ -267,7 +282,7 @@ class VMEnsamble(GenericVM):
 				if share_net_post_prior:
 					_prior = _posterior
 				else:
-					_prior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first)
+					_prior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
 			else: 
 				_prior = FixedVM
 		

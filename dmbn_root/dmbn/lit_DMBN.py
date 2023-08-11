@@ -40,26 +40,8 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.image_subnet_kwargs = args.model.image_subnet
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
-
-
-		if not hasattr(args.model, 'pretrained_AE_name') or args.model.pretrained_AE_name is None:
-			self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
-													**model_kwargs,
-													backbone_layers_dict=self.backbone_layers)()
-			self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
-													**model_kwargs)()
-		else:
-			ae_path = os.path.join(to_absolute_path(args.model.pretrained_AE_path), args.model.pretrained_AE_name, 'models', 'last.ckpt')
-			self.print_logger.info(f"Loading and freezing pretrained AE from checkpoint {ae_path}")
-			backbone = LitAE.load_from_checkpoint(ae_path, strict=False)
-
-			if not hasattr(args.model, 'pretrained_AE_freeze') or args.model.pretrained_AE_freeze:
-				backbone.freeze()
-			self.encoders, self.decoders = backbone.encoders, backbone.decoders
-			for mod in (self.encoders, self.decoders):
-				for v in mod.values():
-					self.backbone_layers.update(v.named_modules())
 		
+		##### Hidden #####
 		self.hidden, self.projector_in_features = DMBNOriginalHiddenFabricator(
 										"hidden", 
 										hidden_size=model_kwargs.embedding_size, output_size=model_kwargs.merged_size, 
@@ -67,8 +49,40 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		
 		self.emb_len_before_xnp = model_kwargs.embedding_size
 		self.emb_len_after_xnp 	= self.projector_in_features
+		self.emb_len_after_proj = model_kwargs.embedding_size
 		self.emb_len_before_decoding = model_kwargs.merged_size
 
+		##### ////// #####
+
+		# WARN: pretrain projector does not match size of time-as-channel NPf output
+
+		##### Encoders ; Decoders ; Projector #####
+		if not hasattr(args.model, 'pretrained_AE_name') or args.model.pretrained_AE_name is None:
+			self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
+													**model_kwargs,
+													backbone_layers_dict=self.backbone_layers)()
+			self.encoders[self.modality_names[1]], self.decoders[self.modality_names[1]] = DMBNOriginalJointFabricator( 
+													**model_kwargs)()
+			
+			self.projector = torch.nn.Sequential(torch.nn.LayerNorm(self.emb_len_after_xnp),
+							torch.nn.Linear(self.emb_len_after_xnp, self.emb_len_before_decoding))
+		else:
+			ae_path = os.path.join(to_absolute_path(args.model.pretrained_AE_path), args.model.pretrained_AE_name, 'models', 'last.ckpt')
+			self.print_logger.info(f"Loading and freezing pretrained AE from checkpoint {ae_path}")
+			backbone = LitAE.load_from_checkpoint(ae_path, strict=False)
+
+			if not hasattr(args.model, 'pretrained_AE_freeze') or args.model.pretrained_AE_freeze:
+				backbone.freeze()
+
+			self.encoders, self.decoders = backbone.encoders, backbone.decoders
+			self.projector = backbone.projector
+
+			for mod in (self.encoders, self.decoders):
+				for v in mod.values():
+					self.backbone_layers.update(v.named_modules())
+
+			self.backbone_layers.update(self.projector.named_modules())
+		##### /////////////////////////////// #####
 
 		self.has_variance = model_kwargs.split_head
 
@@ -76,20 +90,25 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.time_as_channel = model_kwargs.time_kwargs.time_encoding == 'channel'
 		self.is_variational = model_kwargs.variational_subnet.beta != None
 
+		##### Variational Latent #####
 		self.variational_net = VMEnsamble(
 			emb_len=self.emb_len_before_xnp,
 			input_channels=(model_kwargs.frame_size[0], model_kwargs.joint_size[0]),
-			projector_sizes=(self.emb_len_after_xnp, self.emb_len_before_decoding),
+			projector_sizes=(self.emb_len_after_xnp, self.emb_len_after_xnp),
 			batch_first=True,
 			**model_kwargs.variational_subnet
 		)
 
+		self.forward = self.forward_vmpost if model_kwargs.variational_subnet.is_post else self.forward_vmpre
+		
+		##### ////////////////// #####
+
+		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()
+		
 		self.criterion = DMBNLoss(
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
 		)
-
-		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()
 
 		self.context = {"time": None}
 		self.step_data = {"train": {}, "validation": {}, "test": {}} # contains the input and output of the current step
@@ -104,6 +123,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		self.npf_layers = OrderedDict(sorted({k: v for k, v in self.hidden.npf.named_modules()}.items()))
 		self.init_variance_layers(self.has_variance)
+
 
 	def configure_optimizers(self) -> Any:
 
@@ -230,7 +250,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		return optimizers, lr_schedulers
 	
-	def forward(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+	def forward_vmpost(self, batch, n_samples=None, weighted=False, state=None) -> Any:
 
 		if state is None: state = self.trainer.state.stage
 		
@@ -255,7 +275,45 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		z = self.variational_net.sample(n_samples, state)
 		for zi in z.permute(1,0,2):
+			# first fuse the hidden representation h and the sampled latent z
 			hz 	= self.variational_net.project(h, zi.unsqueeze(1), state)
+			# then reproject everything to higher dimenion to match the decoder input
+			hz = self.projector(hz)
+
+			yield self.decode(hz, batch['tgt_lens'])
+	
+
+	def forward_vmpre(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+
+		if state is None: state = self.trainer.state.stage
+		
+		e = self.encode(batch['observation'], batch['obs_lens'])
+		if weighted:
+			e = self.mmw_sampler(e)
+		else:
+			e = e.div(2.0)
+
+		self.context['time'] =  batch['obs_times']
+
+		# (optional) Variational information addition
+		pz = self.variational_net.forward(
+			e, 
+			batch['observation'], batch['obs_lens'], 
+			batch['target'], batch['tgt_lens'],
+			self.encode,
+			state
+		)
+
+		z = self.variational_net.sample(n_samples, state)
+
+		for zi in z.permute(1,0,2):
+			# first fuse the encoded representation h and the sampled latent z
+			ez 	= self.variational_net.project(e, zi.unsqueeze(1), state)
+			# project the encoded+latent representation to the hidden space
+			h = self.hidden(ez, batch['obs_lens'], batch['tgt_times'], batch['tgt_lens'], context=self.context)
+			# then reproject everything to higher dimenion to match the decoder input
+			hz = self.projector(h)
+
 			yield self.decode(hz, batch['tgt_lens'])
 	
 	

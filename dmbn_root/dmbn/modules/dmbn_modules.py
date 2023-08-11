@@ -297,13 +297,6 @@ class DMBNOriginalHiddenFabricator():
 				**npf_kwargs
 			)
 
-			# projector = nn.Sequential(
-			# 				nn.Linear(
-			# 					in_features=hidden_size+time_joiner.get_output_size(time_enc.get_output_size()), 
-			# 					out_features=output_size), 
-			# 				nn.ReLU()
-			# 			)
-		
 			self.projector_size = hidden_size+time_joiner.get_output_size(time_enc.get_output_size())
 
 		elif np_type == "AttnCNP":
@@ -314,12 +307,6 @@ class DMBNOriginalHiddenFabricator():
 				**npf_kwargs
 			)
 
-			#projector = nn.Sequential(
-			#				nn.Linear(
-			#					in_features=hidden_size, 
-			#					out_features=output_size), 
-			#				nn.ReLU()
-			#			)
 			self.projector_size = hidden_size
 
 		else:

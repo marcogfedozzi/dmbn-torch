@@ -121,6 +121,7 @@ class VariationalSubnet:
     informed_prior: bool        = False
     share_net_post_prior: bool  = False
     regularize_posterior: bool  = False
+    is_post:    bool            = True # whether the net samples are appended before or after the xNP
     _target_:   str        = 'config.VariationalSubnet'
 
 Variational = VariationalSubnet # tapullo to load old checkpoints
