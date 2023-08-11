@@ -19,7 +19,7 @@ from dmbn.callbacks import PlotCallback, LogEmbeddingCallback, UpdateDatamoduleE
 import logging
 import hydra
 from hydra.core.config_store import ConfigStore
-from config import InstanceConfig, hydra_instantiate
+from config import InstanceConfig
 from omegaconf import OmegaConf
 from hydra.utils import get_original_cwd, to_absolute_path
 
@@ -46,9 +46,10 @@ cs.store(name="instance_config", node=InstanceConfig)
 @hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(cfg: InstanceConfig):
 
-	args = hydra_instantiate(cfg)
+	args = hydra.utils.instantiate(cfg)
+	
 
-	print(OmegaConf.to_yaml(cfg))
+	print_logger.info(OmegaConf.to_yaml(cfg))
 
 	print_logger.setLevel(args.train.verbose)
 
@@ -122,7 +123,7 @@ def main(cfg: InstanceConfig):
 		)
 	
 	if args.dataset.augmentation.obs_tgt_splitter_kwargs.get('sequence_length', None) is not None:
-		print_logger.info(f"Using sequence length {args.dataset.augmentation.sequence_length} for training.")
+		print_logger.info(f"Using sequence length {args.dataset.augmentation.obs_tgt_splitter_kwargs.sequence_length} for training.")
 		callbacks.append(UpdateDatamoduleEpochCallback())
 
 	callbacks.append(TQDMProgressBar(refresh_rate=10))

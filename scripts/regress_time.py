@@ -48,7 +48,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from functools import partial
 from omegaconf import OmegaConf
-from config import InstanceConfig, hydra_instantiate
+from config import InstanceConfig
 
 
 from contextlib import nullcontext
@@ -148,7 +148,7 @@ class ZeroOutTime(Callback):
 
 @hydra.main(config_path="../configs", config_name="regress-time", version_base='1.1')
 def main(cfg: InstanceConfig):
-	args = hydra_instantiate(cfg)
+	args = hydra.utils.instantiate(cfg)
 
 	print(OmegaConf.to_yaml(cfg))
 

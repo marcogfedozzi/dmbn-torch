@@ -5,4 +5,4 @@ npf_kwargs:
   name: AttnCNP
 time_encoding: context
 embedding_kwargs: 
-  activatoin_fn: tanh
+  activation: ${activation:tanh}

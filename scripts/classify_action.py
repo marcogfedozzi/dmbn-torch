@@ -41,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from functools import partial
 from omegaconf import OmegaConf, DictConfig, open_dict
-from config import InstanceConfig, hydra_instantiate, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
+from config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
 
 
 import pandas as pd
@@ -278,7 +278,7 @@ class ZeroOutTime(Callback):
 
 @hydra.main(config_path="../configs", config_name="clsf-action", version_base='1.1')
 def main(cfg: InstanceConfig):
-	args = hydra_instantiate(cfg)
+	args = hydra.utils.instantiate(cfg)
 
 	print_logger.setLevel(args.train.verbose)
 

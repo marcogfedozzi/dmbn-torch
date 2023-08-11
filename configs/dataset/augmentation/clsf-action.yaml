@@ -5,8 +5,8 @@ time_augmentation:  default
 time_inserter:      channel
 
 obs_tgt_splitter_kwargs:
-  name: fixed
-  type: start
+  name: random # fixed
+  type: random # start
   target_include_observation: False
   obs_min_samples:     10
   obs_max_samples:     10

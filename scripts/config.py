@@ -18,7 +18,7 @@ from omegaconf import OmegaConf
 from functools import partial
 
 OmegaConf.register_new_resolver(name="model", resolver= lambda cls: get_class(cls))
-OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations(cls))
+OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations[cls])
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -37,8 +37,9 @@ class _ACT_():
     # a nn.Module, that is not accepted by OmegaConf being not a primary type.
     # The workaround is to insert the value afterwards, in principle going against
     # OmegaConf rules and best practices.
-    activation_fn: str = "relu"
-    activation: Any = None #field(init=False)
+    #activation_fn: str = "relu"
+
+    activation: Any = nn.ReLU #field(init=False)
     
     #def __post_init__(self):
     #    self.activation = _emb_activations[self.activation_fn]
@@ -53,18 +54,22 @@ class NPF:
     num_decoder_layers: int = 1
 
 @dataclass
-class Embedding(_ACT_):
-  normed: bool = False
-  _target_: str = 'config.Embedding'
+class Embedding():
+    normed: bool = False
+    activation: Any = MISSING
+
+    _target_: str = 'config.Embedding'
 
 @dataclass
-class Time(_ACT_):
-  time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
-  time_support: str = "continuous" # ('continuous', 'discrete', 'ffn')
-  normed: bool = False
-  invert_join: bool = False
-  ffn_scale: float = 1.0
-  _target_: str = 'config.Time'
+class Time():
+    time_encoding: str = "context" # ('channel', 'context', 'context-reproject', 'none')
+    time_support: str = "continuous" # ('continuous', 'discrete', 'ffn')
+    normed: bool = False
+    invert_join: bool = False
+    ffn_scale: float = 1.0
+    activation: Any = MISSING
+
+    _target_: str = 'config.Time'
 
 @dataclass
 class MultimodalWeightSampler():
@@ -163,6 +168,7 @@ class Model:
     modality_names:         Tuple[str, str] = field(default_factory=lambda: ())
     pretrained_AE_name:     Optional[str]   = None
     pretrained_AE_path:     Optional[str]   = '.'
+    pretrained_AE_freeze:   bool            = True
 
 
 @dataclass
@@ -201,7 +207,8 @@ class InstanceConfig:
 
     def __post_init__(self):
         # If has variational path do not generate variance
-        self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
+        if self.dataset.params.generate_variance is None:
+            self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
         self.model.split_head = self.dataset.params.generate_variance
         
         if self.train.loss == None:
@@ -210,40 +217,3 @@ class InstanceConfig:
         assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet.weights is not None), \
             "Using a pretrained image encoder with channel time encoding is not supported yet."
 
-def _update_activation_(cfg_obj: DictConfig):
-    def _recurse_(d):
-        for v in d.values():
-            if isinstance(v, dict) or isinstance(v, DictConfig):
-                if "activation_fn" in v.keys():
-                    v["activation"] = _emb_activations[v["activation_fn"]]
-                else:
-                    _recurse_(v)
-    
-    _recurse_(cfg_obj.model)
-
-cs = ConfigStore.instance()
-cs.store(name="dmbn_config", node=InstanceConfig)
-
-def hydra_instantiate(cfg: InstanceConfig):
-    """
-    This workaround forcefully inserts the activation functions classes
-    into the DictConfig, even though their type wouldn't be accepted by
-    OmegaConf on initialization. We lose a bit of control in favor of ease of use.
-    """
-
-    obj = hydra.utils.instantiate(cfg)
-    _update_activation_(obj)
-
-    return obj
-
-
-
-@hydra.main(config_path="../configs", config_name="config", version_base='1.2')
-def main(_cfg: InstanceConfig):
-
-    obj = hydra_instantiate(_cfg)
-    print(obj)
-
-
-if __name__=="__main__":
-    main()

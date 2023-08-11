@@ -8,8 +8,8 @@ npf_kwargs:
   num_decoder_layers: 4
 time_kwargs:
   time_encoding: context
-  activation_fn: relu6
+  activation: ${activation:relu6}
   normed: False
 embedding_kwargs:
-  activation_fn: relu6
+  activation: ${activation:relu6}
   normed: False

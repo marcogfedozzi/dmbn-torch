@@ -36,7 +36,7 @@ import matplotlib
 import numpy as np
 from functools import partial
 from omegaconf import OmegaConf, DictConfig, open_dict
-from config import InstanceConfig, hydra_instantiate, MultimodalWeightSampler, VariationalSubnet
+from config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet
 
 import pandas as pd
 import seaborn as sns
@@ -58,14 +58,14 @@ plt.style.use('seaborn')
 matplotlib.rcParams['mathtext.fontset'] = 'stix'
 matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
-colors = ['tab:blue', 'tab:orange', 'tab:purple']#, 'tab:red']
+colors = ['tab:blue', 'tab:orange', 'tab:purple', 'tab:red', 'tab:green']
 
 
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
 def main(cfg: InstanceConfig):
 	seed_everything(42, workers=True)
 
-	args = hydra_instantiate(cfg)
+	args = hydra.utils.instantiate(cfg)
 
 	print_logger.setLevel(args.train.verbose)
 
@@ -145,7 +145,7 @@ def main(cfg: InstanceConfig):
 
 	plt.show(block=False)
 
-	# input()
+	input()
 
 	
 def get_obs(test_sequence, num_obs, tail='start'):

@@ -5,8 +5,8 @@ npf_kwargs:
   name: AttnCNP
 time_kwargs:
   time_encoding: context
-  activation_fn: relu6
+  activation: ${activation:relu6}
   normed: True
 embedding_kwargs:
-  activation_fn: relu6
+  activation: ${activation:relu6}
   normed: True

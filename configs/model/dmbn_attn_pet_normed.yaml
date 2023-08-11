@@ -7,5 +7,5 @@ time_kwargs:
   time_encoding: context
   normed: True
 embedding_kwargs:
-  activation_fn: relu
+  activation: ${activation:relu}
   normed: True

@@ -6,5 +6,5 @@ npf_kwargs:
 time_kwargs:
   time_encoding: channel
 embedding_kwargs:
-  activation_fn: relu
+  activation: ${activation:relu}
   normed: False

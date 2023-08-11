@@ -5,9 +5,9 @@ npf_kwargs:
   name: CNP
 time_kwargs:
   time_encoding: context-reproject
-  activation_fn: relu6
+  activation: ${activation:relu6}
   invert_join: True
   normed: True
 embedding_kwargs:
-  activation_fn: relu6
+  activation: ${activation:relu6}
   normed: True
