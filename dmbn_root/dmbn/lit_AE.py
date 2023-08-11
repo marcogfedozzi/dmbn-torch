@@ -51,6 +51,7 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		model_kwargs = args.model
 		train_kwargs = args.train
 		dataset_kwargs = args.dataset
+		self.image_subnet_kwargs = model_kwargs.image_subnet
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
@@ -96,41 +97,53 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		ae_params 		= (p for m in self.base_layers.values() 		for p in m.parameters())
 		mu_params 		= (p for m in self.mean_layers.values() 		for p in m.parameters())
 		psvar_params 	= (p for m in self.variance_layers.values() 	for p in m.parameters())
-		
-		pgroups_ = [
-			{'params': ae_params, 'name': 'AE'},
-			{'params': mu_params, 'name': 'mu'},
-		]
-		trisched_low_ 	= [1e-3, 1e-2]
-		trisched_high_ 	= [1e-3, 1e-4]
+		bbone_params 	= (p for m in self.backbone_layers.values() 	for p in m.parameters())
 
-		if self.has_variance: 
-			trisched_low_ 	= [1e-3, 1e-3] #, 1e-9]
-			trisched_high_ 	= [1e-3, 1e-9] #, 1e-3]
+		wt_ = self.varlayers_wait
+		wm_ = self.varlayers_warmup
 
-		optimizers = []
-		lr_schedulers = []
+		# AE Optimizer
+		optimizer = torch.optim.AdamW([{'params': ae_params, 'name': 'AE'},], lr=1e-3, weight_decay=1e-2)
 
-		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
 
-		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
-				trisched_low_, trisched_high_,
+		lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(optimizer, T_0=wm_, T_mult=1, eta_min=1e-6)
+
+		optimizers 		= [optimizer,]
+		lr_schedulers 	= [lr_scheduler,]
+
+		# Pretrained
+
+		if self.backbone_layers != {}:
+			backbone_optimizer = torch.optim.AdamW([{'params': bbone_params, 'name': 'backbone'},], lr=1e-4, weight_decay=1e-3)
+			backbone_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(backbone_optimizer, milestones=[self.image_subnet_kwargs.warmup],
+				schedulers=[
+					torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.image_subnet_kwargs.warmup),
+					torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(backbone_optimizer, T_0=wm_, T_mult=1, eta_min=1e-6)
+			])
+			
+			optimizers.append(backbone_optimizer)
+			lr_schedulers.append(backbone_lr_scheduler)
+
+		# Mean Optimizer
+
+		mu_optimizer = torch.optim.AdamW([{'params': mu_params, 'name': 'mu'},], lr=1e-3, weight_decay=1e-2)
+
+		mu_lr_scheduler = torch.optim.lr_scheduler.CyclicLR(mu_optimizer, 
+				1e-2, 1e-4,
 				self.lr_cycle, mode="triangular2", cycle_momentum=False)
-	
-		optimizers.append(optimizer)
-		lr_schedulers.append(lr_scheduler)
+
+		optimizers.append(mu_optimizer)
+		lr_schedulers.append(mu_lr_scheduler)
 
 		# Variance Head
 		# 
 
-		wt_ = self.varlayers_wait
-		wm_ = self.varlayers_warmup
 		if self.has_variance:
 
 			psvargroup_ = [{'params': psvar_params, 'name': 'psvar'},]
 			
 			# Find the first cycle peak after the wait+warmup epochs
-			k = wt_ // self.lr_cycle +1*(wt_ % self.lr_cycle > 0)
+			k = wm_ // self.lr_cycle +1*((wm_ % self.lr_cycle) > 0)
 			wf_ = k * self.lr_cycle
 
 			if k % 2 == 0:
@@ -140,11 +153,9 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 				# if odd the next slope will be ascending
 				m_, M_ = 1e-3, 1e-9
 
-			lr_psvar_optimizer = torch.optim.AdamW(psvargroup_, lr=1e-3, weight_decay=1e-1)
+			lr_psvar_optimizer = torch.optim.AdamW(psvargroup_, lr=1e-3, weight_decay=1e-2)
 			scheds = []
 			milestones = []
-
-			print(f"wf_={wf_}, wm_={wm_}, wt_={wt_}")
 
 			if wt_ > 0:
 				scheds.append(torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_))
@@ -218,6 +229,10 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		opts = self.optimizers()
+
+		if not isinstance(opts, list):
+			opts = [opts,]
+
 		for opt in opts:
 			opt.zero_grad()
 
@@ -231,8 +246,12 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		return out
 
 	def on_train_epoch_end(self) -> None:
-		for sched in self.lr_schedulers():
-			sched.step()
+		scheds = self.lr_schedulers()
+		if not isinstance(scheds, list):
+			scheds.step()
+		else:
+			for sched in scheds:
+				sched.step()
 
 
 		self.mmw_sampler.step()

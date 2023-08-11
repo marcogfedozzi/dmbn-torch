@@ -1,5 +1,6 @@
 from typing import Any, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
+from lightning.pytorch.utilities import grad_norm
 import torch
 import lightning.pytorch as pl
 import logging
@@ -10,6 +11,8 @@ from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricato
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn.variational_model import VMEnsamble
 from dmbn.lit_AE import LitAE
+
+from collections import OrderedDict
 
 # Model structure:
 from dmbn.model import IMeanVarianceEstimator
@@ -49,8 +52,13 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			ae_path = os.path.join(to_absolute_path(args.model.pretrained_AE_path), args.model.pretrained_AE_name, 'models', 'last.ckpt')
 			self.print_logger.info(f"Loading and freezing pretrained AE from checkpoint {ae_path}")
 			backbone = LitAE.load_from_checkpoint(ae_path, strict=False)
-			backbone.freeze()
+
+			if not hasattr(args.model, 'pretrained_AE_freeze') or args.model.pretrained_AE_freeze:
+				backbone.freeze()
 			self.encoders, self.decoders = backbone.encoders, backbone.decoders
+			for mod in (self.encoders, self.decoders):
+				for v in mod.values():
+					self.backbone_layers.update(v.named_modules())
 		
 		self.hidden, self.projector_in_features = DMBNOriginalHiddenFabricator(
 										"hidden", 
@@ -92,18 +100,34 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		self.varlayers_wait 	= self.train_kwargs.wait
 		self.varlayers_warmup 	= self.train_kwargs.warmup
+		self.lr_cycle = args.train.lr_cycle
 
+		self.npf_layers = OrderedDict(sorted({k: v for k, v in self.hidden.npf.named_modules()}.items()))
 		self.init_variance_layers(self.has_variance)
 
 	def configure_optimizers(self) -> Any:
 
-		base_params 	= (p for m in self.base_layers.values() 		for p in m.parameters())
+		ae_params 		= (p for m in self.base_layers.values() 		for p in m.parameters())
+		npf_params 		= (p for m in self.npf_layers.values() 			for p in m.parameters())
 		mu_params 		= (p for m in self.mean_layers.values() 		for p in m.parameters())
 		psvar_params 	= (p for m in self.variance_layers.values() 	for p in m.parameters())
+
+		optimizers = []
+		lr_schedulers = []
+
+		# TODO: add slow start to attentive layers only
+		npf_optimizer = torch.optim.AdamW([{'params': npf_params, 'name': 'npf'},]	, lr=1e-3, weight_decay=1e-2)
+		optimizers.append(npf_optimizer)
+
+		if self.train_kwargs.lr_slow_start > 0:
+			milestone = int(self.train_kwargs.lr_slow_start)
+			lr_scheduler = torch.optim.lr_scheduler.LinearLR(npf_optimizer, start_factor=1e-6, end_factor=1, total_iters=milestone)
+			self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
+
 		
 		pgroups_ = [
-			{'params': base_params},
-			{'params': mu_params},
+			{'params': ae_params, 'name': 'AE'},
+			{'params': mu_params, 'name': 'mu'},
 		]
 		trisched_low_ 	= [1e-3, 1e-2]
 		trisched_high_ 	= [1e-3, 1e-4]
@@ -112,51 +136,66 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			trisched_low_ 	= [1e-3, 1e-3] #, 1e-9]
 			trisched_high_ 	= [1e-3, 1e-9] #, 1e-3]
 
-		optimizers = []
-		lr_schedulers = []
 
 		optimizer = torch.optim.Adam(pgroups_, lr=1e-3)
 
 		lr_scheduler = torch.optim.lr_scheduler.CyclicLR(optimizer, 
 				trisched_low_, trisched_high_,
-				self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
+				self.lr_cycle, mode="triangular2", cycle_momentum=False)
 	
-		optimizers.append(optimizer)
-		lr_schedulers.append(lr_scheduler)
+
+		optimizers 		= [optimizer,]
+		lr_schedulers 	= [lr_scheduler,]
 
 		# Variance Head
 		# 
-		if self.has_variance:
-			wt_ = self.varlayers_wait
-			wm_ = self.varlayers_warmup
-			# Find the first cycle peak after the wait+warmup epochs
-			wf_ = ((wt_+wm_) // self.train_kwargs.lr_cycle +1 ) * self.train_kwargs.lr_cycle
 
-			if ((wt_+wm_) // self.train_kwargs.lr_cycle) % 2 == 0:
+		wt_ = self.varlayers_wait
+		wm_ = self.varlayers_warmup
+		if self.has_variance:
+
+			psvargroup_ = [{'params': psvar_params, 'name': 'psvar'},]
+			
+			# Find the first cycle peak after the wait+warmup epochs
+			k = wt_ // self.lr_cycle +1*(wt_ % self.lr_cycle > 0)
+			wf_ = k * self.lr_cycle
+
+			if k % 2 == 0:
 				# if even, the next slope will be descending
-				m_, M_ = 1e-3, 1e-9
+				m_, M_ = 1e-9, 1e-3
 			else:
 				# if odd the next slope will be ascending
-				m_, M_ = 1e-9, 1e-3
+				m_, M_ = 1e-3, 1e-9
 
-			lr_psvar_optimizer = torch.optim.AdamW(psvar_params, lr=1e-3, weight_decay=1e-1)
-			lr_psvar_scheduler = torch.optim.lr_scheduler.SequentialLR(lr_psvar_optimizer,
-			[
-				torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_),
-				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1e-6, 	end_factor=1, total_iters=wm_),
-				torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1, 		end_factor=1, total_iters=wm_),
-				torch.optim.lr_scheduler.CyclicLR(lr_psvar_optimizer, 
+			lr_psvar_optimizer = torch.optim.AdamW(psvargroup_, lr=1e-3, weight_decay=1e-1)
+			scheds = []
+			milestones = []
+
+			if wt_ > 0:
+				scheds.append(torch.optim.lr_scheduler.ConstantLR(lr_psvar_optimizer, 0.0, total_iters=wt_))
+				milestones.append(wt_)
+			if wm_ > 0:
+				scheds.append(torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_-wt_))
+				milestones.append(wm_)
+			if wf_ > wm_:
+				scheds.append(torch.optim.lr_scheduler.LinearLR(lr_psvar_optimizer, start_factor=1, end_factor=1, total_iters=wf_-wm_-wt_))
+				milestones.append(wf_)
+			
+			scheds.append(torch.optim.lr_scheduler.CyclicLR(lr_psvar_optimizer, 
 					m_, M_,
-					self.train_kwargs.lr_cycle, mode="triangular2", cycle_momentum=False)
-			],
-			(wt_, wm_, wf_))
+					self.lr_cycle, mode="triangular2", cycle_momentum=False))
+			
+			if len(scheds) > 1:
+				lr_psvar_scheduler = torch.optim.lr_scheduler.SequentialLR(lr_psvar_optimizer, scheds, milestones)
+			else:
+				lr_psvar_scheduler = scheds[0]
 
 			optimizers.append(lr_psvar_optimizer)
 			lr_schedulers.append(lr_psvar_scheduler)
 		
 		
 		if self.is_variational:
-			variational_optimizer = torch.optim.AdamW(self.variational_net.parameters(), lr=1e-3, weight_decay=1e-3)
+			variational_optimizer = torch.optim.AdamW([{'params': self.variational_net.parameters(), 'name': 'variational'},], lr=1e-3, weight_decay=1e-3)
 
 			# Variational Net scheduler:
 			# - constant at 0 until `wait` epochs
@@ -168,34 +207,23 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			variational_lr_scheduler = torch.optim.lr_scheduler.SequentialLR(variational_optimizer,
 				[
 					torch.optim.lr_scheduler.ConstantLR(variational_optimizer, 0.0, total_iters=wt_),
-					torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_),
-					torch.optim.lr_scheduler.ExponentialLR(variational_optimizer, 0.98)
+					torch.optim.lr_scheduler.LinearLR(variational_optimizer, start_factor=1e-6, end_factor=1, total_iters=wm_-wt_),
+					torch.optim.lr_scheduler.CosineAnnealingWarmRestarts(variational_optimizer, T_0=wm_, T_mult=1, eta_min=1e-9)
 				],
 				(wt_, wm_)
 			)
 			optimizers.append(variational_optimizer)
 			lr_schedulers.append(variational_lr_scheduler)
 		
-		# TODO: add slow start to attentive layers only
-		#if self.train_kwargs.lr_slow_start > 0:
-		#	milestone = int(self.train_kwargs.lr_slow_start)
-		#	lr_scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer,
-		#		[
-		#			torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-6, end_factor=1, total_iters=milestone),
-		#			lr_scheduler
-		#		],
-		#		[milestone]
-		#	)
-		#	self.print_logger.info(f"Sequential LR Scheduler with milestone at {milestone}")
-
+		
 
 		#### Backbone LR Scheduler ####
 
 		self.print_logger.debug(f"Backbone layers: {self.backbone_layers.keys()}")
 
 		if self.backbone_layers != {}:
-			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.backbone_layers.values() for p in m.parameters())}], lr=1e-5)
-			backbone_lr_scheduler = torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.model.image_subnet_kwargs.warmup)
+			backbone_optimizer = torch.optim.Adam([{'params': (p for m in self.backbone_layers.values() for p in m.parameters()), 'name': 'backbone'}], lr=1e-5)
+			backbone_lr_scheduler = torch.optim.lr_scheduler.LinearLR(backbone_optimizer, start_factor=1e-6, end_factor=1, total_iters=self.image_subnet_kwargs.warmup)
 			
 			optimizers.append(backbone_optimizer)
 			lr_schedulers.append(backbone_lr_scheduler)
@@ -260,6 +288,9 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
 		opts = self.optimizers()
+		
+		if not isinstance(opts, list):
+			opts = [opts,]
 		for opt in opts:
 			opt.zero_grad()
 
@@ -295,8 +326,12 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		super().on_train_epoch_end()
 
 		scheds = self.lr_schedulers()
-		for sched in scheds:
-			sched.step()
+
+		if not isinstance(scheds, list):
+			scheds.step()
+		else:
+			for sched in scheds:
+				sched.step()
 
 		self.mmw_sampler.step()
 		# self.training_variational_model.warm()
@@ -351,4 +386,18 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		
 		self.step_data[step] = {}
 
+
+	def on_before_optimizer_step(self, optimizer):
+		# Compute the 2-norm for each layer
+		# If using mixed precision, the gradients are already unscaled here
+		norms = {}
+		for module in (self.encoders, self.decoders):
+			for name, layer in module.items():
+				d = {f"{name}-{k}": v for k,v in grad_norm(layer, norm_type=2).items()}
+				norms.update(d)
+
+		norms.update(grad_norm(self.hidden, norm_type=2))
+		norms.update(grad_norm(self.variational_net, norm_type=2))
+
+		self.log_dict(norms)
 

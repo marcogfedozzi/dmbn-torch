@@ -27,6 +27,7 @@ class IMeanVarianceEstimator(nn.Module):
 		self.mean_layers 			= OrderedDict()
 		self.variance_layers 		= OrderedDict()
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
+		self.npf_layers 			= OrderedDict() 
 
 	def init_variance_layers(self, split_head):
 		self.discover_variance_layers()
@@ -84,13 +85,15 @@ class IMeanVarianceEstimator(nn.Module):
 
 	def discover_variance_layers(self):
 		"""Self-discovery of variance layers"""
-		m_, v_, b_ = {}, {}, {}
+		m_, v_, b_ = {}, {}, {} 
 		for name, module in self.named_modules():
 			if  not isinstance(module, nn.Module) or \
 		 		not hasattr(module, "weight"): continue
 			if  "mean" in name: 	m_[name] = module
 			elif "psvar" in name: 	v_[name] = module
-			elif module not in self.backbone_layers.values():			
+
+			elif module not in self.backbone_layers.values() and \
+				 module not in self.npf_layers.values():		 	
 				b_[name] = module
 
 		self.base_layers 		= OrderedDict(sorted(b_.items()))

@@ -127,12 +127,13 @@ class InferenceVM(GenericVM, ABC):
 
 
 class DeepInferenceVM(InferenceVM):
-	def __init__(self, capacity, emb_len, input_channels, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
-		super().__init__(capacity, emb_len, input_channels, projector, beta, batch_first)
+	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
+		super().__init__(capacity, emb_len, projector, input_channels, beta, batch_first)
 
 		self.input_channels = input_channels
 
 		enc_conv_channels = (self.input_channels[0], 32, 64) # small net
+
 		enc_pool_kernel_size = (8,8)
 		enc_conv_kernel_size = (3,3)
 
@@ -154,26 +155,14 @@ class DeepInferenceVM(InferenceVM):
 				batch_first=True
 		)
 
-		#enc_fcn_features = (self.input_sizes[0], 32, 64)
-		#SetRepresenter(
-		#module=JointEncoder(
-		#	f"variational-encoder",
-		#	self.input_size, self.embedding_size,
-		#	enc_fcn_features, 
-		#	linear_layer_params={"bias":False},
-		#	pre_linear=(DropoutSequenceGenerator(0, enc_fcn_features[:-1]),),
-		#	pre_activation=(BatchNormSequenceGenerator(1, enc_fcn_features[1:]),),
-		#),
-		#batch_first=True
-		#)
 	
 	def _prepare_input_(self, e, batch_len):
 		return self.encoder(e[0], batch_len)
 
 
 class ShallowInferenceVM(InferenceVM):
-	def __init__(self, capacity, emb_len, input_channels, projector: nn.Module, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
-		super().__init__(capacity, emb_len, input_channels, projector, beta, batch_first)
+	def __init__(self, capacity, emb_len, projector: nn.Module, _, beta: float = 0.0001, batch_first=True, hidden_len=256) -> None:
+		super().__init__(capacity, emb_len, projector, _, beta, batch_first)
 	
 	def _prepare_input_(self, e, _):
 		M, B, T, C = e.shape
@@ -234,6 +223,7 @@ class VMEnsamble(GenericVM):
 			International conference on machine learning. PMLR, 2018.
 		"""
 
+
 		self.valid_samples = valid_samples
 		self.wait = wait
 		self.warmup = warmup
@@ -261,7 +251,7 @@ class VMEnsamble(GenericVM):
 			self._loss_fn = {"posterior": lambda _,__,capacity,beta: torch.as_tensor(0), "prior": lambda _,__,capacity,beta: torch.as_tensor(0)}
 		else:
 			XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
-			_posterior = XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
+			_posterior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first)
 			self._loss_fn 	= {}
 			if informed_prior:
 				if regularize_posterior:
@@ -277,7 +267,7 @@ class VMEnsamble(GenericVM):
 				if share_net_post_prior:
 					_prior = _posterior
 				else:
-					_prior = XInferenceVM(capacity, emb_len, projector, beta, batch_first, input_channels)
+					_prior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first)
 			else: 
 				_prior = FixedVM
 		
@@ -322,7 +312,7 @@ class VMEnsamble(GenericVM):
 				self.pinput_dict[k] = lambda h_obs, _, __, ___, ____, _____ : (h_obs, -1)
 		elif deep:
 			self.pinput_dict["posterior"] =  lambda _, __, ___, tgt, tgt_lens, _____ : (list(tgt.values()), tgt_lens)
-			self.pinput_dict["prior"] = lambda _, obs, obs_lens, __, ___, ____ : (list(obs.values(), obs_lens))
+			self.pinput_dict["prior"] = lambda _, obs, obs_lens, __, ___, ____ : (list(obs.values()), obs_lens)
 		else:
 			self.pinput_dict["posterior"] = lambda _, __, ___, tgt, tgt_lens, enc_fn : (_encode_targets_(tgt, tgt_lens, enc_fn), tgt_lens)
 			self.pinput_dict["prior"] = lambda h_obs, _, obs_lens, ___, ____, _____ : (h_obs, obs_lens)
