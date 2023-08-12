@@ -107,7 +107,9 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		
 		self.criterion = DMBNLoss(
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
-			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
+			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names,
+			latent_error_weight=self.train_kwargs.loss_latent,
+			encoders=self.encoders, projector=self.projector
 		)
 
 		self.context = {"time": None}
@@ -250,7 +252,10 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		return optimizers, lr_schedulers
 	
-	def forward_vmpost(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+	def forward_vmpost(self, batch, n_samples=None, weighted=False, state=None, return_h=False) -> Any:
+
+		# TODO: return hz
+
 
 		if state is None: state = self.trainer.state.stage
 		
@@ -280,10 +285,17 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			# then reproject everything to higher dimenion to match the decoder input
 			hz = self.projector(hz)
 
-			yield self.decode(hz, batch['tgt_lens'])
+			y_hat = self.decode(hz, batch['tgt_lens'])
+
+			if return_h:
+				yield y_hat, hz
+			else:
+				yield y_hat
 	
 
-	def forward_vmpre(self, batch, n_samples=None, weighted=False, state=None) -> Any:
+	def forward_vmpre(self, batch, n_samples=None, weighted=False, state=None, return_h=False) -> Any:
+
+		# TODO: return h
 
 		if state is None: state = self.trainer.state.stage
 		
@@ -314,15 +326,19 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			# then reproject everything to higher dimenion to match the decoder input
 			hz = self.projector(h)
 
-			yield self.decode(hz, batch['tgt_lens'])
-	
-	
+			y_hat = self.decode(hz, batch['tgt_lens'])
+
+			if return_h:
+				yield y_hat, h
+			else:
+				yield y_hat
+
 	def _get_bw_(self, iter_out, batch, compare_fn):
 		out_y_hat = None
 		curr_loss = float('inf')
 
-		for y_hat in iter_out:
-			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		for y_hat, h in iter_out:
+			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'], h)
 
 			if compare_fn(loss, curr_loss):
 				curr_loss = loss
@@ -352,10 +368,10 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		for opt in opts:
 			opt.zero_grad()
 
-		y_hat = self.get_rand(self(batch, weighted=True), batch)
+		y_hat, h = self.get_rand(self(batch, weighted=True, return_h=True), batch)
 
 		# Loss is the sum of NLLLoss and KLDiv of the inference model
-		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'])
+		nllloss = self.criterion(y_hat, batch['target'], batch['tgt_lens'], h)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
@@ -403,7 +419,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, nllloss = self.get_best(self(batch), batch)
+		y_hat, nllloss = self.get_best(self(batch, return_h=True), batch)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
@@ -419,7 +435,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 
-		y_hat, nllloss = self.get_best(self(batch), batch)
+		y_hat, nllloss = self.get_best(self(batch, return_h=True), batch)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 

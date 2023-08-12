@@ -30,7 +30,7 @@ module load go-1.19.4/apptainer-1.1.8 # the "new singularity"
 apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	model=dmbn_context_inv model.name=$MODEL_NAME train=short dataset/augmentation=@DATASET_AUGMENTATION@ dataset/params=$DATASET_NAME ++train.test=False \
 	++dataset.params.datapath=$DATADIR/data/data_$DATASET_NAME ++dataset.params.savepath=$DATADIR/results_@MODEL_SUFFIX@ \
-	+train.batch=32 ++train.min_epochs=4000
+	train.batch=32 ++train.min_epochs=4000
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR
 # but that for the host are located in $FASTWORK (if set) or in $PBS_O_WORKDIR (if not set)

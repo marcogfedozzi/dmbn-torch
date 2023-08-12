@@ -32,7 +32,7 @@ apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	model/image_subnet=resnet18 \
 	train=short \
 	++train.test=False \
-	+train.batch=32 ++train.min_epochs=4000 \
+	train.batch=32 ++train.min_epochs=4000 \
 	dataset/augmentation=@DATASET_AUGMENTATION@ \
 	dataset.augmentation.image_transform=blur \
 	dataset/params=$DATASET_NAME \

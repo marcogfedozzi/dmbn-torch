@@ -33,7 +33,7 @@ apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	train=short \
 	++train.lr_slow_start=500 \
 	++train.test=False \
-	+train.batch=32 ++train.min_epochs=4000 \
+	train.batch=32 ++train.min_epochs=4000 \
 	dataset/augmentation=@DATASET_AUGMENTATION@ \
 	dataset.augmentation.image_transform=blur \
 	dataset/params=$DATASET_NAME \

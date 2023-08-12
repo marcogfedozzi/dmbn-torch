@@ -39,7 +39,7 @@ apptainer run -c --nv --bind $BIND dmbn-train.sif \
 	++dataset.params.savepath=$DATADIR/results_@MODEL_SUFFIX@ \
 	++train.test=False \
 	train=short \
-	+train.batch=32  ++train.min_epochs=8000 \
+	train.batch=32  ++train.min_epochs=8000 \
 	++train.loss=perceptualloss ++train.loss_beta=0.01
 
 # notice that the container will read/write from files that, from the point of view of the container, are in $DATADIR

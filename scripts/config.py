@@ -189,6 +189,7 @@ class Training:
     verbose: int = 2
     loss:    Optional[str] = None
     loss_beta: float = 0.5
+    loss_latent: float = 0.0 # weight of the loss in the latent space
     test: bool = True
     clip_grad: float = 0.5
     benchmark: bool = False

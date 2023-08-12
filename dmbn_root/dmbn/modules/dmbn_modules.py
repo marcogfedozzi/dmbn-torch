@@ -392,7 +392,8 @@ class WrapLPIPSLoss(nn.Module):
 class DMBNLoss(nn.Module):
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
 		  			over_channel_op="mean", over_batch_time_op="mean", beta=None,
-					modalities=('frame, joint')):
+					modalities=('frame, joint'),
+					latent_error_weight=0.0, encoders=nn.Identity(), projector=nn.Identity()):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
 		"""
@@ -414,9 +415,18 @@ class DMBNLoss(nn.Module):
 
 		self.criterion 				= self._init_criterion_(self.criterion_type, self.beta)
 		self.variance_processer 	= self._init_variance_processor_(variance_type, criterion_type)
+
+		# if compute_latent_error then encode the targets using the encoder
+		# and compute the loss on the latent space between their encoding and that
+		# of the generated output
+		self.latent_error_weight 	= latent_error_weight
+		self.encoders 				= encoders
+		self.projector 				= projector
+
+		self.c_hidden_loss = self.compute_hidden_loss if self.latent_error_weight > 0 else lambda _, __, ___, ____: 0
 		
 
-	def forward(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens) -> torch.Tensor:
+	def forward(self, output: Dict[str, torch.Tensor], target: Dict[str, torch.Tensor], target_lens, hidden=None) -> torch.Tensor:
 		"""
 		This function can work on sequences of targets/ outputs in case
 		of multiple reconstructions
@@ -426,6 +436,8 @@ class DMBNLoss(nn.Module):
 		tot_w = 0
 
 		gain_ = 1.0 if self.hot else 2.0
+
+		idx 	= expand_time_indexes(target_lens, next(iter(target.values())).shape[1], target_lens.device)
 
 		for mod in output.keys():
 			out = output[mod]
@@ -441,7 +453,6 @@ class DMBNLoss(nn.Module):
 				out = out.unsqueeze(1)
 			
 			# TimeDistribution of the generated and target tensors, removing time-padding
-			idx 	= expand_time_indexes(target_lens, tgt.shape[1], tgt.device)
 			td_tgt 	= reshape_padded_td(tgt, idx)
 			td_out 	= reshape_padded_td(out, idx)
 			# WARN: the reshaped tensors lost the first dimension
@@ -456,7 +467,36 @@ class DMBNLoss(nn.Module):
 
 			loss += l_.mul(w)
 		
-		return loss.mul(gain_).div(tot_w)
+		generated_loss = loss.mul(gain_).div(tot_w)
+
+		hidden_loss = self.c_hidden_loss(hidden, target, target_lens, idx)
+
+		total_loss = hidden_loss*self.latent_error_weight + generated_loss*(1-self.latent_error_weight)
+
+		return total_loss
+	
+	def compute_hidden_loss(self, h, target, target_lens, idx):
+		"""
+		Compute the loss on the latent space between the hidden state
+		and the target
+		"""
+		# compute the hidden state of the target
+
+		encoded_tgt = 0
+
+		for mod, tgt in target.items():
+			encoded_tgt += self.encoders[mod](tgt, target_lens)/2.0
+		
+		hidden_target = self.projector(encoded_tgt) # multimodal
+
+		print(f"###\n{hidden_target.shape=}\n###")
+
+		h_tgt_gen 	= reshape_padded_td(h, idx)				# encoded generated targets
+		h_tgt_gt 	= reshape_padded_td(hidden_target, idx) # encoded groung truth targets
+
+		loss = self.criterion['hidden'](h_tgt_gen, h_tgt_gt)
+
+		return loss
 
 	def step(self):
 		"""Excplicit call to step allows either sample- or batch-referred warmup"""
@@ -525,6 +565,8 @@ class DMBNLoss(nn.Module):
 	def _init_criterion_(self, criterion_type, beta=None):
 		self.get_t = self._get_mvt_
 
+		h_ = nn.MSELoss()
+
 		if criterion_type=="mvnd":				c_ = d_ = MVND(1) 
 			
 		elif criterion_type=="gnllloss": 		c_ = d_ = nn.GaussianNLLLoss(reduction="none")
@@ -535,6 +577,7 @@ class DMBNLoss(nn.Module):
 			# WARN: assumes that MSE will be selected only if the variance is not computed
 		elif criterion_type=="l1": 					
 			c_ = d_ = WrapL1Loss(reduction="none")
+			h_ = nn.L1Loss()
 			self.get_t = self._get_ot_
 			# WARN: assumes that MSE will be selected only if the variance is not computed
 		elif criterion_type=="perceptualloss": 					
@@ -544,11 +587,13 @@ class DMBNLoss(nn.Module):
 		elif criterion_type=="perceptualloss-l1": 					
 			c_ = WrapLPIPSLoss(beta=self.beta, func=torch.nn.functional.l1_loss)
 			d_ = WrapL1Loss(reduction="none")
+			h_ = nn.L1Loss()
+
 			self.get_t = self._get_ot_
 
 		else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 
-		return nn.ModuleDict({self.modalities[0]: c_, self.modalities[1]: d_})
+		return nn.ModuleDict({self.modalities[0]: c_, self.modalities[1]: d_, 'hidden': h_})
 	
 	def _init_variance_processor_(self, variance_type, criterion_type):
 		
