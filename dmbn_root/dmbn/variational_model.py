@@ -54,10 +54,11 @@ class GenericVM(ABC, nn.Module):
 		"""Projects into higher dimension for decoding"""
 		# shape [batch, time, projector_sizes[1]]
 		return self.projector(torch.cat([h, z.expand(-1, h.shape[1], -1)], dim=-1))
+	
 	def project_pre(self, e, z):
 		"""Projects into higher dimension for decoding"""
-		# shape [batch, time, projector_sizes[1]]
-		return self.projector(z).expand(-1, e.shape[1], -1) + e
+		# e shape [modality batch, time, hidden_channels]
+		return self.projector(z).unsqueeze(0).expand_as(e) + e
 
 	@abstractmethod
 	def loss(self, pz):
@@ -85,7 +86,7 @@ class FixedVM(GenericVM):
 
 class InferenceVM(GenericVM, ABC):
 	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
-		super().__init__(capacity, emb_len, projector, beta, batch_first, is_post)
+		super().__init__(capacity, emb_len, projector, beta, batch_first, is_post=is_post)
 
 		self.net = nn.Sequential(
 			nn.Linear(emb_len, hidden_len),
@@ -133,7 +134,7 @@ class InferenceVM(GenericVM, ABC):
 
 class DeepInferenceVM(InferenceVM):
 	def __init__(self, capacity, emb_len, projector: nn.Module, input_channels, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
-		super().__init__(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
+		super().__init__(capacity, emb_len, projector, input_channels, beta, batch_first, is_post=is_post)
 
 		self.input_channels = input_channels
 
@@ -167,7 +168,7 @@ class DeepInferenceVM(InferenceVM):
 
 class ShallowInferenceVM(InferenceVM):
 	def __init__(self, capacity, emb_len, projector: nn.Module, _, beta: float = 0.0001, batch_first=True, hidden_len=256, is_post=True) -> None:
-		super().__init__(capacity, emb_len, projector, _, beta, batch_first, is_post)
+		super().__init__(capacity, emb_len, projector, _, beta, batch_first, is_post=is_post)
 	
 	def _prepare_input_(self, e, _):
 		M, B, T, C = e.shape
@@ -258,7 +259,7 @@ class VMEnsamble(GenericVM):
 					nn.ReLU()
 				)
 		
-		super().__init__(capacity, emb_len, projector, beta, batch_first, None)
+		super().__init__(capacity, emb_len, None, beta, batch_first, None)
 
 		if beta is None:
 			net = NullVM(-1, -1, projector, batch_first=batch_first)
@@ -266,7 +267,7 @@ class VMEnsamble(GenericVM):
 			self._loss_fn = {"posterior": lambda _,__,capacity,beta: torch.as_tensor(0), "prior": lambda _,__,capacity,beta: torch.as_tensor(0)}
 		else:
 			XInferenceVM = DeepInferenceVM if deep else ShallowInferenceVM
-			_posterior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
+			_posterior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post=is_post)
 			self._loss_fn 	= {}
 			if informed_prior:
 				if regularize_posterior:
@@ -282,7 +283,7 @@ class VMEnsamble(GenericVM):
 				if share_net_post_prior:
 					_prior = _posterior
 				else:
-					_prior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post)
+					_prior = XInferenceVM(capacity, emb_len, projector, input_channels, beta, batch_first, is_post=is_post)
 			else: 
 				_prior = FixedVM
 		

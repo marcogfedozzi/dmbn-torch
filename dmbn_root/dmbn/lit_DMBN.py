@@ -109,7 +109,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names,
 			latent_error_weight=self.train_kwargs.loss_latent,
-			encoders=self.encoders, projector=self.projector
+			encoders=self.encoders
 		)
 
 		self.context = {"time": None}
@@ -179,7 +179,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			psvargroup_ = [{'params': psvar_params, 'name': 'psvar'},]
 			
 			# Find the first cycle peak after the wait+warmup epochs
-			k = wt_ // self.lr_cycle +1*(wt_ % self.lr_cycle > 0)
+			k = wm_ // self.lr_cycle + 1*(wm_ % self.lr_cycle > 0)
 			wf_ = k * self.lr_cycle
 
 			if k % 2 == 0:
@@ -281,14 +281,14 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		z = self.variational_net.sample(n_samples, state)
 		for zi in z.permute(1,0,2):
 			# first fuse the hidden representation h and the sampled latent z
-			hz 	= self.variational_net.project(h, zi.unsqueeze(1), state)
+			h 	= self.variational_net.project(h, zi.unsqueeze(1), state)
 			# then reproject everything to higher dimenion to match the decoder input
-			hz = self.projector(hz)
+			hz = self.projector(h)
 
 			y_hat = self.decode(hz, batch['tgt_lens'])
 
 			if return_h:
-				yield y_hat, hz
+				yield y_hat, h
 			else:
 				yield y_hat
 	
@@ -464,6 +464,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def on_before_optimizer_step(self, optimizer):
 		# Compute the 2-norm for each layer
 		# If using mixed precision, the gradients are already unscaled here
+
 		norms = {}
 		for module in (self.encoders, self.decoders):
 			for name, layer in module.items():
@@ -471,6 +472,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 				norms.update(d)
 
 		norms.update(grad_norm(self.hidden, norm_type=2))
+		norms.update(grad_norm(self.projector, norm_type=2))
 		norms.update(grad_norm(self.variational_net, norm_type=2))
 
 		self.log_dict(norms)

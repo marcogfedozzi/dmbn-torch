@@ -393,7 +393,7 @@ class DMBNLoss(nn.Module):
 	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
 		  			over_channel_op="mean", over_batch_time_op="mean", beta=None,
 					modalities=('frame, joint'),
-					latent_error_weight=0.0, encoders=nn.Identity(), projector=nn.Identity()):
+					latent_error_weight=0.0, encoders=nn.Identity()):
 		"""
 		GaussianNLLLoss with weights for each modality and custom reduction
 		"""
@@ -421,7 +421,6 @@ class DMBNLoss(nn.Module):
 		# of the generated output
 		self.latent_error_weight 	= latent_error_weight
 		self.encoders 				= encoders
-		self.projector 				= projector
 
 		self.c_hidden_loss = self.compute_hidden_loss if self.latent_error_weight > 0 else lambda _, __, ___, ____: 0
 		
@@ -447,7 +446,6 @@ class DMBNLoss(nn.Module):
 
 			# if target has the temporal dimension whilst
 			# output does not add back in the time dimension
-			# print(out.shape, tgt.shape)
 
 			if out.dim() < tgt.dim():
 				out = out.unsqueeze(1)
@@ -483,18 +481,15 @@ class DMBNLoss(nn.Module):
 		# compute the hidden state of the target
 
 		encoded_tgt = 0
-
-		for mod, tgt in target.items():
-			encoded_tgt += self.encoders[mod](tgt, target_lens)/2.0
+		with torch.no_grad():
+			for mod, tgt in target.items():
+				encoded_tgt += self.encoders[mod](tgt, target_lens)/2.0
 		
-		hidden_target = self.projector(encoded_tgt) # multimodal
-
-		print(f"###\n{hidden_target.shape=}\n###")
 
 		h_tgt_gen 	= reshape_padded_td(h, idx)				# encoded generated targets
-		h_tgt_gt 	= reshape_padded_td(hidden_target, idx) # encoded groung truth targets
+		h_tgt_gt 	= reshape_padded_td(encoded_tgt, idx) # encoded groung truth targets
 
-		loss = self.criterion['hidden'](h_tgt_gen, h_tgt_gt)
+		loss: torch.Tensor = self.criterion['hidden'](h_tgt_gen, h_tgt_gt)
 
 		return loss
 
