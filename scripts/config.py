@@ -196,7 +196,7 @@ class Training:
 
     def __post_init__(self):
         if self.lr_cycle is None:
-            self.lr_cycle = self.warmup
+            self.lr_cycle = self.warmup//2
         
         self.verbose = max(40-10*self.verbose, 10)
 

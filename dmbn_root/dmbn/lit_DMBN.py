@@ -376,6 +376,8 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		loss = nllloss + kldivloss
 
 		self.manual_backward(loss)
+
+
 		for opt in opts:
 			self.clip_gradients(opt, gradient_clip_val=self.train_kwargs.clip_grad, gradient_clip_algorithm="norm")
 			opt.step()
@@ -408,10 +410,12 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 				sched.step()
 
 		self.mmw_sampler.step()
-		# self.training_variational_model.warm()
+		self.variational_net.step()
 
 		try: self.criterion.step() # for warmup
 		except AttributeError(): pass
+
+
 
 	def on_validation_start(self) -> None:
 		return super().on_validation_start()
@@ -476,4 +480,5 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		norms.update(grad_norm(self.variational_net, norm_type=2))
 
 		self.log_dict(norms)
+
 

@@ -7,7 +7,7 @@ then
 		exit 1
 fi
 
-FILES_TO_COPY="configs  scripts hpc"
+FILES_TO_COPY="configs scripts hpc"
 
 # check the command line arguments:
 # if -d is passed, then add "data" to FILES_TO_COPY
@@ -21,7 +21,7 @@ while getopts ":dm" opt; do
 			FILES_TO_COPY="$FILES_TO_COPY dmbn-train.sif"
 			;;
 		\? )
-			echo "Usage: utils/copy_to_franklin.sh [-d] [-m]"
+			echo "Usage: hpc/copy_to_franklin.sh [-d] [-m]"
 			echo "  -d: copy the data folder"
 			echo "  -m: copy the dmbn-train.sif file"
 			exit 1

@@ -139,8 +139,10 @@ def main(cfg: InstanceConfig):
 		),
 		max_epochs=args.train.epochs,
 		logger=tb_logger,
-		num_sanity_val_steps=0,
+		num_sanity_val_steps=2,
 		benchmark=args.train.benchmark,
+		#limit_train_batches=50, limit_val_batches=50
+		#fast_dev_run=True
 		#profiler="simple"
 	)
 

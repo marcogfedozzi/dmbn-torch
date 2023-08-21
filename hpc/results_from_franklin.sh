@@ -8,6 +8,7 @@ then
 fi
 
 DIR_SUFFIX=""
+LEN_FTC=0
 
 set_file_names () {
 	# a function that reads all the trailing command line arguments and adds them to the FILES_TO_COPY array
@@ -16,22 +17,44 @@ set_file_names () {
 	for arg in "$@"
 	do
 		# if the argument starts with a dash, add it to the FILES_TO_EXCLUDE array
-		if [[ $arg == "-d" ]]
+		if [[ $arg == "-h" ]]
+		then
+			echo "Usage: hpc/results_from_franklin.sh [-b] [-d] <files to copy> <-files to ignore>"
+			echo "  -d: copy files trained on DMBN dataset"
+			echo "  -b: copy files trained on BAIR dataset"
+			echo "  NOTE: prefix a file with a dash to ignore it"
+			exit 0
+		elif [[ $arg == "-d" ]]
 		then
 			DIR_SUFFIX="_d"
 		elif [[ $arg == "-b" ]]
 		then
 			DIR_SUFFIX="_b"
+		elif [[ $arg == "-a" ]]
+		then
+			DIR_SUFFIX="_ae"
 		elif [[ $arg == -* ]]
 		then
 			# remove the dash from the argument
 			FILES_TO_EXCLUDE+=(${arg:1})
+
 		# otherwise, add it to the FILES_TO_COPY array
 		else
-			FILES_TO_COPY+=($arg)
+			# add the first name in args to the FILES_TO_COPY array prefixed with '--name '
+			# if more files are present in arg then parse them with a for, adding them to the FILES_TO_COPY array
+			# prefixed with '-o --name '
+			LEN_FTC=$((LEN_FTC+1))
+
+			if [ -z "$FILES_TO_COPY" ]; then
+				FILES_TO_COPY+="-name '$arg'"
+			else
+				FILES_TO_COPY+=" -o -name '$arg'"
+			fi
+
 		fi
 	done
 }
+
 
 set_file_names "$@"
 
@@ -39,9 +62,15 @@ set_file_names "$@"
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
 SAVE_DIR=$SCRIPT_DIR/../results$DIR_SUFFIX
 
-STR="donwloading files "${FILES_TO_COPY[@]}" from Franklin"
+FILES_TO_COPY="\( $FILES_TO_COPY \)"
+echo "FILES_TO_COPY: ${FILES_TO_COPY}"
+
+
+STR="donwloading files "${FILES[@]}" from Franklin"
+
 
 # check if FILES_TO_EXCLUDE is not empty	
+
 if [ ${#FILES_TO_EXCLUDE[@]} -ne 0 ]
 then
 	# if it is not empty, print the files to exclude
@@ -51,4 +80,6 @@ fi
 
 echo $STR" and saving them to $SAVE_DIR"
 
-ssh $FRANKLIN_USERNAME@fe01.franklin.iit.local tar -C /work/$FRANKLIN_USERNAME/dmbn-torch/results$DIR_SUFFIX -cf - ${FILES_TO_COPY[@]} ${EXC} | tar -C $SAVE_DIR -xvf -
+PATH_TO_RESULTS="/work/$FRANKLIN_USERNAME/dmbn-torch/results$DIR_SUFFIX"
+
+ssh $FRANKLIN_USERNAME@fe01.franklin.iit.local "find $PATH_TO_RESULTS -maxdepth 1 $FILES_TO_COPY -fprintf $PATH_TO_RESULTS/.findout '%P\0' ; tar --null -C $PATH_TO_RESULTS --files-from=$PATH_TO_RESULTS/.findout -cf - ${EXC}" | tar -C $SAVE_DIR -xvf -

@@ -107,8 +107,6 @@ class InferenceVM(GenericVM, ABC):
 
 		return 0.5*self.beta * torch.sum(logvar.exp() - logvar - 1 + mu.pow(2))
 	
-	def warm(self):
-		pass
 
 	@abstractmethod
 	def _prepare_input_(self, e, batch_len):
@@ -175,23 +173,21 @@ class ShallowInferenceVM(InferenceVM):
 		return e.permute(1,0,2,3).reshape(B, M*T, C)
 
 	
-class NullVM(GenericVM, Warmer):
+class NullVM(GenericVM):
 	"""Placeholder net to be used when no Variational representation is desired, without changing the code"""
-	def __init__(self, capacity, emb_len, projector, beta: float = 0.0001, batch_first=True) -> None:
-		nn.Module.__init__(self)
+	def __init__(self, capacity, emb_len, projector: nn.Module, beta: float=1e-4, batch_first=True, is_post=True) -> None:
+		super().__init__(capacity, emb_len, projector, beta, batch_first, is_post)
 		
-		self.projector = projector
-	
 	def forward(self, e, __) -> torch.Tensor:
 		return torch.empty((0,0),device=self.projector.parameters().__next__().device)
 	def sample(self, _, n_samples=1):
 		return torch.empty((0,n_samples,0),device=self.projector.parameters().__next__().device)
-	def project(self, h, _):
+	def project_post(self, h, _):
 		return self.projector(h)
+	def project_pre(self, e, z):
+		return e
 	def loss(self, pz):
 		return torch.as_tensor(0.0,device=self.projector.parameters().__next__().device)
-	def warm(self):
-		pass
 
 ###################
 
@@ -237,6 +233,9 @@ class VMEnsamble(GenericVM):
 		self.informed_prior = informed_prior
 		self.share_net_post_prior = share_net_post_prior
 
+		self.warmup = warmup
+		self.wait = wait
+		self.counter = 0
 
 		
 		if beta == None:
@@ -278,6 +277,7 @@ class VMEnsamble(GenericVM):
 				self._loss_fn["posterior"] = KL_uni_loss
 			
 			self._loss_fn["prior"] = KL_uni_loss
+
 			
 			if informed_prior:
 				if share_net_post_prior:
@@ -294,7 +294,7 @@ class VMEnsamble(GenericVM):
 			}
 		)
 
-		self.state2mode	= {
+		self._state2mode	= {
 			"train": 		"posterior", 
 			"validate": 	"prior", 
 			"test": 		"prior",
@@ -304,8 +304,10 @@ class VMEnsamble(GenericVM):
 
 		self.pinput_dict = {"posterior": None, "prior": None}
 
-		self.pz = {"posterior": torch.cat([torch.zeros((1,1,capacity)), torch.ones((1,1,capacity))], dim=-1), 
-	     				"prior": 			torch.cat([torch.zeros((1,1,capacity)), torch.ones((1,1,capacity))], dim=-1)}
+
+		self.pz = {	"posterior": 	self._NORMAL, 
+					"prior": 		self._NORMAL}
+		
 
 		# function to get the input for the posterior/prior:
 		# (encoded_obs, observation, target, tgt_lens, encode_fn)
@@ -332,7 +334,31 @@ class VMEnsamble(GenericVM):
 		else:
 			self.pinput_dict["posterior"] = lambda _, __, ___, tgt, tgt_lens, enc_fn : (_encode_targets_(tgt, tgt_lens, enc_fn), tgt_lens)
 			self.pinput_dict["prior"] = lambda h_obs, _, obs_lens, ___, ____, _____ : (h_obs, obs_lens)
-		
+
+
+		if self.wait > 0:
+			self._loss_fn['frozen'] = lambda pz_post, pz_pre, capacity, beta: torch.as_tensor(0.0, device=self.beta.device)
+			self.pinput_dict["frozen"] = lambda h_obs, _, obs_lens, ___, ____, _____ : (h_obs, obs_lens)
+
+			self.pz['frozen'] = self._NORMAL
+
+			self.model.add_module("frozen", FixedVM(capacity, emb_len, projector, beta, batch_first, is_post=is_post))
+
+	def state2mode(self, state):
+		if self.frozen: return 'frozen'
+
+		return self._state2mode[state]
+	
+	@property
+	def _NORMAL(self) -> torch.Tensor:
+		return torch.cat([torch.zeros((1,1,self.capacity)), torch.ones((1,1,self.capacity))], dim=-1)
+	
+	@property
+	def frozen(self):
+		return self.counter < self.wait
+
+	def step(self):
+		self.counter += 1
 
 	def forward(self, 
 	     e: List[torch.Tensor], 
@@ -349,13 +375,20 @@ class VMEnsamble(GenericVM):
 		 - shape [batch, 1, 2*capacity]
 		"""
 
+		if self.frozen: 
+			B = e.shape[1]
+			self.pz['posterior'] 	= self._NORMAL.expand((B, -1, -1)).to(device=e.device)
+			self.pz['prior'] 		= self._NORMAL.expand((B, -1, -1)).to(device=e.device)
+			self.pz['frozen'] 		= self._NORMAL.expand((B, -1, -1)).to(device=e.device)
+			return  self.pz['frozen']
+
 		_keys = ["posterior", "prior"] if state=="train" else ["prior",] # avoid posterior computation at validation/test time
 
 		for mode in _keys:
 			h, lens = self.pinput_dict[mode](e, observation, obs_lens, target, tgt_lens, encoder_fn)
 			self.pz[mode] = self.model[mode].forward(h, lens)
 		
-		return self.pz[self.state2mode[state]]
+		return self.pz[self.state2mode(state)]
 
 	def sample(self, n_samples=None, state="train") -> torch.Tensor:
 		"""
@@ -366,14 +399,14 @@ class VMEnsamble(GenericVM):
 
 		n_samples = self.valid_samples if n_samples is None else n_samples
 
-		mode = self.state2mode[state]
+		mode = self.state2mode(state)
 		return self.model[mode].sample(self.pz[mode], n_samples)
 
 	def project(self, h, z, state="train"):
 		"""Projects into higher dimension for decoding"""
 		# shape [batch, time, projector_sizes[1]]
 
-		mode = self.state2mode[state]
+		mode = self.state2mode(state)
 		
 		return self.model[mode].project(h, z)
 
@@ -386,7 +419,7 @@ class VMEnsamble(GenericVM):
 		# if validation return either the same(although the target should not be visible)
 		# or just the kldiv between the prior and the standard normal
 
-		return self._loss_fn[self.state2mode[state]](
+		return self._loss_fn[self.state2mode(state)](
 			self.pz["posterior"].squeeze(1), self.pz["prior"].squeeze(1),
 			capacity=self.capacity, beta=self.beta
 		)
