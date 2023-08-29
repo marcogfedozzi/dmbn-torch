@@ -235,7 +235,7 @@ class VMEnsamble(GenericVM):
 
 		self.warmup = warmup
 		self.wait = wait
-		self.counter = 0
+		self.register_buffer('counter', torch.as_tensor(0))
 
 		
 		if beta == None:
@@ -276,7 +276,7 @@ class VMEnsamble(GenericVM):
 			else:
 				self._loss_fn["posterior"] = KL_uni_loss
 			
-			self._loss_fn["prior"] = KL_uni_loss
+			self._loss_fn["prior"] = KL_bi_loss # KL_uni_loss
 
 			
 			if informed_prior:
@@ -382,9 +382,9 @@ class VMEnsamble(GenericVM):
 			self.pz['frozen'] 		= self._NORMAL.expand((B, -1, -1)).to(device=e.device)
 			return  self.pz['frozen']
 
-		_keys = ["posterior", "prior"] if state=="train" else ["prior",] # avoid posterior computation at validation/test time
+		#_keys = ["posterior", "prior"] if state=="train" else ["prior",] # avoid posterior computation at validation/test time
 
-		for mode in _keys:
+		for mode in ["posterior", "prior"]:
 			h, lens = self.pinput_dict[mode](e, observation, obs_lens, target, tgt_lens, encoder_fn)
 			self.pz[mode] = self.model[mode].forward(h, lens)
 		

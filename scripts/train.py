@@ -129,6 +129,11 @@ def main(cfg: InstanceConfig):
 	callbacks.append(TQDMProgressBar(refresh_rate=10))
 	callbacks.append(LearningRateMonitor(logging_interval='epoch'))
 
+	if args.model.variational_subnet.beta is not None and args.model.variational_subnet.wait > 0:
+		strategy = "ddp_find_unused_parameters_true"
+	else:
+		strategy = "ddp"
+
 	trainer = Trainer(callbacks=callbacks,
 		check_val_every_n_epoch=int(args.train.checkpoints.valid),
 		default_root_dir=MODEL_SAVE_DIR,
@@ -141,6 +146,7 @@ def main(cfg: InstanceConfig):
 		logger=tb_logger,
 		num_sanity_val_steps=2,
 		benchmark=args.train.benchmark,
+		strategy=strategy
 		#limit_train_batches=50, limit_val_batches=50
 		#fast_dev_run=True
 		#profiler="simple"
