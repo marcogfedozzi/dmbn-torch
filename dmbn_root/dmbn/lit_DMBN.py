@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 from lightning.pytorch.utilities import grad_norm
 import torch
@@ -333,31 +333,41 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 			else:
 				yield y_hat
 
-	def _get_bw_(self, iter_out, batch, compare_fn):
+	def _get_bw_(self, iter_out, batch, compare_fn, return_h):
 		out_y_hat = None
+		out_h = None
 		curr_loss = float('inf')
 
-		for y_hat, h in iter_out:
+		for io in iter_out:
+			y_hat, h = io if return_h else (io, None)
+
 			loss = self.criterion(y_hat, batch['target'], batch['tgt_lens'], h)
 
 			if compare_fn(loss, curr_loss):
 				curr_loss = loss
 				out_y_hat = y_hat
-		return out_y_hat, curr_loss
+				out_h = h
+		
+		out = [out_y_hat, curr_loss]
+		if return_h:
+			out.append(out_h)
+		return out
 	
-	def get_best(self, iter_out, batch):
+	def get_best(self, iter_out, batch, return_h=False):
 		"""Return the best prediction from the multiple samples of the variational model during validation"""
-		return self._get_bw_(iter_out, batch, lambda x, y: x < y)
+		return self._get_bw_(iter_out, batch, lambda x, y: x < y, return_h)
 	
-	def get_worst(self, iter_out, batch):
+	def get_worst(self, iter_out, batch, return_h=False):
 		"""Return the worst prediction from the multiple samples of the variational model during validation"""
 
-		return self._get_bw_(iter_out, batch, lambda x, y: x > y)
+		return self._get_bw_(iter_out, batch, lambda x, y: x > y, return_h)
 	
-	def get_rand(self, iter_out, batch=None):
+	def get_rand(self, iter_out, batch=None, return_h=True):
 		"""Return a random prediction from the multiple samples of the variational model"""
-		return next(iter_out)
-
+		if return_h:
+			return next(iter_out)
+		else:
+			return next(iter_out)[0]
 	
 	def training_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in training the variational model is FCN that takes the average embedding as input and produces an output
@@ -423,7 +433,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, nllloss = self.get_best(self(batch, return_h=True), batch)
+		y_hat, nllloss = self.get_best(self(batch), batch)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
@@ -439,7 +449,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 
-		y_hat, nllloss = self.get_best(self(batch, return_h=True), batch)
+		y_hat, nllloss = self.get_best(self(batch), batch)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
@@ -480,5 +490,12 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		norms.update(grad_norm(self.variational_net, norm_type=2))
 
 		self.log_dict(norms)
+	
+	def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True):
+
+		if 'variational_net.counter' not in state_dict:
+			state_dict['variational_net.counter'] = torch.as_tensor(0)
+
+		return super().load_state_dict(state_dict, strict)
 
 

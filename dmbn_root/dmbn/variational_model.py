@@ -6,7 +6,7 @@ def __dir__():
 import torch
 from torch import Tensor
 import torch.nn as nn
-from typing import List, Tuple
+from typing import Any, List, Mapping, Tuple
 
 from functools import partial
 from abc import ABC, abstractmethod
@@ -235,7 +235,6 @@ class VMEnsamble(GenericVM):
 
 		self.warmup = warmup
 		self.wait = wait
-		self.register_buffer('counter', torch.as_tensor(0))
 
 		
 		if beta == None:
@@ -259,6 +258,8 @@ class VMEnsamble(GenericVM):
 				)
 		
 		super().__init__(capacity, emb_len, None, beta, batch_first, None)
+		self.register_buffer('counter', torch.as_tensor(0))
+
 
 		if beta is None:
 			net = NullVM(-1, -1, projector, batch_first=batch_first)
@@ -423,6 +424,7 @@ class VMEnsamble(GenericVM):
 			self.pz["posterior"].squeeze(1), self.pz["prior"].squeeze(1),
 			capacity=self.capacity, beta=self.beta
 		)
+	
 
 def KL_uni_loss(pz_post, _, capacity, beta):
 	"""Simplified KL Divergence Loss between a unitary normal distribution and a non-unitary one"""

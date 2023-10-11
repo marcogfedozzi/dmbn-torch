@@ -293,3 +293,4 @@ class DropoutSequenceGenerator():
 	def __call__(self):
 		# TODO: make the dropout probability dependant on depth
 		return self.drop_t()
+
