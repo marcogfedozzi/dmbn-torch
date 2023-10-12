@@ -498,4 +498,9 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 		return super().load_state_dict(state_dict, strict)
 
+	def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True):
+		if not 'variational_net.counter' in state_dict:
+			state_dict['variational_net.counter'] = torch.as_tensor(0, dtype=torch.int64)
+		return super().load_state_dict(state_dict, strict)
+
 
