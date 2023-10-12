@@ -36,12 +36,8 @@ class LitDMBNDataModule(pl.LightningDataModule):
         self.TG = TransformGetter(self.dataset_params, self.dataset_augmentation)
 
         self.ds = {}
-
-        if dataset_params.generate_variance:
-            self.output_frame_size[0]   *= 2 # double channels for mean+var
-            self.output_ppc_size[0]     *= 2
-        # ELSE: the network is not supposed to generate the variance, only the mean signal
-
+        
+        self.frame_size, self.ppc_size, self.ppc_encoder, self.output_frame_size, self.output_ppc_size = [None,]*5
 
     def set_current_epoch(self, epoch):
         for d in self.ds.values():
@@ -56,8 +52,6 @@ class LitDMBNDataModule(pl.LightningDataModule):
     def setup(self, stage: str):
         self.transforms_ = self.TG(stage)
 
-        self.frame_size = self.transforms_["time_inserter"].get_transformed_size(self.dataset_params.frame_size) # RGB + Time
-        self.ppc_size = self.transforms_["time_inserter"].get_transformed_size(self.dataset_params.ppc_size) # RGB + Time
 
         if stage == 'fit':
             self.ds['train'] = DMBNDataset(
@@ -70,13 +64,20 @@ class LitDMBNDataModule(pl.LightningDataModule):
                     self._add_prefix_suffix_to_path_(self.dataset_params, self.data_rel, "valid"),
                 **self.transforms_
             )
+            self.frame_size, self.ppc_size = self.ds['train'].get_input_sizes()
+            self.output_frame_size, self.output_ppc_size = self.ds['train'].get_output_sizes()
+            self.ppc_encoder    = self.ds['train'].ppc_encoder
+            
         elif stage == "test":
             self.ds['test'] = DMBNDataset(
                 dataset_params=
                     self._add_prefix_suffix_to_path_(self.dataset_params, self.data_rel, "test"),
                 **self.transforms_
             )
-    
+            self.frame_size, self.ppc_size = self.ds['test'].get_input_sizes()
+            self.output_frame_size, self.output_ppc_size = self.ds['test'].get_output_sizes()
+            self.ppc_encoder    = self.ds['test'].ppc_encoder
+
     def train_dataloader(self) -> TRAIN_DATALOADERS:
         return DataLoader(
             self.ds['train'], 

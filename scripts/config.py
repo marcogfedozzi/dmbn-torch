@@ -105,6 +105,7 @@ class DatasetParams:
     ppc_mean:   tuple
     ppc_std: 	tuple
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
+    ppc_encoding:       str = "default" # (default, sin-cos)
     generate_variance:  Optional[bool]  = None
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     data_fraction: float = 1.0

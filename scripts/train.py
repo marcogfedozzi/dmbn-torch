@@ -77,6 +77,8 @@ def main(cfg: InstanceConfig):
 		}
 	)
 
+	print(f"Input frame size: {frame_size}, input joint size: {joint_size}, output frame size: {output_frame_size}, output joint size: {output_joint_size}")
+
 	# Setting PATHs
 
 	LOG_SAVE_PATH 	= os.path.join(args.dataset.params.savepath,args.model.name)

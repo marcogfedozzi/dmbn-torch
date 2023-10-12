@@ -7,7 +7,7 @@ import torch
 from torchvision.datasets.folder import is_image_file
 from torch.utils.data import Dataset
 
-from typing import List, Tuple, Dict
+from typing import Any, List, Tuple, Dict
 
 import pandas as pd
 
@@ -15,6 +15,7 @@ import os
 
 from skimage.io import imread_collection
 from math import ceil
+from abc import ABC, abstractclassmethod
 
 # NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
 #   Is the first, the last, or another frame's values those missing?
@@ -50,18 +51,25 @@ class DMBNDataset(Dataset):
         self.observation_target_splitter    = observation_target_splitter
         self.delta_time_generator           = delta_time_generator
         self.time_inserter                  = time_inserter
+
+        
+        self.ppc_encoding = dataset_params["ppc_encoding"]
+        self.ppc_encoder = PPCE_Fabric_(self.ppc_encoding)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
-        self.output_ppc_size    = list(dataset_params["ppc_size"])
+        self.output_ppc_size    = self.ppc_encoder.get_size(list(dataset_params["ppc_size"]))
         if dataset_params.generate_variance:
             self.output_frame_size[0]   *= 2 # double channels for mean+var
             self.output_ppc_size[0]     *= 2
+
         # ELSE: the network is not supposed to generate the variance, only the mean signal
 
+
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
-        self.ppc_size = self.time_inserter.get_transformed_size(dataset_params["ppc_size"]) # RGB + Time
+        self.ppc_size = self.time_inserter.get_transformed_size(self.ppc_encoder.get_size(dataset_params["ppc_size"])) # 
         
         self.csv_name_pattern = dataset_params["ppc_pattern_name"]
+
 
         data_fraction = dataset_params["data_fraction"]
         assert data_fraction > 0 and data_fraction <=1.0, f"Invalid fraction of whole dataset specified (must be in 0:1, got {data_fraction})"
@@ -82,6 +90,8 @@ class DMBNDataset(Dataset):
 
         # TODO: check how normalization was done (if it was done) on other NPFs, as we don't have a well-defined
         # training set, given that each sequence contains both training and test samples
+    
+
     
     def set_current_epoch(self, epoch):
         self.current_epoch = epoch
@@ -120,7 +130,6 @@ class DMBNDataset(Dataset):
         sequence_len = joints.shape[0]
         
         frames = self.sequence_transform["all"](frames)
-
         
         joints = self.ppc_sequence_transform["all"](joints)
 
@@ -150,6 +159,10 @@ class DMBNDataset(Dataset):
         target[0] = self.sequence_transform["target"](target[0])
         
         target[1] = self.ppc_sequence_transform["target"](target[1])
+
+        # PPC Encoding
+        observation[1]  = self.ppc_encoder(observation[1])
+        target[1]       = self.ppc_encoder(target[1])
         
         # Time Insertion
 
@@ -207,8 +220,54 @@ class DMBNDataset(Dataset):
     def get_input_sizes(self):
         return self.frame_size, self.ppc_size
     
-    def get_output_size(self):
+    def get_output_sizes(self):
         return self.output_frame_size, self.output_ppc_size
+
+####################
+
+class PPCE_Fabric_():
+    ENCODINGS = ('default', 'sin-cos')
+    def __init__(self, encoding):
+        assert encoding in self.ENCODINGS, f"Unknown encoding, expected one of {self.ENCODINGS}"
+        self.encoding = encoding
+
+    def __call__(self) -> 'PPCE_Fabric_.PPCEI':
+        if self.encoding == 'default':
+            return self.PPCE_Default()
+        elif self.encoding == 'sin-cos':
+            return self.PPCE_SinCos()
+
+    class PPCEI(ABC):
+        @abstractclassmethod
+        def __call__(self, x): pass
+        @abstractclassmethod
+        def get_size(self, size): pass
+        @abstractclassmethod
+        def decode(self, x): pass
+
+    class PPCE_Default(PPCEI):
+        def __call__(self, x):
+            return x
+        def get_size(self, size):
+            return size
+        def decode(self, x):
+            return x
+
+    # NOTE: when generating the variance at the output, the sin-cos
+    # transform might behave weirdly (as the net output is first exp'd)
+    # this happens because we consider the uncertainty as Normal, 
+    # whereas it should actually be a von Mises distribution.
+    class PPCE_SinCos(PPCEI):
+        def __call__(self, x):
+            sc = torch.zeros(x.shape[0], 2*x.shape[1])
+            sc[:,::2] = torch.sin(x)
+            sc[:,1::2] = torch.cos(x)
+            return sc # [t, 2*n_joints]
+        def get_size(self, size):
+            size[-1] = 2*size[-1]
+            return size
+        def decode(self, x):
+            return torch.atan2(x[:,::2], x[:,1::2])
 
 ####################
 
