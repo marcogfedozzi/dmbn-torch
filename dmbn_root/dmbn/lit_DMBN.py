@@ -1,4 +1,4 @@
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 from lightning.pytorch.utilities.types import STEP_OUTPUT
 from lightning.pytorch.utilities import grad_norm
 import torch
@@ -480,5 +480,10 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		norms.update(grad_norm(self.variational_net, norm_type=2))
 
 		self.log_dict(norms)
+
+	def load_state_dict(self, state_dict: Mapping[str, Any], strict: bool = True):
+		if not 'variational_net.counter' in state_dict:
+			state_dict['variational_net.counter'] = torch.as_tensor(0, dtype=torch.int64)
+		return super().load_state_dict(state_dict, strict)
 
 

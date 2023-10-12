@@ -235,7 +235,6 @@ class VMEnsamble(GenericVM):
 
 		self.warmup = warmup
 		self.wait = wait
-		self.register_buffer('counter', torch.as_tensor(0))
 
 		
 		if beta == None:
@@ -259,6 +258,7 @@ class VMEnsamble(GenericVM):
 				)
 		
 		super().__init__(capacity, emb_len, None, beta, batch_first, None)
+		self.register_buffer('counter', torch.as_tensor(0))
 
 		if beta is None:
 			net = NullVM(-1, -1, projector, batch_first=batch_first)

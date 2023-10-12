@@ -14,6 +14,7 @@ import pandas as pd
 import os
 
 from skimage.io import imread_collection
+from math import ceil
 
 # NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
 #   Is the first, the last, or another frame's values those missing?
@@ -36,7 +37,7 @@ class DMBNDataset(Dataset):
                 input_transform,
                 observation_target_splitter,
                 delta_time_generator,
-                time_inserter,
+                time_inserter
                 ) -> None:
         super().__init__()
 
@@ -62,9 +63,12 @@ class DMBNDataset(Dataset):
         
         self.csv_name_pattern = dataset_params["ppc_pattern_name"]
 
+        data_fraction = dataset_params["data_fraction"]
+        assert data_fraction > 0 and data_fraction <=1.0, f"Invalid fraction of whole dataset specified (must be in 0:1, got {data_fraction})"
+
         # Images
-        
         self.paths, self.classes = self._get_paths_(self.root)
+        self.paths = self.paths[:ceil(len(self.paths)*data_fraction)]
         self.tot_samples = len(self.paths)
 
         self.current_epoch = 0
