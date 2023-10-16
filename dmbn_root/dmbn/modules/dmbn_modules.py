@@ -231,7 +231,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 					(   # Mean
 						partial(nn.Linear, dec_fcn_features[-1], self.output_size//2, bias=True),
 						nn.Tanh,
-						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True),
+						partial(nn.Linear, self.output_size//2, self.output_size//2, bias=True) if ppc_subnet['encoding'] == "default" else nn.Identity,
 						# NOTE: could use a Tanh and rescale it between [-pi, +pi] for joint angles,
 						# [0,1] for eef position
 					),

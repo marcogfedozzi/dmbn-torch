@@ -142,6 +142,7 @@ class ImageSubnet:
 class PPCSubnet:
     name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
+    encoding:   str | None      = 'default' # (default, sin-cos)
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int       = 1
     _target_:   str             = 'config.PPCSubnet'
@@ -214,6 +215,7 @@ class InstanceConfig:
         if self.dataset.params.generate_variance is None:
             self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
         self.model.split_head = self.dataset.params.generate_variance
+        self.model.ppc_subnet.encoding = self.dataset.params.ppc_encoding
         
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
