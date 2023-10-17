@@ -99,7 +99,9 @@ def main(cfg: InstanceConfig):
 
 
 	callbacks = [
-			PlotCallback(args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
+			PlotCallback(
+				args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names, 
+				ppc_encoder=datamodule.ppc_encoder, time_as_channel=model.time_as_channel, has_var=model.is_variational),
 			EarlyStopping(monitor="validation_loss/loss", mode="min", patience=10),
 		]
 
@@ -110,7 +112,7 @@ def main(cfg: InstanceConfig):
 		   		every_n_epochs=args.train.checkpoints.save,
 				monitor="validation_loss/loss",
 				save_last=True,
-				save_top_k=-1
+				save_top_k=3
 			)
 		)
 	

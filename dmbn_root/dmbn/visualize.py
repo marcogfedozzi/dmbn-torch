@@ -1,4 +1,4 @@
-__all__ = ["plot_observed_target_generated", "save_joints_target_generated"]
+__all__ = ["plot_frames_observed_target_generated", "save_joints_target_generated", "plot_joints_observed_target_generated"]
 
 import torch
 import os
@@ -7,7 +7,11 @@ import numpy as np
 import csv
 import matplotlib.colors as mcolors
 
-def  plot_observed_target_generated(observed_frames, generated_frames, target_frames, obs_times, tgt_times, title_prefix=None, savepath=None, save_name=None, close_on_exit=True):
+def  plot_frames_observed_target_generated(
+        observed_frames, generated_frames, target_frames, 
+        obs_times, tgt_times, 
+        title_prefix=None, savepath=None, save_name=None, 
+        close_on_exit=True):
     """
     One figure for each batch, one column for each queried time, row0 -> target, row1 -> generated
     """
@@ -111,7 +115,116 @@ def  plot_observed_target_generated(observed_frames, generated_frames, target_fr
         if close_on_exit:
             plt.close('all')
 
-    #plt.show(block=True) # <- not needed as we set interactive mode
+############################################################################################################
+
+def plot_joints_observed_target_generated(
+        observed_joints, generated_joints, target_joints, 
+        obs_times, tgt_times, obs_len, tgt_len,
+        time_as_channel, has_var,
+        title_prefix='joints', savepath=None, save_name=None, dirname=None, 
+        close_on_exit=True, ppc_encoder=None, batch=0,
+        continuous=False, target_times=None):
+    
+    
+    obs_len, tgt_len = obs_len[batch], tgt_len[batch]
+    observed_joints, generated_joints, target_joints = observed_joints[batch, :obs_len], generated_joints[batch, :tgt_len], target_joints[batch, :tgt_len]
+    obs_times, tgt_times = obs_times[batch, :obs_len], tgt_times[batch, :tgt_len]
+    
+    if target_times is None: target_times = tgt_times
+
+    fig, axes = plt.subplots(2, 4)
+
+    axes = axes.flatten()
+    t_supp = target_times.detach().squeeze().numpy()
+    o_supp = tgt_times.detach().squeeze().numpy()
+
+
+    if save_name is None: save_name = title_prefix
+
+    if ppc_encoder is None:
+        decode = lambda x: x
+    else:
+        decode = ppc_encoder.decode
+
+    if time_as_channel:
+        observed_joints = observed_joints[:, :-1] # ignore last channel, aka time
+        target_joints = target_joints[:,:-1] # ignore last channel, aka time
+
+    observation = decode(observed_joints).t().numpy()
+    target = decode(target_joints).t().numpy()
+
+    # if sin-cos revert to angles
+    if has_var:
+        nchan = generated_joints.shape[1]//2 
+        mu = decode(generated_joints[:,:nchan]).t().numpy()
+        std = decode(torch.exp(generated_joints[:,nchan:])/2.0).t().numpy() # std
+    else:
+        mu = decode(generated_joints).t().numpy()
+        std = np.zeros_like(mu)
+
+    PS = plot_joints_observed_target_generated.plot_style[continuous]
+
+    # transpose in order to create separate time serieses for each joint
+    for i, (ax, obs, out_mu, out_std, tgt) in enumerate(zip(axes, observation, mu, std, target)):
+        
+        ax.plot(t_supp, tgt, **PS['tgt'])
+        ymin, ymax = -np.pi, np.pi
+        yext = max((ymax-ymin)*0.1, 1e-1)
+        eps = (ymax-ymin)*1e-4
+        out_std = np.maximum(out_std, eps)
+        if not continuous:
+            ax.errorbar(o_supp, out_mu, yerr=out_std, **PS['gen_mu'])
+        else:
+            ax.fill_between(o_supp, out_mu+out_std,out_mu-out_std, **PS['gen_std'])
+            ax.plot(o_supp, out_mu, **PS['gen_mu'])
+
+        ax.plot(obs_times, obs, **PS['obs'])
+
+        ax.set_title(f"{title_prefix} {i}",
+                        fontfamily='STIXGeneral',
+                        fontweight='bold',fontsize=14)
+        ax.set_xlabel("time", fontsize=12)
+        ax.set_ylim(ymin-yext, ymax+yext)
+        ax.set_xlim(-0.1, 1.1)
+
+    handles = [
+        plt.plot([],[],c='k',        marker='.', label="$y_o$")[0],
+        plt.plot([],[],c='tab:red',  marker='+', label="$\~ y_t$")[0],
+        plt.plot([],[],c='tab:blue', marker='*', label="$y_t$")[0]
+        ]
+    
+    fig.legend(handles=handles, loc="center", bbox_to_anchor=(0.885, 0.3), fontsize=16)
+    
+    for j in range(i+1,len(axes)):
+        # delete unused axes
+        fig.delaxes(axes[j])
+    if not continuous:
+        fig.suptitle(f'{save_name} - batch {batch}', fontsize=18)
+    fig.tight_layout()
+
+
+    if savepath:
+        fig.savefig(os.path.join(savepath,dirname,save_name+".png"))
+
+    if close_on_exit:
+        plt.close('all')
+
+plot_joints_observed_target_generated.plot_style = {
+    True: {
+        'tgt':      {'ls': '-', 'marker': '', 'alpha': 1.0, 'c': 'tab:blue'}, 
+        'obs':      {'ls': '', 'marker': '.', 'alpha': 0.4, 'c': 'k'}, 
+        'gen_mu':   {'ls': '-', 'marker': '', 'alpha': 0.8, 'c': 'tab:red'},
+        'gen_std':  {'alpha': 0.4, 'color': 'tab:orange'}
+    }, 
+    False: {
+        'tgt':      {'ls': '', 'marker': '*', 'alpha': 1.0, 'c': 'tab:blue'}, 
+        'obs':      {'ls': '', 'marker': '.', 'alpha': 1.0, 'c': 'k'}, 
+        'gen_mu':   {'ls': '', 'marker': '+', 'alpha': 1.0, 'c': 'tab:red'},
+        'gen_std':  {'alpha': 0.4, 'c': 'tab:orange'}
+    },     
+}
+
+############################################################################################################
 
 def save_joints_target_generated(generated_joints, target_joints, times, savepath, dirname="tmp", has_var=True):
     target_joints = target_joints[:generated_joints.shape[0]]
