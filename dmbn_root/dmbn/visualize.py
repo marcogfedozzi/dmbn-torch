@@ -129,7 +129,7 @@ def plot_joints_observed_target_generated(
     obs_len, tgt_len = obs_len[batch], tgt_len[batch]
     observed_joints, generated_joints, target_joints = observed_joints[batch, :obs_len], generated_joints[batch, :tgt_len], target_joints[batch, :tgt_len]
     obs_times, tgt_times = obs_times[batch, :obs_len], tgt_times[batch, :tgt_len]
-    
+
     if target_times is None: target_times = tgt_times
 
     fig, axes = plt.subplots(2, 4)
@@ -173,7 +173,7 @@ def plot_joints_observed_target_generated(
         eps = (ymax-ymin)*1e-4
         out_std = np.maximum(out_std, eps)
         if not continuous:
-            ax.errorbar(o_supp, out_mu, yerr=out_std, **PS['gen_mu'])
+            ax.errorbar(o_supp, out_mu, yerr=out_std, **PS['gen_mu'], **PS['gen_std'])
         else:
             ax.fill_between(o_supp, out_mu+out_std,out_mu-out_std, **PS['gen_std'])
             ax.plot(o_supp, out_mu, **PS['gen_mu'])
@@ -220,7 +220,7 @@ plot_joints_observed_target_generated.plot_style = {
         'tgt':      {'ls': '', 'marker': '*', 'alpha': 1.0, 'c': 'tab:blue'}, 
         'obs':      {'ls': '', 'marker': '.', 'alpha': 1.0, 'c': 'k'}, 
         'gen_mu':   {'ls': '', 'marker': '+', 'alpha': 1.0, 'c': 'tab:red'},
-        'gen_std':  {'alpha': 0.4, 'c': 'tab:orange'}
+        'gen_std':  {'elinewidth': 1, 'ecolor': 'tab:orange'}
     },     
 }
 
