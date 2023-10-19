@@ -157,7 +157,7 @@ def plot_joints_observed_target_generated(
     if has_var:
         nchan = generated_joints.shape[1]//2 
         mu = decode(generated_joints[:,:nchan]).t().numpy()
-        std = decode(torch.exp(generated_joints[:,nchan:])/2.0).t().numpy() # std
+        std = decode(torch.exp(generated_joints[:,nchan:]/2.0)).t().numpy() # std
     else:
         mu = decode(generated_joints).t().numpy()
         std = np.zeros_like(mu)
