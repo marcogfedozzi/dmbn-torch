@@ -21,6 +21,7 @@ model:
     _target_: config.ImageSubnet
   ppc_subnet:
     _target_: config.PPCSubnet
+    encoding: ${ppc_encoding:default}
   time_kwargs:
     _target_: config.Time
     time_support:   ${dataset.augmentation.time_augmentation}

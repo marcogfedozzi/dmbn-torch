@@ -13,12 +13,14 @@ from hydra.utils import get_class
 from hydra.core.config_store import ConfigStore
 from omegaconf import  DictConfig, MISSING
 from dmbn import LitDMBN, LitAE
+import dmbn.dataset.types as DT
 from omegaconf import OmegaConf
 
 from functools import partial
 
-OmegaConf.register_new_resolver(name="model", resolver= lambda cls: get_class(cls))
-OmegaConf.register_new_resolver(name="activation", resolver= lambda cls: _emb_activations[cls])
+OmegaConf.register_new_resolver(name="model",           resolver= lambda cls: get_class(cls))
+OmegaConf.register_new_resolver(name="activation",      resolver= lambda cls: _emb_activations[cls])
+OmegaConf.register_new_resolver(name="ppc_encoding",    resolver= lambda cls: _ppc_encoding[cls])
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -27,6 +29,17 @@ _emb_activations = {
 	'relu6':    nn.ReLU6,
 	'hard':     nn.ReLU,
 	'relu':     nn.ReLU
+}
+
+_ppc_encoding = {
+    'deterministic':        DT.DeterministicAngleJoints,
+    'default':              DT.DeterministicAngleJoints,
+    'stochastic':           DT.StochasticAngleJoints,
+    'sin-cos':              DT.DeterministicSinCosJoints,
+    'sincos':               DT.DeterministicSinCosJoints,
+    'gaussian-sin-cos':     DT.StochasticGaussianSinCosJoints,
+    'stochastic-sin-cos':   DT.StochasticGaussianSinCosJoints,
+    'vonmises-sin-cos':     DT.StochasticVonMisesSinCosJoints,
 }
 
 ########################
@@ -124,7 +137,7 @@ class VariationalSubnet:
     share_net_post_prior: bool  = False
     regularize_posterior: bool  = False
     is_post:    bool            = True # whether the net samples are appended before or after the xNP
-    _target_:   str        = 'config.VariationalSubnet'
+    _target_:   str             = 'config.VariationalSubnet'
 
 Variational = VariationalSubnet # tapullo to load old checkpoints
 
@@ -142,7 +155,7 @@ class ImageSubnet:
 class PPCSubnet:
     name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
-    encoding:   str | None      = 'default' # (default, sin-cos)
+    encoding:   Any             = MISSING # (default, sin-cos)
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int       = 1
     _target_:   str             = 'config.PPCSubnet'
@@ -214,6 +227,10 @@ class InstanceConfig:
         # If has variational path do not generate variance
         if self.dataset.params.generate_variance is None:
             self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
+        
+        if self.dataset.params.generate_variance:
+            assert isinstance(self.model.ppc_subnet.encoding, DT.IStochasticJoints), "generate_variance is True but the ppc encoding is not stochastic."
+
         self.model.split_head = self.dataset.params.generate_variance
         self.model.ppc_subnet.encoding = self.dataset.params.ppc_encoding
         
