@@ -7,7 +7,8 @@ import logging
 from functools import partial
 import os
 
-from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
+from dmbn.modules.dmbn_modules import MultimodalWeightSamplerFabricator
+from dmbn.modules.loss import DMBNLoss
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn.variational_model import VMEnsamble
 from dmbn.lit_AE import LitAE
@@ -21,6 +22,10 @@ from dmbn.modules import (
 	DMBNOriginalJointFabricator, 
 	DMBNOriginalHiddenFabricator, 
 	MultimodalWeightSamplerFabricator, MultimodalWeighter)
+
+from dmbn.typing import modalities as DTM
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
 
 from hydra.utils import get_original_cwd, to_absolute_path
 
@@ -36,7 +41,6 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 
 
 		self.name = args.model.name
-		self.modality_names = args.model.modality_names
 		self.image_subnet_kwargs = args.model.image_subnet
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)

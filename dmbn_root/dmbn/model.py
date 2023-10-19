@@ -16,6 +16,10 @@ from dmbn.modules import (
 	DMBNOriginalHiddenFabricator, 
 	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
+from dmbn.typing import modalities as DTM
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
+
 class IMeanVarianceEstimator(nn.Module):
 	def  __init__(self, *args, **kwargs) -> None:
 		super().__init__(*args, **kwargs)
@@ -28,6 +32,17 @@ class IMeanVarianceEstimator(nn.Module):
 		self.variance_layers 		= OrderedDict()
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
 		self.npf_layers 			= OrderedDict() 
+
+		
+		self.modality_names = args.model.modality_names
+		
+		##### Modality Types #####
+
+		self.modality_types = {}
+		self.modality_types[self.modality_names[0]]: type[DTF.IFrames] = args.model.image_subnet.encoding
+		self.modality_types[self.modality_names[1]]: type[DTJ.IJoints] = args.model.ppc_subnet.encoding
+
+		##### ////// #####
 
 	def init_variance_layers(self, split_head):
 		self.discover_variance_layers()
@@ -56,7 +71,7 @@ class IMeanVarianceEstimator(nn.Module):
 		"""Decode from a multimodal encoding to the unimodal signals"""
 		output_modalities = {}
 		for mod, model in self.decoders.items():
-			output_modalities[mod] = model(hidden_target_repr, tgt_lens)
+			output_modalities[mod] = model(hidden_target_repr, tgt_lens).as_subclass(self.modality_types[mod])
 		
 		return output_modalities
 

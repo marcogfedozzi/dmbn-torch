@@ -13,7 +13,8 @@ from hydra.utils import get_class
 from hydra.core.config_store import ConfigStore
 from omegaconf import  DictConfig, MISSING
 from dmbn import LitDMBN, LitAE
-import dmbn.dataset.types as DT
+import dmbn.typing.joints as DTJ
+import dmbn.typing.frames as DTF
 from omegaconf import OmegaConf
 
 from functools import partial
@@ -21,6 +22,7 @@ from functools import partial
 OmegaConf.register_new_resolver(name="model",           resolver= lambda cls: get_class(cls))
 OmegaConf.register_new_resolver(name="activation",      resolver= lambda cls: _emb_activations[cls])
 OmegaConf.register_new_resolver(name="ppc_encoding",    resolver= lambda cls: _ppc_encoding[cls])
+OmegaConf.register_new_resolver(name="frame_encoding",    resolver= lambda cls: _frame_encoding[cls])
 
 _emb_activations = {
 	'soft':     nn.Tanh,
@@ -32,14 +34,20 @@ _emb_activations = {
 }
 
 _ppc_encoding = {
-    'deterministic':        DT.DeterministicAngleJoints,
-    'default':              DT.DeterministicAngleJoints,
-    'stochastic':           DT.StochasticAngleJoints,
-    'sin-cos':              DT.DeterministicSinCosJoints,
-    'sincos':               DT.DeterministicSinCosJoints,
-    'gaussian-sin-cos':     DT.StochasticGaussianSinCosJoints,
-    'stochastic-sin-cos':   DT.StochasticGaussianSinCosJoints,
-    'vonmises-sin-cos':     DT.StochasticVonMisesSinCosJoints,
+    'deterministic':        DTJ.DeterministicAngleJoints,
+    'default':              DTJ.DeterministicAngleJoints,
+    'stochastic':           DTJ.StochasticAngleJoints,
+    'sin-cos':              DTJ.DeterministicSinCosJoints,
+    'sincos':               DTJ.DeterministicSinCosJoints,
+    'gaussian-sin-cos':     DTJ.StochasticGaussianSinCosJoints,
+    'stochastic-sin-cos':   DTJ.StochasticGaussianSinCosJoints,
+    'vonmises-sin-cos':     DTJ.StochasticVonMisesSinCosJoints,
+}
+
+_frame_encoding = {
+	'deterministic':        DTF.DeterministicFrames,
+	'default':              DTF.DeterministicFrames,
+    'stochastic':           DTF.StoachasticFrames
 }
 
 ########################
@@ -149,13 +157,14 @@ class ImageSubnet:
     unfreeze_from: str | None   = None # name of the first layer to unfreeze, if None freeze all, if 'all' unfreeze all
     warmup:     int             = 1000
     kwargs:     Dict[str, Any]  = field(default_factory=lambda: {})
+    encoding:   Any             = MISSING # (default, deterministic, sin-cos)
     _target_:   str             = 'config.ImageSubnet'
 
 @dataclass
 class PPCSubnet:
     name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
-    encoding:   Any             = MISSING # (default, sin-cos)
+    encoding:   Any             = MISSING # (default, deterministic, sin-cos)
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int       = 1
     _target_:   str             = 'config.PPCSubnet'
@@ -229,10 +238,10 @@ class InstanceConfig:
             self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
         
         if self.dataset.params.generate_variance:
-            assert isinstance(self.model.ppc_subnet.encoding, DT.IStochasticJoints), "generate_variance is True but the ppc encoding is not stochastic."
+            assert isinstance(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints), "generate_variance is True but the ppc encoding is not stochastic."
+            assert isinstance(self.model.image_subnet.encoding, DTF.IStochasticFrames), "generate_variance is True but the image encoding is not stochastic."
 
         self.model.split_head = self.dataset.params.generate_variance
-        self.model.ppc_subnet.encoding = self.dataset.params.ppc_encoding
         
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
@@ -240,3 +249,4 @@ class InstanceConfig:
         assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet.weights is not None), \
             "Using a pretrained image encoder with channel time encoding is not supported yet."
 
+        # TODO: check that the loss type corresponds to the joint type

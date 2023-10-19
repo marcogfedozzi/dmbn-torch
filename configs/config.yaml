@@ -17,6 +17,7 @@ model:
   variational_subnet:
     _target_: config.VariationalSubnet
   image_subnet:
+    encoding: ${frame_encoding:default}
     _target_: config.ImageSubnet
   ppc_subnet:
     _target_: config.PPCSubnet

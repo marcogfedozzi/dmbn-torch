@@ -17,7 +17,8 @@ import torch
 import lightning.pytorch as pl
 import logging
 
-from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
+from dmbn.modules.dmbn_modules import MultimodalWeightSamplerFabricator
+from dmbn.modules.loss import DMBNLoss
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn import IMeanVarianceEstimator
 
@@ -54,8 +55,6 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		self.image_subnet_kwargs = model_kwargs.image_subnet
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
-
-		self.modality_names = model_kwargs.modality_names
 
 		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
 									       		**model_kwargs,
