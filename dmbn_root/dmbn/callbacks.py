@@ -6,7 +6,7 @@ import lightning.pytorch as pl
 from functools import partial
 from lightning.pytorch.utilities.rank_zero import rank_zero_only
 
-from dmbn.visualize import plot_observed_target_generated, save_joints_target_generated
+from dmbn.visualize import plot_frames_observed_target_generated, save_joints_target_generated, plot_joints_observed_target_generated
 from dmbn.modules import reshape_padded_td, expand_time_indexes
 import abc
 
@@ -90,18 +90,21 @@ class StoreEpochCallback(PeriodicCallback):
 ################
 
 class PlotCallback(PeriodicCallback):
-	def __init__(self, period, fig_save_dir, modality_names) -> None:
+	def __init__(self, period, fig_save_dir, modality_names, ppc_encoder, time_as_channel=True, has_var=True) -> None:
 		super().__init__(period)
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
 		self.modality_names = modality_names
+		self.ppc_encoder = ppc_encoder
+		self.time_as_channel = time_as_channel
+		self.has_var = has_var
 
 	@rank_zero_only
 	def _func_(self, step, epoch, data):
 		"""Plot"""
 		if len(data) == 0: return
 
-		plot_observed_target_generated(
+		plot_frames_observed_target_generated(
 			data['observation'][self.modality_names[0]].detach().cpu(),
 			data['y_hat'][self.modality_names[0]].detach().cpu(),
 			data['target'][self.modality_names[0]].detach().cpu(),
@@ -109,6 +112,23 @@ class PlotCallback(PeriodicCallback):
 			data['tgt_times'].detach().cpu(),
 			title_prefix=f"{step}_Epoch_{epoch}",
 			savepath=self.fig_save_dir
+		)
+		
+		plot_joints_observed_target_generated(
+			data['observation'][self.modality_names[1]].detach().cpu(),
+			data['y_hat'][self.modality_names[1]].detach().cpu(),
+			data['target'][self.modality_names[1]].detach().cpu(),
+			data['obs_times'].detach().cpu(),
+			data['tgt_times'].detach().cpu(),
+			data['obs_lens'].detach().cpu(),
+			data['tgt_lens'].detach().cpu(),
+			dirname=f"{step}_Epoch_{epoch}",
+			title_prefix=self.modality_names[1],
+			savepath=self.fig_save_dir,
+			save_name=self.modality_names[1],
+			ppc_encoder=self.ppc_encoder,
+			time_as_channel=self.time_as_channel,
+			has_var=self.has_var
 		)
 
 		save_joints_target_generated(
