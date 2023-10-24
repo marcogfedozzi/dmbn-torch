@@ -9,9 +9,9 @@ class IFrames(IModalities):
 	# [(b), (t), c, h, w]
 	c: int = -3 # channel location
 
-class IDeterministicFrames(IDeterministicModalities): pass
+class IDeterministicFrames(IFrames, IDeterministicModalities): pass
 
-class IStochasticFrames(IStochasticModalities): pass
+class IStochasticFrames(IFrames, IStochasticModalities): pass
 	
 
 class DeterministicFrames(IDeterministicFrames): pass

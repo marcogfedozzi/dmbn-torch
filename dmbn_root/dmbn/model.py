@@ -7,14 +7,6 @@ import torch
 import torch.nn as nn
 from collections import OrderedDict
 
-from functools import partial
-
-# Model structure:
-from dmbn.modules import (
-	DMBNOriginalFrameFabricator, 
-	DMBNOriginalJointFabricator, 
-	DMBNOriginalHiddenFabricator, 
-	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
 from dmbn.typing import modalities as DTM
 from dmbn.typing import joints as DTJ
@@ -33,14 +25,7 @@ class IMeanVarianceEstimator(nn.Module):
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
 		self.npf_layers 			= OrderedDict() 
 
-		
-		self.modality_names = args.model.modality_names
-		
-		##### Modality Types #####
-
-		self.modality_types = {}
-		self.modality_types[self.modality_names[0]]: type[DTF.IFrames] = args.model.image_subnet.encoding
-		self.modality_types[self.modality_names[1]]: type[DTJ.IJoints] = args.model.ppc_subnet.encoding
+		self.modality_types 		= OrderedDict()
 
 		##### ////// #####
 

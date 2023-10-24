@@ -17,8 +17,6 @@ import dmbn.typing.joints as DTJ
 import dmbn.typing.frames as DTF
 from omegaconf import OmegaConf
 
-from functools import partial
-
 OmegaConf.register_new_resolver(name="model",           resolver= lambda cls: get_class(cls))
 OmegaConf.register_new_resolver(name="activation",      resolver= lambda cls: _emb_activations[cls])
 OmegaConf.register_new_resolver(name="ppc_encoding",    resolver= lambda cls: _ppc_encoding[cls])
@@ -34,20 +32,23 @@ _emb_activations = {
 }
 
 _ppc_encoding = {
+    'default':              DTJ.StochasticAngleJoints,
     'deterministic':        DTJ.DeterministicAngleJoints,
-    'default':              DTJ.DeterministicAngleJoints,
     'stochastic':           DTJ.StochasticAngleJoints,
     'sin-cos':              DTJ.DeterministicSinCosJoints,
     'sincos':               DTJ.DeterministicSinCosJoints,
+    'sc':                   DTJ.DeterministicSinCosJoints,
     'gaussian-sin-cos':     DTJ.StochasticGaussianSinCosJoints,
     'stochastic-sin-cos':   DTJ.StochasticGaussianSinCosJoints,
+    'gsc':                  DTJ.StochasticGaussianSinCosJoints,
     'vonmises-sin-cos':     DTJ.StochasticVonMisesSinCosJoints,
+    'vsc':                  DTJ.StochasticVonMisesSinCosJoints,
 }
 
 _frame_encoding = {
+	'default':              DTF.StochasticFrames,
 	'deterministic':        DTF.DeterministicFrames,
-	'default':              DTF.DeterministicFrames,
-    'stochastic':           DTF.StoachasticFrames
+    'stochastic':           DTF.StochasticFrames
 }
 
 ########################
@@ -126,7 +127,8 @@ class DatasetParams:
     ppc_mean:   tuple
     ppc_std: 	tuple
     ppc_pattern_name:   str # pattern for the name of the csv file containing ppc data
-    ppc_encoding:       str = "default" # (default, sin-cos)
+    ppc_encoding:   Any = MISSING # (default, deterministic, sin-cos)
+    frame_encoding: Any = MISSING # (default, deterministic, stochastic)
     generate_variance:  Optional[bool]  = None
     modality_names:     Tuple[str, str] = field(default_factory=lambda: ())
     data_fraction: float = 1.0
@@ -157,14 +159,14 @@ class ImageSubnet:
     unfreeze_from: str | None   = None # name of the first layer to unfreeze, if None freeze all, if 'all' unfreeze all
     warmup:     int             = 1000
     kwargs:     Dict[str, Any]  = field(default_factory=lambda: {})
-    encoding:   Any             = MISSING # (default, deterministic, sin-cos)
+    encoding:   Any             = MISSING # (default, deterministic, stochastic)
     _target_:   str             = 'config.ImageSubnet'
 
 @dataclass
 class PPCSubnet:
     name:       str | None      = 'joint-submodel'      # e.g. resnet50, vit_b_16, swin_b, inception_v3, etc
     type:       str | None      = 'fcn' # (fcn, transformer)    
-    encoding:   Any             = MISSING # (default, deterministic, sin-cos)
+    encoding:   Any             = MISSING # (default, deterministic, stochastic, sin-cos)
     layer_params:     Dict[str, Any]  = field(default_factory=lambda: {})
     num_layers:       int       = 1
     _target_:   str             = 'config.PPCSubnet'
@@ -236,15 +238,20 @@ class InstanceConfig:
         # If has variational path do not generate variance
         if self.dataset.params.generate_variance is None:
             self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
-        
+
         if self.dataset.params.generate_variance:
-            assert isinstance(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints), "generate_variance is True but the ppc encoding is not stochastic."
-            assert isinstance(self.model.image_subnet.encoding, DTF.IStochasticFrames), "generate_variance is True but the image encoding is not stochastic."
+            assert issubclass(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints), \
+                f"generate_variance is True but the ppc encoding {self.model.ppc_subnet.encoding} is not stochastic."
+            assert issubclass(self.model.image_subnet.encoding, DTF.IStochasticFrames),\
+                f"generate_variance is True but the image encoding {self.model.image_subnet.encoding} is not stochastic."
 
         self.model.split_head = self.dataset.params.generate_variance
         
         if self.train.loss == None:
             self.train.loss = "gnllloss-beta" if self.model.split_head else "mse"
+
+        self.dataset.params.ppc_encoding = self.model.ppc_subnet.encoding
+        self.dataset.params.frame_encoding = self.model.image_subnet.encoding
 
         assert not(self.model.time_kwargs.time_encoding == "channel" and self.model.image_subnet.weights is not None), \
             "Using a pretrained image encoder with channel time encoding is not supported yet."

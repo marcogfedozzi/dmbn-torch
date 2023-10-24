@@ -6,9 +6,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import csv
 import matplotlib.colors as mcolors
+from torch import Tensor as T
+
+from dmbn.typing import modalities as DTM
+from dmbn.typing import frames as DTF
+from dmbn.typing import joints as DTJ
 
 def  plot_frames_observed_target_generated(
-        observed_frames, generated_frames, target_frames, 
+        observed_frames: T, generated_frames: DTF.IFrames, target_frames: T, 
         obs_times, tgt_times, 
         title_prefix=None, savepath=None, save_name=None, 
         close_on_exit=True):
@@ -31,7 +36,7 @@ def  plot_frames_observed_target_generated(
     target_frames = target_frames[:generated_frames.shape[0]]
     assert generated_frames.shape[-2:] == target_frames.shape[-2:], f"Generated and Target images should have the sime size\nGot {generated_frames.shape[-2:]} {target_frames.shape[-2:]}"
 
-    has_var = generated_frames.shape[-3] > 3
+    has_var = isinstance(generated_frames, DTF.IStochasticFrames)
 
     #f_types = {"O":"Observation", "T":"Target", "G_m":"Generated $\mu$"}
     f_types = {"O":"Obs", "T":"Tgt", "G_m":"Gen $\mu$"}
@@ -39,8 +44,11 @@ def  plot_frames_observed_target_generated(
 
     n_rows = 4 if has_var else 3
     n_cols = target_frames.shape[1]
+
+    n_chan = generated_frames.mean_len(generated_frames.shape)[generated_frames.c]
+
     def _normalize_(t: torch.Tensor):
-        t_ = t[:, :3].reshape([t.shape[0], 3,-1]).detach().cpu().clone()
+        t_ = t[:, :n_chan].reshape([t.shape[0], 3,-1]).detach().cpu().clone()
         m_ = t_.min(dim=2, keepdim=True)[0]
         M_ = t_.max(dim=2, keepdim=True)[0]
         r_ = M_-m_
@@ -67,6 +75,7 @@ def  plot_frames_observed_target_generated(
             axs[i].remove()
 
     for b, (observed_frame_seq, target_frame_seq, generated_frame_seq, o_time_seq, t_time_seq) in enumerate(zip(observed_frames, target_frames, generated_frames, obs_times, tgt_times)):
+        generated_frame_seq: DTF.IFrames
 
         fig, axes = plt.subplots(n_rows, n_cols) if title_prefix==None else plt.subplots(n_rows, n_cols)
 
@@ -76,9 +85,8 @@ def  plot_frames_observed_target_generated(
         fig.subplots_adjust(**format['subplots_adjust'])
 
         axes = np.asarray(axes).reshape((n_rows, n_cols))
-        generated_var_seq = torch.exp(generated_frame_seq[:,3:]) if has_var else None
         # Var won't be plotted if not present
-        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq, generated_var_seq), f_types.keys()):
+        for axs, frames, frame_name in zip(axes, (observed_frame_seq, target_frame_seq, generated_frame_seq.mean, generated_frame_seq.var), f_types.keys()):
             x0, y0, w, h = axs[0].get_position().bounds
 
             if frame_name=="O":
@@ -118,11 +126,10 @@ def  plot_frames_observed_target_generated(
 ############################################################################################################
 
 def plot_joints_observed_target_generated(
-        observed_joints, generated_joints, target_joints, 
+        observed_joints: T, generated_joints: DTJ.IJoints, target_joints: T, 
         obs_times, tgt_times, obs_len, tgt_len,
-        time_as_channel, has_var,
         title_prefix='joints', savepath=None, save_name=None, dirname=None, 
-        close_on_exit=True, ppc_encoder=None, batch=0,
+        close_on_exit=True, batch=0,
         continuous=False, target_times=None):
     
     
@@ -141,27 +148,17 @@ def plot_joints_observed_target_generated(
 
     if save_name is None: save_name = title_prefix
 
-    if ppc_encoder is None:
-        decode = lambda x: x
-    else:
-        decode = ppc_encoder.decode
-
-    if time_as_channel:
-        observed_joints = observed_joints[:, :-1] # ignore last channel, aka time
-        target_joints = target_joints[:,:-1] # ignore last channel, aka time
-
-    observation = decode(observed_joints).t().numpy()
-    target = decode(target_joints).t().numpy()
+    joint_enc = DTJ.DeterministicAngleJoints if isinstance(generated_joints, DTJ.IAngleJoints) else DTJ.DeterministicSinCosJoints
+    n_chan = generated_joints.mean_len(generated_joints.shape)[generated_joints.c]
+    observation = observed_joints[:, :n_chan].as_subclass(joint_enc).angle.t().numpy()
+    target      = target_joints[:,  :n_chan].as_subclass(joint_enc).angle.t().numpy()
 
     # if sin-cos revert to angles
-    if has_var:
-        nchan = generated_joints.shape[1]//2 
-        mu = decode(generated_joints[:,:nchan]).t().numpy()
-        std = decode(torch.exp(generated_joints[:,nchan:]/2.0)).t().numpy() # std
-    else:
-        mu = decode(generated_joints).t().numpy()
-        std = np.zeros_like(mu)
-
+    mu = generated_joints.angle.t().numpy()
+    std = generated_joints.anglestd.t().numpy() \
+        if isinstance(generated_joints, DTJ.IStochasticJoints) \
+        else np.zeros_like(mu)
+    
     PS = plot_joints_observed_target_generated.plot_style[continuous]
 
     # transpose in order to create separate time serieses for each joint

@@ -22,6 +22,9 @@ from dmbn.modules.loss import DMBNLoss
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn import IMeanVarianceEstimator
 
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
+
 ############# QUESTIONS #############
 #
 # 1. 	Should I keep the two modalities separated in the bottleneck between encoder and decoder?
@@ -73,10 +76,20 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		self.lr_cycle 			= train_kwargs.lr_cycle
 		self.automatic_optimization = False
 
+		
+		self.modality_names = args.model.modality_names
+		
+		##### Modality Types #####
+
+		self.modality_types = {}
+		self.modality_types[self.modality_names[0]]: type[DTF.IFrames] = args.model.image_subnet.encoding
+		self.modality_types[self.modality_names[1]]: type[DTJ.IJoints] = args.model.ppc_subnet.encoding
+
 
 		self.criterion = DMBNLoss(
 			weights={k: 1.0 for k in self.modality_names}, criterion_type=train_kwargs.loss, 
-			beta=train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
+			beta=train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names,
+			modality_types=self.modality_types
 		)
 		self.clip_grad = train_kwargs.clip_grad
 		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()

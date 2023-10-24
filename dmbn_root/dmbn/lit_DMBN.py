@@ -23,7 +23,6 @@ from dmbn.modules import (
 	DMBNOriginalHiddenFabricator, 
 	MultimodalWeightSamplerFabricator, MultimodalWeighter)
 
-from dmbn.typing import modalities as DTM
 from dmbn.typing import joints as DTJ
 from dmbn.typing import frames as DTF
 
@@ -40,7 +39,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.train_kwargs = args.train
 
 
-		self.name = args.model.name
+		self.name = args.model.name 
 		self.image_subnet_kwargs = args.model.image_subnet
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
@@ -55,6 +54,15 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		self.emb_len_after_xnp 	= self.projector_in_features
 		self.emb_len_after_proj = model_kwargs.embedding_size
 		self.emb_len_before_decoding = model_kwargs.merged_size
+
+		
+		self.modality_names = args.model.modality_names
+		
+		##### Modality Types #####
+
+		self.modality_types = {}
+		self.modality_types[self.modality_names[0]]: type[DTF.IFrames] = args.model.image_subnet.encoding
+		self.modality_types[self.modality_names[1]]: type[DTJ.IJoints] = args.model.ppc_subnet.encoding
 
 		##### ////// #####
 
@@ -108,12 +116,13 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 		##### ////////////////// #####
 
 		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()
-		
+
 		self.criterion = DMBNLoss(
 			weights={'frame':1.0, 'joint':1.0}, criterion_type=self.train_kwargs.loss, 
 			beta=self.train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names,
 			latent_error_weight=self.train_kwargs.loss_latent,
-			encoders=self.encoders
+			encoders=self.encoders, 
+			modality_types=self.modality_types
 		)
 
 		self.context = {"time": None}

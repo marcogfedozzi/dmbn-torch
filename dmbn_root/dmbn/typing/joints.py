@@ -9,14 +9,21 @@ class IJoints(IModalities):
 	c: int = -1 # channel location
 	# Alway last channel
 	# [(b), (t), c]
+	
+	@property
+	def angle(self):			pass
+	@property
+	def anglestd(self):		pass
+	@property
+	def anglevar(self):		pass
 
-class IDeterministicJoints(IDeterministicModalities): pass
+class IDeterministicJoints(IJoints, IDeterministicModalities): pass
 
-class IStochasticJoints(IStochasticModalities): pass
+class IStochasticJoints(IJoints, IStochasticModalities): pass
 
 class IAngleJoints(IJoints):
 	@property
-	def angle(self):	return self
+	def angle(self):			return self.mean
 	@property
 	def anglestd(self):		return self.std
 	@property
@@ -70,9 +77,11 @@ class DeterministicSinCosJoints(IDeterministicJoints, ISinCosJoints):
 	#	return super().__new__(cls, sc, *args, **kwargs)
 
 	@property
-	def angle(self):	return torch.atan2(self[...,::2], self[...,1::2])
+	def angle(self):	return torch.atan2(self[...,::2], self[...,1::2]).as_subclass(torch.Tensor)
 	@property
-	def anglevar(self):		return torch.zeros_like(self[...,::2])
+	def anglevar(self):		return torch.as_tensor([])
+	@property
+	def anglestd(self):		return torch.as_tensor([])
 
 class StochasticGaussianSinCosJoints(IStochasticJoints, ISinCosJoints):
 	"""
@@ -95,13 +104,11 @@ class StochasticVonMisesSinCosJoints(IStochasticJoints, ISinCosJoints):
 	but also that it won't be possible to have a k=0 (which would render the loss 
 	invariant to the mean, not cool). Maybe use a capped exp()?
 	"""
-
-	@cached_property
-	def _ml(self):
-		return self.shape[self.c] // 3 * 2
+	_mean_frac: float = 2/3 # fraction of the tensor that contains the mean
+	_var_frac: float  = 1/3 # fraction of the tensor that contains the logvar
 
 	@property
-	def logk(self):			return self[..., self._ml:]
+	def logk(self):			return self[..., self._ml:].as_subclass(torch.Tensor)
 	@property
 	def k(self):				return torch.exp(self.logk)
 
@@ -113,14 +120,3 @@ class StochasticVonMisesSinCosJoints(IStochasticJoints, ISinCosJoints):
 	def anglestd(self):	return self.std
 	@property
 	def anglevar(self):	return self.var
-	
-	@classmethod
-	def mean_len(cls, shape: S) -> S:
-		shape = torch.as_tensor(shape)
-		shape[cls.c] = int(shape[cls.c] // 3 * 2)
-		return S(shape)
-	@classmethod
-	def var_len(cls, shape: S) -> S:
-		shape = torch.as_tensor(shape)
-		shape[cls.c] = shape[cls.c] // 3
-		return S(shape)

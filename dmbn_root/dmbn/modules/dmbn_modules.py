@@ -226,8 +226,9 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 		if not split_head:
 			final_heads = None
 		else:
-			mean_shape 	= self.joint_type.mean_len(self.output_size)
-			var_shape 	= self.joint_type.var_len(self.output_size)
+			mean_shape 	= int(self.joint_type.mean_len(self.output_size)[0])
+			var_shape 	= int(self.joint_type.var_len(self.output_size)[0])
+
 			final_heads = OrderedDict(
 				{
 					"mean":
@@ -246,6 +247,7 @@ class DMBNOriginalJointFabricator(SingleModalityFabricator):
 					)
 				}
 			)
+
 		self.decoder = TimeDistributed(
 			JointDecoder(
 				f"{name}-decoder",

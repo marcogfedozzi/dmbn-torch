@@ -42,7 +42,7 @@ class DMBNDataset(Dataset):
                 input_transform,
                 observation_target_splitter,
                 delta_time_generator,
-                time_inserter
+                time_inserter,
                 ) -> None:
         super().__init__()
 
@@ -57,18 +57,17 @@ class DMBNDataset(Dataset):
         self.time_inserter                  = time_inserter
 
         
-        self.ppc_encoding = dataset_params["ppc_encoding"]
+        self.ppc_encoding   = dataset_params["ppc_encoding"]
+        self.frame_encoding = dataset_params["frame_encoding"]
+
         self.ppc_encoder = PPCE_Fabric_(self.ppc_encoding)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = self.ppc_encoder.get_size(list(dataset_params["ppc_size"]))
 
-        # TODO: change this assignement depending on the modality types
-        if dataset_params.generate_variance:
-            self.output_frame_size[0]   *= 2 # double channels for mean+var
-            self.output_ppc_size[0]     *= 2
-
-        # ELSE: the network is not supposed to generate the variance, only the mean signal
+        # the overall output head size depends on the portion of the vector that the mean will take
+        self.output_frame_size[0]   = int(self.output_frame_size[0] / self.frame_encoding._mean_frac)
+        self.output_ppc_size[0]     = int(self.output_ppc_size[0]   / self.ppc_encoding._mean_frac)
 
 
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time

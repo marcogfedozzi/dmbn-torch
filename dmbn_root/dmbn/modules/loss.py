@@ -2,7 +2,7 @@ __all__ = ["DMBNLoss"]
 
 import torch
 from torch import Tensor
-from torch.special import i0
+from torch.special import i0e
 import torch.nn as nn
 
 from dmbn.modules.contextualizers import EmptyContextualizer, TimeContextualizer, TimeContextualizer_Reproject
@@ -17,11 +17,11 @@ import dmbn.typing.modalities 	as DTM
 
 from typing import Dict
 
-from torch.distributions import Independent, Normal
-
 import lpips
 
-
+class WrapGaussianNLLLoss(nn.GaussianNLLLoss):
+	def forward(self, input: DTM.IStochasticModalities, target: torch.Tensor) -> torch.Tensor:
+		return super().forward(input.mean, target, input.var)
 	
 class BetaGaussianNLLLoss(nn.GaussianNLLLoss):
 	def __init__(self, *, full: bool = False, eps: float = 0.000001, reduction: str = 'mean', beta=0.5) -> None:
@@ -56,7 +56,7 @@ class vonMisesNLLLoss(nn.Module):
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
 		self.eps = eps
-		self.reduction = reduction # UNUTILIZED
+		self.reduction = reduction # UNUTILIZED, assumed 'none'
 	
 	def forward(self, input: DTJ.StochasticVonMisesSinCosJoints, target: torch.Tensor) -> torch.Tensor:
 		"""NOTE: assume that input and target are bot (sin,cos) encodings"""
@@ -71,7 +71,19 @@ class vonMisesNLLLoss(nn.Module):
 		# NOTE: the expansion and flattening is equivalent to repeat_interleave, although twice as fast
 		mean = input.mean
 		k = input.k
-		return torch.log(i0(k)) - torch.matmul(k[..., None].expand(-1,-1,2).flatten(-2,-1)*target, input.t()) + self.c
+
+		# Numerically more stable log(I0(k)):
+		# log(I0e(k)) = log(I0(k)) - k
+		# ref: Parker, Christopher S., et al. "Rician likelihood loss for quantitative MRI 
+		# using self-supervised deep learning." arXiv preprint arXiv:2307.07072 (2023).
+		# a = torch.log(i0e(k)) + k
+		# b = (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1)
+
+		#print(f"\n\tk:{k.norm('fro', dim=0)} var:{input.var.norm('fro', dim=0)}\n\tLog I0(k): {a.norm('fro', dim=0)}\n\tk*cos_diff {b.norm('fro', dim=0)}")
+
+		# out shape [bt, c]
+		#return a - b + self.c
+		return torch.log(i0e(k)) + k - (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) + self.c
 
 	
 class WrapLPIPSLoss(nn.Module):
@@ -112,7 +124,7 @@ class DMBNLoss(nn.Module):
 		self.counter             	= 0
 		self.get_t 					= None
 		self.modalities				= modalities
-		self.modality_types: Dict[str, DTM.IModalities] = {n: t for n, t in zip(modalities, modality_types)}
+		self.modality_types: Dict[str, DTM.IModalities] = modality_types
  
 		self.over_channel_op_       = torch.mean 	if over_channel_op=="mean" 		else None
 		self.over_batch_time_op_    = torch.mean 	if over_batch_time_op=="mean" 	else None
@@ -156,13 +168,16 @@ class DMBNLoss(nn.Module):
 			
 			# TimeDistribution of the generated and target tensors, removing time-padding
 			td_tgt 	= reshape_padded_td(tgt, idx)
-			td_out 	= reshape_padded_td(out, idx) #.as_subclass(self.modality_types[mod]) # recast if necessary after padding
+			td_out: DTM.IModalities 	= reshape_padded_td(out, idx) #.as_subclass(self.modality_types[mod]) # recast if necessary after padding
 			# WARN: the reshaped tensors lost the first dimension
 			# [bt, c, (w, h)]
 
 			#mean_, pseudo_var_, tgt_ = self._get_mvt_(td_out, td_tgt)
-			n_chan = self.modality_types[mod].mean_len(td_out.shape)[-1]
-			tgt_ = td_tgt[..., :n_chan] # remove time if present
+			n_chan = self.modality_types[mod].mean_len(td_out.shape)[1]
+
+			tgt_ = td_tgt[:, :n_chan] # remove time if present
+
+			# tgt_ = td_out.to_mean(td_tgt) # not logically correct to consider it a mean, but it is the same shape
 
 			l_ = self.criterion[mod](td_out, tgt_)
 
@@ -261,13 +276,13 @@ class DMBNLoss(nn.Module):
 		if "gnllloss" in criterion_type:
 			assert 	issubclass(self.modality_types[self.modalities[0]], DTF.IStochasticFrames) and \
 							issubclass(self.modality_types[self.modalities[1]], DTJ.IStochasticJoints), \
-							f"{criterion_type} can be used only with stochastic modalities"
+							f"{criterion_type} can be used only with stochastic modalities ,got {self.modality_types[self.modalities[0]]} {self.modality_types[self.modalities[0]]}"
 			
 			is_ppc_vm = issubclass(self.modality_types[self.modalities[1]], DTJ.StochasticVonMisesSinCosJoints)
 			
 			if criterion_type=="gnllloss": 		
-				c_ = nn.GaussianNLLLoss(reduction="none")
-				d_ = vonMisesNLLLoss(reduction="none") if is_ppc_vm else nn.GaussianNLLLoss(reduction="none")
+				c_ = WrapGaussianNLLLoss(reduction="none")
+				d_ = vonMisesNLLLoss(reduction="none") if is_ppc_vm else WrapGaussianNLLLoss(reduction="none")
 			elif criterion_type=="gnllloss-beta": 
 				c_ = BetaGaussianNLLLoss(reduction="none", beta=beta)
 				d_ = vonMisesNLLLoss(reduction="none") if is_ppc_vm else BetaGaussianNLLLoss(reduction="none", beta=beta)
