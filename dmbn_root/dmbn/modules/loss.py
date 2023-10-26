@@ -51,11 +51,12 @@ class vonMisesNLLLoss(nn.Module):
 	Extension of the NLLLoss to the von Mises distribution, specifically for the (sin,cos) encoding.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, reduction: str = 'mean', beta=0.5) -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean') -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
 		self.eps = eps
+		self.max = max
 		self.reduction = reduction # UNUTILIZED, assumed 'none'
 	
 	def forward(self, input: DTJ.StochasticVonMisesSinCosJoints, target: torch.Tensor) -> torch.Tensor:
@@ -70,7 +71,7 @@ class vonMisesNLLLoss(nn.Module):
 		# 
 		# NOTE: the expansion and flattening is equivalent to repeat_interleave, although twice as fast
 		mean = input.mean
-		k = input.k
+		k = torch.clamp(input.k, min=self.eps, max=self.max)
 
 		# Numerically more stable log(I0(k)):
 		# log(I0e(k)) = log(I0(k)) - k
