@@ -163,7 +163,6 @@ def plot_joints_observed_target_generated(
 
     # transpose in order to create separate time serieses for each joint
     for i, (ax, obs, out_mu, out_std, tgt) in enumerate(zip(axes, observation, mu, std, target)):
-        
         ax.plot(t_supp, tgt, **PS['tgt'])
         ymin, ymax = -np.pi, np.pi
         yext = max((ymax-ymin)*0.1, 1e-1)

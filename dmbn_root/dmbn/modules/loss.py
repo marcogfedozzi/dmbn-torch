@@ -103,10 +103,19 @@ class WrapLPIPSLoss(nn.Module):
 		return 	self.beta*self.lossnet.forward(input, target, False, True) + \
 				(1-self.beta)*self.func(input, target)
 
+class WrapDeterministicLoss(nn.Module):
+	def __init__(self, func=nn.MSELoss()) -> None:
+		super().__init__()
+
+		self.func = func
+
+	def forward(self, input: DTM.IDeterministicModalities, target: torch.Tensor) -> torch.Tensor:
+		return self.func(input.as_subclass(torch.Tensor), target)
+
 ####################
 
 class DMBNLoss(nn.Module):
-	def __init__(self, weights = {}, criterion_type="mvnd", variance_type="log", warmup=0,
+	def __init__(self, weights = {}, criterion_type="mse", variance_type="log", warmup=0,
 		  			over_channel_op="mean", over_batch_time_op="mean", beta=None,
 					modalities=('frame, joint'),
 					latent_error_weight=0.0, encoders=nn.Identity(),
@@ -263,11 +272,11 @@ class DMBNLoss(nn.Module):
 	def get_extra_state(self):
 		return {
 			"criterion_type": 		self.criterion_type,
-			"over_batch_time_op": self.over_batch_time_op_,
+			"over_batch_time_op": 	self.over_batch_time_op_,
 			"over_channel_op": 		self.over_channel_op_,
-			"weights": 						self.weights, 
-			"warmup": 						self.warmup,
-			"beta": 							self.beta 
+			"weights": 				self.weights, 
+			"warmup": 				self.warmup,
+			"beta": 				self.beta 
 		}
 	
 	def _init_criterion_(self, criterion_type, beta=None):
@@ -290,23 +299,23 @@ class DMBNLoss(nn.Module):
 		else:
 			assert 	issubclass(self.modality_types[self.modalities[0]], DTF.IDeterministicFrames) and \
 							issubclass(self.modality_types[self.modalities[1]], DTJ.IDeterministicJoints), \
-							f"{criterion_type} can be used only with deterministic modalities"
+							f"{criterion_type} can be used only with deterministic modalities, got {self.modality_types[self.modalities[0]]} {self.modality_types[self.modalities[1]]}"
 			
 			# NOTE: (sin,cos) encoding here treated in the same way as the angle one
 			if criterion_type=="mse": 					
-				c_ = d_ = nn.MSELoss(reduction="none")
+				c_ = d_ = WrapDeterministicLoss(nn.MSELoss(reduction="none"))
 				# WARN: assumes that MSE will be selected only if the variance is not computed
 			elif criterion_type=="l1": 					
-				c_ = d_ = nn.L1Loss(reduction="none")
-				h_ = nn.L1Loss()
+				c_ = d_ = 	WrapDeterministicLoss(nn.L1Loss(reduction="none"))
+				h_ = 		WrapDeterministicLoss(nn.L1Loss())
 				# WARN: assumes that MSE will be selected only if the variance is not computed
 			elif criterion_type=="perceptualloss": 					
 				c_ = WrapLPIPSLoss(beta=self.beta)
-				d_ = nn.MSELoss(reduction="none")
+				d_ = WrapDeterministicLoss(nn.MSELoss(reduction="none"))
 			elif criterion_type=="perceptualloss-l1": 					
 				c_ = WrapLPIPSLoss(beta=self.beta, func=nn.functional.l1_loss)
-				d_ = nn.L1Loss(reduction="none")
-				h_ = nn.L1Loss()
+				d_ = WrapDeterministicLoss(nn.L1Loss(reduction="none"))
+				h_ = WrapDeterministicLoss(nn.L1Loss())
 
 			else: raise ValueError(f'Unrecognized criterion_type {criterion_type}')
 

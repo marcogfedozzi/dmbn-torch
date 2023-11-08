@@ -236,14 +236,14 @@ class InstanceConfig:
 
     def __post_init__(self):
         # If has variational path do not generate variance
-        if self.dataset.params.generate_variance is None:
-            self.dataset.params.generate_variance = self.model.variational_subnet.beta is None
 
-        if self.dataset.params.generate_variance:
-            assert issubclass(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints), \
-                f"generate_variance is True but the ppc encoding {self.model.ppc_subnet.encoding} is not stochastic."
-            assert issubclass(self.model.image_subnet.encoding, DTF.IStochasticFrames),\
-                f"generate_variance is True but the image encoding {self.model.image_subnet.encoding} is not stochastic."
+        assert issubclass(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints) == issubclass(self.model.image_subnet.encoding, DTF.IStochasticFrames), \
+        f"Both modalities need to be either stochastic or deterministic, not mixed. PPC: {self.model.ppc_subnet.encoding}, Image: {self.model.image_subnet.encoding}"
+
+        assert not (issubclass(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints) and (self.train.loss_beta is None)), \
+        f"If the ppc encoding is stochastic, the beta weight in the loss must be specified. PPC: {self.model.ppc_subnet.encoding}, beta: {self.train.loss_beta}"
+
+        self.dataset.params.generate_variance = issubclass(self.model.ppc_subnet.encoding, DTJ.IStochasticJoints)
 
         self.model.split_head = self.dataset.params.generate_variance
         

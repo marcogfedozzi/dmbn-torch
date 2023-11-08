@@ -3,7 +3,6 @@ __all__ = ["IModalities", "IDeterministicModalities", "IStochasticModalities"]
 import torch
 from torch import Tensor as T
 from torch import Size as S
-from abc import ABC, abstractmethod
 from functools import cached_property
 
 
@@ -48,7 +47,7 @@ class IDeterministicModalities(IModalities):
 	_mean_frac: float = 1.0 # fraction of the tensor that contains the mean
 	_var_frac: 	float = 0.0 # fraction of the tensor that contains the logvar
 	@property
-	def mean(self):		return torch.as_tensor(self).as_subclass(T)
+	def mean(self):		return self.as_subclass(T)
 	@property
 	def logvar(self):	return torch.as_tensor([]).as_subclass(T)
 	@property
