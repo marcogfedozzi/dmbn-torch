@@ -302,5 +302,4 @@ dependencies:
     - lightning[app]
     - lightning-utilities==0.9.0
     - lpips==0.1.4
-    - pytorch-lightning==2.1.0
     - tqdm==4.66.1
