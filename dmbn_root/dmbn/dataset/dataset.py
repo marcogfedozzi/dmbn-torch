@@ -17,6 +17,10 @@ from skimage.io import imread_collection
 from math import ceil
 from abc import ABC, abstractclassmethod
 
+from dmbn.typing import modalities as DTM
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
+
 # NOTE: frames and joints time sequence have different cardinality (one less joint value thant images)
 #   Is the first, the last, or another frame's values those missing?
 #   Take care that the starting frame is not exactly identical across different
@@ -38,7 +42,7 @@ class DMBNDataset(Dataset):
                 input_transform,
                 observation_target_splitter,
                 delta_time_generator,
-                time_inserter
+                time_inserter,
                 ) -> None:
         super().__init__()
 
@@ -53,16 +57,17 @@ class DMBNDataset(Dataset):
         self.time_inserter                  = time_inserter
 
         
-        self.ppc_encoding = dataset_params["ppc_encoding"]
+        self.ppc_encoding   = dataset_params["ppc_encoding"]
+        self.frame_encoding = dataset_params["frame_encoding"]
+
         self.ppc_encoder = PPCE_Fabric_(self.ppc_encoding)()
         
         self.output_frame_size  = list(dataset_params["frame_size"])
         self.output_ppc_size    = self.ppc_encoder.get_size(list(dataset_params["ppc_size"]))
-        if dataset_params.generate_variance:
-            self.output_frame_size[0]   *= 2 # double channels for mean+var
-            self.output_ppc_size[0]     *= 2
 
-        # ELSE: the network is not supposed to generate the variance, only the mean signal
+        # the overall output head size depends on the portion of the vector that the mean will take
+        self.output_frame_size[0]   = int(self.output_frame_size[0] / self.frame_encoding._mean_frac)
+        self.output_ppc_size[0]     = int(self.output_ppc_size[0]   / self.ppc_encoding._mean_frac)
 
 
         self.frame_size = self.time_inserter.get_transformed_size(dataset_params["frame_size"]) # RGB + Time
@@ -227,14 +232,13 @@ class DMBNDataset(Dataset):
 
 class PPCE_Fabric_():
     ENCODINGS = ('default', 'sin-cos')
-    def __init__(self, encoding):
-        assert encoding in self.ENCODINGS, f"Unknown encoding, expected one of {self.ENCODINGS}"
+    def __init__(self, encoding: DTJ.IJoints):
         self.encoding = encoding
 
     def __call__(self) -> 'PPCE_Fabric_.PPCEI':
-        if self.encoding == 'default':
+        if issubclass(self.encoding, DTJ.IAngleJoints):
             return self.PPCE_Default()
-        elif self.encoding == 'sin-cos':
+        elif issubclass(self.encoding, DTJ.ISinCosJoints):
             return self.PPCE_SinCos()
 
     class PPCEI(ABC):
@@ -242,16 +246,12 @@ class PPCE_Fabric_():
         def __call__(self, x): pass
         @abstractclassmethod
         def get_size(self, size): pass
-        @abstractclassmethod
-        def decode(self, x): pass
 
     class PPCE_Default(PPCEI):
         def __call__(self, x):
             return x
         def get_size(self, size):
             return size
-        def decode(self, x):
-            return x
 
     # NOTE: when generating the variance at the output, the sin-cos
     # transform might behave weirdly (as the net output is first exp'd)
@@ -266,8 +266,6 @@ class PPCE_Fabric_():
         def get_size(self, size):
             size[-1] = 2*size[-1]
             return size
-        def decode(self, x):
-            return torch.atan2(x[:,::2], x[:,1::2])
 
 ####################
 

@@ -17,9 +17,13 @@ import torch
 import lightning.pytorch as pl
 import logging
 
-from dmbn.modules.dmbn_modules import DMBNLoss, MultimodalWeightSamplerFabricator
+from dmbn.modules.dmbn_modules import MultimodalWeightSamplerFabricator
+from dmbn.modules.loss import DMBNLoss
 from dmbn.modules.net_components import MultimodalWeighter
 from dmbn import IMeanVarianceEstimator
+
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
 
 ############# QUESTIONS #############
 #
@@ -55,8 +59,6 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
-		self.modality_names = model_kwargs.modality_names
-
 		self.encoders[self.modality_names[0]], self.decoders[self.modality_names[0]] = DMBNOriginalFrameFabricator(
 									       		**model_kwargs,
 												backbone_layers_dict=self.backbone_layers)()
@@ -74,10 +76,20 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		self.lr_cycle 			= train_kwargs.lr_cycle
 		self.automatic_optimization = False
 
+		
+		self.modality_names = args.model.modality_names
+		
+		##### Modality Types #####
+
+		self.modality_types = {}
+		self.modality_types[self.modality_names[0]]: type[DTF.IFrames] = args.model.image_subnet.encoding
+		self.modality_types[self.modality_names[1]]: type[DTJ.IJoints] = args.model.ppc_subnet.encoding
+
 
 		self.criterion = DMBNLoss(
 			weights={k: 1.0 for k in self.modality_names}, criterion_type=train_kwargs.loss, 
-			beta=train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names
+			beta=train_kwargs.loss_beta, variance_type="log", modalities=self.modality_names,
+			modality_types=self.modality_types
 		)
 		self.clip_grad = train_kwargs.clip_grad
 		self.mmw_sampler: MultimodalWeighter = MultimodalWeightSamplerFabricator(model_kwargs.mmw_sampler, self.modality_names)()

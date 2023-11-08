@@ -97,11 +97,9 @@ def main(cfg: InstanceConfig):
 	LITMODEL = args.model.type
 	model = LITMODEL(args, print_logger)
 
-
 	callbacks = [
 			PlotCallback(
-				args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names, 
-				ppc_encoder=datamodule.ppc_encoder, time_as_channel=model.time_as_channel, has_var=model.has_variance),
+				args.train.checkpoints.plot, FIG_SAVE_PATH, args.dataset.params.modality_names),
 			EarlyStopping(monitor="validation_loss/loss", mode="min", patience=10),
 		]
 

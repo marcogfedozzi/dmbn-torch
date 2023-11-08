@@ -7,14 +7,10 @@ import torch
 import torch.nn as nn
 from collections import OrderedDict
 
-from functools import partial
 
-# Model structure:
-from dmbn.modules import (
-	DMBNOriginalFrameFabricator, 
-	DMBNOriginalJointFabricator, 
-	DMBNOriginalHiddenFabricator, 
-	MultimodalWeightSamplerFabricator, MultimodalWeighter)
+from dmbn.typing import modalities as DTM
+from dmbn.typing import joints as DTJ
+from dmbn.typing import frames as DTF
 
 class IMeanVarianceEstimator(nn.Module):
 	def  __init__(self, *args, **kwargs) -> None:
@@ -28,6 +24,10 @@ class IMeanVarianceEstimator(nn.Module):
 		self.variance_layers 		= OrderedDict()
 		self.backbone_layers 		= OrderedDict() # pretrained backbone layers
 		self.npf_layers 			= OrderedDict() 
+
+		self.modality_types 		= OrderedDict()
+
+		##### ////// #####
 
 	def init_variance_layers(self, split_head):
 		self.discover_variance_layers()
@@ -56,7 +56,7 @@ class IMeanVarianceEstimator(nn.Module):
 		"""Decode from a multimodal encoding to the unimodal signals"""
 		output_modalities = {}
 		for mod, model in self.decoders.items():
-			output_modalities[mod] = model(hidden_target_repr, tgt_lens)
+			output_modalities[mod] = model(hidden_target_repr, tgt_lens).as_subclass(self.modality_types[mod])
 		
 		return output_modalities
 

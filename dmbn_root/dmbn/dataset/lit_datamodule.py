@@ -37,7 +37,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
 
         self.ds = {}
         
-        self.frame_size, self.ppc_size, self.ppc_encoder, self.output_frame_size, self.output_ppc_size = [None,]*5
+        self.frame_size, self.ppc_size, self.output_frame_size, self.output_ppc_size = [None,]*4
 
     def set_current_epoch(self, epoch):
         for d in self.ds.values():
@@ -66,7 +66,6 @@ class LitDMBNDataModule(pl.LightningDataModule):
             )
             self.frame_size, self.ppc_size = self.ds['train'].get_input_sizes()
             self.output_frame_size, self.output_ppc_size = self.ds['train'].get_output_sizes()
-            self.ppc_encoder    = self.ds['train'].ppc_encoder
             
         elif stage == "test":
             self.ds['test'] = DMBNDataset(
@@ -76,7 +75,6 @@ class LitDMBNDataModule(pl.LightningDataModule):
             )
             self.frame_size, self.ppc_size = self.ds['test'].get_input_sizes()
             self.output_frame_size, self.output_ppc_size = self.ds['test'].get_output_sizes()
-            self.ppc_encoder    = self.ds['test'].ppc_encoder
 
     def train_dataloader(self) -> TRAIN_DATALOADERS:
         return DataLoader(

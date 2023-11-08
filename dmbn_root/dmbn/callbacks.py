@@ -90,14 +90,11 @@ class StoreEpochCallback(PeriodicCallback):
 ################
 
 class PlotCallback(PeriodicCallback):
-	def __init__(self, period, fig_save_dir, modality_names, ppc_encoder, time_as_channel=True, has_var=True) -> None:
+	def __init__(self, period, fig_save_dir, modality_names) -> None:
 		super().__init__(period)
 		self.fig_save_dir = fig_save_dir
 		self.ne_from_last = 0
 		self.modality_names = modality_names
-		self.ppc_encoder = ppc_encoder
-		self.time_as_channel = time_as_channel
-		self.has_var = has_var
 
 	@rank_zero_only
 	def _func_(self, step, epoch, data):
@@ -125,10 +122,7 @@ class PlotCallback(PeriodicCallback):
 			dirname=f"{step}_Epoch_{epoch}",
 			title_prefix=self.modality_names[1],
 			savepath=self.fig_save_dir,
-			save_name=self.modality_names[1],
-			ppc_encoder=self.ppc_encoder,
-			time_as_channel=self.time_as_channel,
-			has_var=self.has_var
+			save_name=self.modality_names[1]
 		)
 
 		save_joints_target_generated(
