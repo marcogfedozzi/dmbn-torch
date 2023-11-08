@@ -1,14 +1,11 @@
 #!/bin/bash
 
-# check if the variable $FRANKLIN_USERNAME is set
-if [ -z "$FRANKLIN_USERNAME" ]
-then
-	echo "Please set the FRANKLIN_USERNAME environment variable with your Franklin username."
-	exit 1
-fi
+ADDR=""
+PATH_TO_RESULTS=""
 
 DIR_SUFFIX=""
 LEN_FTC=0
+FILES=()
 
 set_file_names () {
 	# a function that reads all the trailing command line arguments and adds them to the FILES_TO_COPY array
@@ -33,17 +30,41 @@ set_file_names () {
 		elif [[ $arg == "-a" ]]
 		then
 			DIR_SUFFIX="_ae"
+
+		# otherwise, add it to the FILES_TO_COPY array
+		elif [[ $arg == "--franklin" ]]
+		then
+			# check if the variable $FRANKLIN_USERNAME is set
+			if [ -z "$FRANKLIN_USERNAME" ]
+			then
+				echo "Please set the FRANKLIN_USERNAME environment variable with your Franklin username."
+				exit 1
+			fi
+			ADDR=$FRANKLIN_USERNAME@fe01.franklin.iit.local
+			PATH_TO_RESULTS="/work/$FRANKLIN_USERNAME/dmbn-torch/results$DIR_SUFFIX"
+
+		elif [[ $arg == "--gpu5k" ]]
+		then
+			ADDR=icub-gpu5k
+			PATH_TO_RESULTS="/home/icub/Documents/MarcoGF/dmbn-torch/results$DIR_SUFFIX"
+
+		elif [[ $arg == "--gpu6k" ]]
+		then
+			ADDR=icub-gpu6k
+			PATH_TO_RESULTS="/home/icub/MarcoGF/dmbn-torch/results$DIR_SUFFIX"
+
 		elif [[ $arg == -* ]]
 		then
 			# remove the dash from the argument
 			FILES_TO_EXCLUDE+=(${arg:1})
 
-		# otherwise, add it to the FILES_TO_COPY array
 		else
 			# add the first name in args to the FILES_TO_COPY array prefixed with '--name '
 			# if more files are present in arg then parse them with a for, adding them to the FILES_TO_COPY array
 			# prefixed with '-o --name '
 			LEN_FTC=$((LEN_FTC+1))
+
+			FILES+=($arg)
 
 			if [ -z "$FILES_TO_COPY" ]; then
 				FILES_TO_COPY+="-name '$arg'"
@@ -80,6 +101,32 @@ fi
 
 echo $STR" and saving them to $SAVE_DIR"
 
-PATH_TO_RESULTS="/work/$FRANKLIN_USERNAME/dmbn-torch/results$DIR_SUFFIX"
 
-ssh $FRANKLIN_USERNAME@fe01.franklin.iit.local "find $PATH_TO_RESULTS -maxdepth 1 $FILES_TO_COPY -fprintf $PATH_TO_RESULTS/.findout '%P\0' ; tar --null -C $PATH_TO_RESULTS --files-from=$PATH_TO_RESULTS/.findout -cf - ${EXC}" | tar -C $SAVE_DIR -xvf -
+ssh $ADDR "find $PATH_TO_RESULTS -maxdepth 1 $FILES_TO_COPY -fprintf $PATH_TO_RESULTS/.findout '%P\0' ; tar --null -C $PATH_TO_RESULTS --files-from=$PATH_TO_RESULTS/.findout -cf - ${EXC}" | tar -C $SAVE_DIR -xvf -
+
+# go into each copied folder, under the /models subfolder, and refactor the last.ckpt symlink to copy to the local
+# folder instead of the remote one
+
+
+for dir in ${FILES[@]}; do
+    # Iterate through all the symbolic links in the current directory
+    find "$SAVE_DIR/$dir" -type l | while read symlink; do
+        # Get the target of the symlink
+        symlink_target=$(readlink "$symlink")
+
+        # Check if the symlink target is an absolute path pointing to the remote server
+        if [[ $symlink_target == "$PATH_TO_RESULTS"* ]]; then
+            # Extract the filename from the remote path
+            remote_filename=$(basename "$symlink_target")
+
+            # Get the directory containing the symlink
+            symlink_directory=$(dirname "$symlink")
+
+            # Update the symlink to point to the local copy in the same directory
+            new_target="$symlink_directory/$remote_filename"
+            ln -sf "$new_target" "$symlink"
+
+            echo "Updated symlink: $symlink -> $new_target"
+        fi
+    done
+done
