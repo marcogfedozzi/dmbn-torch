@@ -303,4 +303,3 @@ dependencies:
     - lpips==0.1.4
     - pytorch-lightning==2.1.0
     - tqdm==4.66.1
-prefix: /home/icub/miniconda3/envs/dmbn-env
