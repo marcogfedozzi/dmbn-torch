@@ -6,21 +6,22 @@ __all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
 ############################################
 
 from dataclasses import dataclass, field
-from typing import Dict, Tuple, Optional, List, Any
+from typing import Dict, Tuple, Optional, Any
 import torch.nn as nn
-import hydra
 from hydra.utils import get_class
-from hydra.core.config_store import ConfigStore
-from omegaconf import  DictConfig, MISSING
-from dmbn import LitDMBN, LitAE
+from omegaconf import  MISSING
 import dmbn.typing.joints as DTJ
 import dmbn.typing.frames as DTF
 from omegaconf import OmegaConf
 
-OmegaConf.register_new_resolver(name="model",           resolver= lambda cls: get_class(cls))
-OmegaConf.register_new_resolver(name="activation",      resolver= lambda cls: _emb_activations[cls])
-OmegaConf.register_new_resolver(name="ppc_encoding",    resolver= lambda cls: _ppc_encoding[cls])
-OmegaConf.register_new_resolver(name="frame_encoding",    resolver= lambda cls: _frame_encoding[cls])
+try:
+    OmegaConf.register_new_resolver(name="model",           resolver= lambda cls: get_class(cls))
+    OmegaConf.register_new_resolver(name="activation",      resolver= lambda cls: _emb_activations[cls])
+    OmegaConf.register_new_resolver(name="ppc_encoding",    resolver= lambda cls: _ppc_encoding[cls])
+    OmegaConf.register_new_resolver(name="frame_encoding",    resolver= lambda cls: _frame_encoding[cls])
+except ValueError:
+    # silently ignore if already registered
+    pass
 
 _emb_activations = {
 	'soft':     nn.Tanh,

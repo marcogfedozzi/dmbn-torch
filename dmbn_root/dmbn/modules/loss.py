@@ -51,13 +51,18 @@ class vonMisesNLLLoss(nn.Module):
 	Extension of the NLLLoss to the von Mises distribution, specifically for the (sin,cos) encoding.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean') -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True) -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
 		self.eps = eps
 		self.max = max
 		self.reduction = reduction # UNUTILIZED, assumed 'none'
+
+		if not normalize_sincos:
+			self.loss_sc = lambda x: x
+		else:
+			self.loss_sc = lambda x: torch.pow(x[...,1::2]*x[...,1::2]+x[...,::2]*x[...,::2]-torch.ones_like(x[...,::2]), 2)
 	
 	def forward(self, input: DTJ.StochasticVonMisesSinCosJoints, target: torch.Tensor) -> torch.Tensor:
 		"""NOTE: assume that input and target are bot (sin,cos) encodings"""
@@ -84,7 +89,10 @@ class vonMisesNLLLoss(nn.Module):
 
 		# out shape [bt, c]
 		#return a - b + self.c
-		return torch.log(i0e(k)) + k - (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) + self.c
+		return 	torch.log(i0e(k)) + k \
+				- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
+				+ self.c \
+				+ self.loss_sc(mean)
 
 	
 class WrapLPIPSLoss(nn.Module):

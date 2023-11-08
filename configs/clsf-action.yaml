@@ -25,9 +25,11 @@ model:
     encoding: ${ppc_encoding:default}
   time_kwargs:
     _target_: config.Time
+    activation: ${activation:relu}
     time_support:   ${dataset.augmentation.time_augmentation}
   embedding_kwargs:
     _target_: config.Embedding
+    activation: ${activation:relu}
   mmw_sampler:
     _target_: config.MultimodalWeightSampler
   modality_names: ${dataset.params.modality_names}
