@@ -78,7 +78,7 @@ class vonMisesNLLLoss(nn.Module):
 		"""This NLLLoss is normalized over k for numerical stability."""
 
 		return 	torch.log(i0e(k))/k \
-		 		- (target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
+		 		- (target*mean).view(mean.shape[0], -1, 2).sum(dim=-1) \
 		 		+ self.loss_sc(mean) \
 		 		+ self.c
 	
@@ -86,7 +86,7 @@ class vonMisesNLLLoss(nn.Module):
 		"""This NLLLoss is normalized over the maximum clamp value for numerical stability."""
 
 		return 	(torch.log(i0e(k)) + k \
-				- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
+				- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(mean.shape[0], -1, 2).sum(dim=-1) \
 				+ self.c) / self.max \
 				+ self.loss_sc(mean)
 	
