@@ -50,13 +50,12 @@ class vonMisesNLLLoss(nn.Module):
 	"""
 	Extension of the NLLLoss to the von Mises distribution, specifically for the (sin,cos) encoding.
 
-	This NLLLoss is normalized over k for numerical stability.
 
 	If `normalize_sincos` is True, then the net is pushed to generate (sin,cos) encodings that respect the
 	[ 1 - cos^2 - sin^2 = 0 ] constraint.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=1e2) -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=1e2, normalize_w_k: bool = False) -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
@@ -69,6 +68,27 @@ class vonMisesNLLLoss(nn.Module):
 			self.loss_sc = lambda _: 0
 		else:
 			self.loss_sc = lambda x: (x[...,1::2].pow(2)+x[...,::2].pow(2)-torch.ones_like(x[...,::2])).pow(2)
+
+		if normalize_w_k:
+			self._loss_ = self._knormed_loss_
+		else:
+			self._loss_ = self._maxnormed_loss_
+
+	def _knormed_loss_(self, mean, target, k):
+		"""This NLLLoss is normalized over k for numerical stability."""
+
+		return 	torch.log(i0e(k))/k \
+		 		- (target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
+		 		+ self.loss_sc(mean) \
+		 		+ self.c
+	
+	def _maxnormed_loss_(self, mean, target, k):
+		"""This NLLLoss is normalized over the maximum clamp value for numerical stability."""
+
+		return 	(torch.log(i0e(k)) + k \
+				- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
+				+ self.c) / self.max \
+				+ self.loss_sc(mean)
 	
 	def forward(self, input: DTJ.StochasticVonMisesSinCosJoints, target: torch.Tensor) -> torch.Tensor:
 		"""NOTE: assume that input and target are bot (sin,cos) encodings"""
@@ -92,14 +112,7 @@ class vonMisesNLLLoss(nn.Module):
 		# print(f"[DEBUG] {self.beta=}\n {self.loss_sc(mean)=}\n {torch.log(i0e(k))=}\n {k=}\n {- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) }\n")
 		# out shape [bt, c]
 
-		#return 	torch.log(i0e(k)) + k \
-		#		- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
-		#		+ self.c \
-		#		+ self.max*self.loss_sc(mean)
-		return 	torch.log(i0e(k))/k \
-				- (target*mean).view(input.shape[0], -1, 2).sum(dim=-1) \
-				+ self.loss_sc(mean) \
-				+ self.c
+		return 	self._loss_(mean, target, k)
 
 	
 class WrapLPIPSLoss(nn.Module):

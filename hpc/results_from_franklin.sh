@@ -20,6 +20,9 @@ set_file_names () {
 			echo "  -d: copy files trained on DMBN dataset"
 			echo "  -b: copy files trained on BAIR dataset"
 			echo "  NOTE: prefix a file with a dash to ignore it"
+			echo "  --franklin: copy files from Franklin"
+			echo "  --gpu5k: copy files from icub-gpu5k"
+			echo "  --gpu6k: copy files from icub-gpu6k"
 			exit 0
 		elif [[ $arg == "-d" ]]
 		then
