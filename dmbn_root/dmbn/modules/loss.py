@@ -55,7 +55,7 @@ class vonMisesNLLLoss(nn.Module):
 	[ 1 - cos^2 - sin^2 = 0 ] constraint.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=1e2, normalize_w_k: bool = False) -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=1e2, normalize_w_k: str = 'k') -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
@@ -69,17 +69,31 @@ class vonMisesNLLLoss(nn.Module):
 		else:
 			self.loss_sc = lambda x: (x[...,1::2].pow(2)+x[...,::2].pow(2)-torch.ones_like(x[...,::2])).pow(2)
 
-		if normalize_w_k:
+		if normalize_w_k == 'k':
 			self._loss_ = self._knormed_loss_
+		elif normalize_w_k == 'r':
+			self._loss_ = self._knormed_loss_reduced_
 		else:
 			self._loss_ = self._maxnormed_loss_
 
-	def _knormed_loss_(self, mean, target, k):
-		"""This NLLLoss is normalized over k for numerical stability."""
+	def _knormed_loss_reduced_(self, mean, target, k):
+		"""This NLLLoss is normalized over k (detached) for numerical stability."""
 
-		return 	torch.log(i0e(k))/k \
+		s_ = k.detach().pow(-self.beta)
+
+		return 	torch.log(i0e(k))*s_ \
 		 		- (target*mean).view(mean.shape[0], -1, 2).sum(dim=-1) \
 		 		+ self.loss_sc(mean) \
+		 		+ self.c
+	
+	def _knormed_loss_(self, mean, target, k):
+		"""This NLLLoss is normalized over k (detached) for numerical stability."""
+
+		s_ = k.detach().pow(-self.beta)
+
+		return 	(torch.log(i0e(k)) + k \
+				- (k[..., None].expand(-1,-1,2).flatten(-2,-1)*target*mean).view(mean.shape[0], -1, 2).sum(dim=-1) \
+		 		+ self.loss_sc(mean))*s_ \
 		 		+ self.c
 	
 	def _maxnormed_loss_(self, mean, target, k):
