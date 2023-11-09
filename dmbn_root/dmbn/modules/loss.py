@@ -55,7 +55,7 @@ class vonMisesNLLLoss(nn.Module):
 	[ 1 - cos^2 - sin^2 = 0 ] constraint.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=1e2, normalize_w_k: str = 'k') -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=0.5, normalize_w_k: str = 'r') -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
