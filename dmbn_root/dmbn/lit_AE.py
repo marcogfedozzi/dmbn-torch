@@ -56,6 +56,8 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		train_kwargs = args.train
 		dataset_kwargs = args.dataset
 		self.image_subnet_kwargs = model_kwargs.image_subnet
+		self.modality_names = args.model.modality_names
+
 
 		self.print_logger = print_logger if print_logger is not None else logging.getLogger(__name__)
 
@@ -77,7 +79,6 @@ class LitAE(pl.LightningModule, IMeanVarianceEstimator):
 		self.automatic_optimization = False
 
 		
-		self.modality_names = args.model.modality_names
 		
 		##### Modality Types #####
 
