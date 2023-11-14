@@ -55,7 +55,7 @@ class vonMisesNLLLoss(nn.Module):
 	[ 1 - cos^2 - sin^2 = 0 ] constraint.
 	"""
 	
-	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos:bool = True, beta=0.5, normalize_w_k: str = 'r') -> None:
+	def __init__(self, *, full: bool = False, eps: float = 1e-6, max:float = 1e6, reduction: str = 'mean', normalize_sincos: float = 1e3, beta=0.5, normalize_w_k: str = 'r') -> None:
 		super().__init__()
 		self.c = torch.log(torch.tensor(2.0*torch.pi)) if full else torch.as_tensor(0)
 
@@ -63,11 +63,12 @@ class vonMisesNLLLoss(nn.Module):
 		self.max = max
 		self.reduction = reduction # UNUTILIZED, assumed 'none'
 		self.beta = beta
+		self.normalize_sincos = normalize_sincos
 
-		if not normalize_sincos:
+		if self.normalize_sincos == 0:
 			self.loss_sc = lambda _: 0
 		else:
-			self.loss_sc = lambda x: (x[...,1::2].pow(2)+x[...,::2].pow(2)-torch.ones_like(x[...,::2])).pow(2)
+			self.loss_sc = lambda x: (x[...,1::2].pow(2)+x[...,::2].pow(2)-torch.ones_like(x[...,::2])).pow(2) * self.normalize_sincos
 
 		if normalize_w_k == 'k':
 			self._loss_ = self._knormed_loss_

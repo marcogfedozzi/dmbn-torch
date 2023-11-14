@@ -4,29 +4,14 @@
 import torch
 from torch import nn
 
-from torchmetrics.classification import MulticlassConfusionMatrix
-
-from lightning.pytorch import Trainer, LightningModule, Callback, seed_everything
-from lightning.pytorch.callbacks import TQDMProgressBar
-from lightning import Fabric
-from lightning.pytorch.loggers import TensorBoardLogger
-from lightning.pytorch.callbacks.early_stopping import EarlyStopping
-from lightning.pytorch.callbacks import ModelCheckpoint
+from lightning.pytorch import seed_everything
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
-from dmbn.lit_DMBN import LitDMBN
-from dmbn.modules.masking import get_masked_len
 import os
-from typing import Any, List
-
-from lightning.pytorch.utilities.types import STEP_OUTPUT
-
-from lightning.pytorch import LightningModule
 
 
 import logging
 import hydra
-from hydra.core.config_store import ConfigStore
 from hydra.utils import get_original_cwd, to_absolute_path
 
 from typing import Dict
@@ -34,15 +19,8 @@ from typing import Dict
 import matplotlib.pyplot as plt
 import matplotlib
 import numpy as np
-from functools import partial
-from omegaconf import OmegaConf, DictConfig, open_dict
-from config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet
+from config import InstanceConfig
 
-import pandas as pd
-import seaborn as sns
-
-from contextlib import nullcontext
-import warnings
 
 from classify_action import ActionClassifier
 
@@ -59,6 +37,8 @@ matplotlib.rcParams['mathtext.fontset'] = 'stix'
 matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
 colors = ['tab:blue', 'tab:orange', 'tab:purple', 'tab:red', 'tab:green']
+
+MAX_LEN = 20
 
 
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
@@ -112,7 +92,6 @@ def main(cfg: InstanceConfig):
 	params = []
 	labels = []
 
-	max_len = 20
 	#max_len = test_sequence['observation']['frame'].shape[1]
 
 	k = 0
@@ -126,12 +105,12 @@ def main(cfg: InstanceConfig):
 			continue
 
 		params.append({})
-		labels.append(np.ones((max_len))*test_sequence['label'].squeeze().detach().cpu().numpy())
+		labels.append(np.ones(MAX_LEN)*test_sequence['label'].squeeze().detach().cpu().numpy())
 
 		for tail in ('start', 'end'):
-			params[k][tail] = {m: np.zeros((max_len, 2)) for m in mks}
+			params[k][tail] = {m: np.zeros((MAX_LEN, 2)) for m in mks}
 
-			for i in range(max_len):
+			for i in range(MAX_LEN):
 				num_obs = i+1
 				batch = get_obs(test_sequence, num_obs, tail)
 
@@ -141,7 +120,7 @@ def main(cfg: InstanceConfig):
 					params[k][tail][mod][i,:] = get_mu_sigma(v)
 		k += 1
 
-	plot2(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH)
+	plot2(params, labels, num_test_sequences, MAX_LEN, mks, LOG_SAVE_PATH)
 
 	plt.show(block=False)
 
@@ -150,6 +129,7 @@ def main(cfg: InstanceConfig):
 	
 def get_obs(test_sequence, num_obs, tail='start'):
 	"""Get a random observation from the test sequence"""
+
 	out = {}
 	#idxs_ = torch.randperm(num_obs)
 
@@ -171,9 +151,15 @@ def get_obs(test_sequence, num_obs, tail='start'):
 					out[k][kk] = torch.as_tensor(out[k][kk])
 			
 			else:
-
-				out[k] = v[:,:num_obs] if tail=='start' else v[:,-num_obs:]
+				if tail=='start':
+					out[k] = v[:,:num_obs]
+				else:
+					if num_obs == MAX_LEN:
+						out[k] = v[:, -MAX_LEN:]
+					else:
+						out[k] = v[:,-MAX_LEN:-MAX_LEN+num_obs]
 				out[k] = torch.as_tensor(out[k])
+
 
 	return out
 
@@ -202,7 +188,7 @@ def plot1(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH):
 				mu = p[tail][mod][:,0]
 				std = p[tail][mod][:,1]
 				ax.plot(supp_, mu, label=mod, color=c)
-				ax.fill_between(supp_, mu+std, mu-std, alpha=0.2, color=c)
+				ax.fill_between(supp_, np.clip(mu+std, 0.0, 1.0), np.clip(mu-std, 0.0, 1.0), alpha=0.2, color=c)
 
 			ax.plot(supp_, label, label='label', color='tab:green', linestyle=' ', marker='o', markersize=4)
 			ax.set_xticks(supp_, supp_+1)
@@ -271,10 +257,14 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 			std_mu = np.std(dmu, axis=0)
 
 			ax.plot(mean_mu, label='mean', color=c, linestyle='-', linewidth=4)
-			ax.fill_between(supp_, mean_mu+std_mu, mean_mu-std_mu, alpha=0.2, color=c)
+			ax.fill_between(supp_, np.clip(mean_mu+std_mu, 0.0, 1.0), np.clip(mean_mu-std_mu, 0.0, 1.0), alpha=0.2, color=c)
 
 
-		ax.set_xticks(supp_, supp_+1)
+		if tail == "start":
+			ax.set_xticks(supp_, supp_+1, fontsize=14)
+		else:
+			ax.set_xticks(supp_, -supp_[::-1]-1, fontsize=14)
+
 		ax.set_yticks(np.linspace(0,1,11), np.arange(0,11)/10, fontsize=14)
 		ax.set_xlim([0, max_len-1])
 		ax.set_ylim([-0.1, 1.1])
@@ -285,7 +275,6 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 		ax.set_ylabel('$|y - \mu_y|$',
 				fontfamily='STIXGeneral',fontsize=16)
 
-		ax.set_xticks(supp_, supp_+1, fontsize=14)
 		[l.set_visible(False) for (i,l) in enumerate(ax.xaxis.get_ticklabels()) if ((i+1) % nth_tick != 0 and i != 0)]	
 		[l.set_visible(False) for l in ax.yaxis.get_ticklabels() if l.get_text() not in ['0.0', '0.5', '1.0']]
 
