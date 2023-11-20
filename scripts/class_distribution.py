@@ -23,6 +23,7 @@ from config import InstanceConfig
 
 
 from classify_action import ActionClassifier
+from math import ceil
 
 
 logging.basicConfig()
@@ -38,8 +39,8 @@ matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
 colors = ['tab:blue', 'tab:orange', 'tab:purple', 'tab:red', 'tab:green']
 
-MAX_LEN = 20
-
+#EXTREMA_ = ('start', 'end'); MAX_LEN = 20
+EXTREMA_ = ('full',); MAX_LEN = 20 # actually the number of intervals in which to divide the full observable sequence
 
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
 def main(cfg: InstanceConfig):
@@ -107,7 +108,7 @@ def main(cfg: InstanceConfig):
 		params.append({})
 		labels.append(np.ones(MAX_LEN)*test_sequence['label'].squeeze().detach().cpu().numpy())
 
-		for tail in ('start', 'end'):
+		for tail in EXTREMA_:
 			params[k][tail] = {m: np.zeros((MAX_LEN, 2)) for m in mks}
 
 			for i in range(MAX_LEN):
@@ -126,39 +127,56 @@ def main(cfg: InstanceConfig):
 
 	input()
 
-	
+
 def get_obs(test_sequence, num_obs, tail='start'):
-	"""Get a random observation from the test sequence"""
+	"""
+	Get a random observation from the test sequence
+	
+	The target is always the last observation.
+	"""
 
 	out = {}
 	#idxs_ = torch.randperm(num_obs)
 
 	with torch.device('cuda' if torch.cuda.is_available() else 'cpu'):
+		if tail == 'start':
+			indexes	= torch.arange(num_obs)
+		elif tail == 'end':
+			if num_obs == MAX_LEN:
+				indexes = torch.arange(-MAX_LEN,0)
+			else:
+				indexes = torch.arange(-MAX_LEN,-MAX_LEN+num_obs)
+		else:
+			indexes = torch.arange(min(ceil(test_sequence['obs_lens'][0].item()/MAX_LEN * num_obs), test_sequence['obs_lens'][0].item()))
+
+		indexes = indexes.to(dtype=torch.long, device='cpu')
+
+		#print(f"[DEBUG]  {indexes[-1]}/{test_sequence['obs_lens'][0].item()-1} [{num_obs}]")
 		for k, v in test_sequence.items():
 
-			if k == 'obs_lens' or k == 'tgt_lens':
-				out[k] = torch.as_tensor(num_obs).unsqueeze(0)
+			if k == 'obs_lens':
+				out[k] = torch.as_tensor(indexes.shape)
+				continue
+
+			if k == 'tgt_lens':
+				out[k] = torch.as_tensor(1).unsqueeze(0)
 				continue
 
 			if k == 'label':
 				out[k] = v
 				continue
 
-			if isinstance(v, dict):
+			if k == 'observation': # observation or target
 				out[k] = {}
 				for kk, vv in test_sequence[k].items():
-					out[k][kk] = vv[:,:num_obs] if tail=='start' else vv[:,-num_obs:]
-					out[k][kk] = torch.as_tensor(out[k][kk])
+					out[k][kk] = torch.as_tensor(vv[:,indexes])
+
+				continue
+
+			if k == 'target': continue
 			
 			else:
-				if tail=='start':
-					out[k] = v[:,:num_obs]
-				else:
-					if num_obs == MAX_LEN:
-						out[k] = v[:, -MAX_LEN:]
-					else:
-						out[k] = v[:,-MAX_LEN:-MAX_LEN+num_obs]
-				out[k] = torch.as_tensor(out[k])
+				out[k] = torch.as_tensor(v[:, indexes])
 
 
 	return out
@@ -177,13 +195,13 @@ def get_mu_sigma(logits):
 
 def plot1(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH):
 
-	fig, axes = plt.subplots(num_test_sequences,2)
+	fig, axes = plt.subplots(num_test_sequences,len(EXTREMA_))
 
 	supp_ = np.arange(max_len)
 	nth_tick = 5
 
 	for row_ax, p, label in zip(axes, params, labels):
-		for ax, tail in zip(row_ax, ('start', 'end')):
+		for ax, tail in zip(row_ax, EXTREMA_):
 			for c, mod in zip(colors, mks):
 				mu = p[tail][mod][:,0]
 				std = p[tail][mod][:,1]
@@ -202,7 +220,7 @@ def plot1(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH):
 
 
 	# Show only extremas
-	for ax, tail in zip(axes[0], ('start', 'end')):
+	for ax, tail in zip(axes[0], EXTREMA_):
 		ax.set_title(f'{tail} observations', 
 				fontfamily='STIXGeneral',
 				fontweight='bold',fontsize=20)
@@ -233,12 +251,14 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 	# for all actions in the same graph (dividing start and end)
 	# Ignore the STD as it can be derived from the mean
 
-	fig, axes = plt.subplots(2, 1, figsize=(6,7))
+	fig, axes = plt.subplots(len(EXTREMA_), 1, figsize=(6,7))
+
+	axes = np.atleast_1d(axes)
 
 	supp_ = np.arange(max_len)
 	nth_tick = 5
 
-	for ax, tail in zip(axes, ('start', 'end')):
+	for ax, tail in zip(axes, EXTREMA_):
 		# reference lines
 		ax.plot(supp_, np.zeros_like(supp_), 	color='tab:green', linestyle='--')
 		ax.plot(supp_, np.ones_like(supp_)*0.5, color='tab:grey',  linestyle='--')
@@ -262,8 +282,10 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 
 		if tail == "start":
 			ax.set_xticks(supp_, supp_+1, fontsize=14)
-		else:
+		elif tail == "end":
 			ax.set_xticks(supp_, -supp_[::-1]-1, fontsize=14)
+		else:
+			ax.set_xticks(supp_, [f"{ceil(100/MAX_LEN * i)}%" for i in range(1,MAX_LEN+1)], fontsize=14)
 
 		ax.set_yticks(np.linspace(0,1,11), np.arange(0,11)/10, fontsize=14)
 		ax.set_xlim([0, max_len-1])
@@ -291,7 +313,7 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 
 	#fig.subplots_adjust(**subplot_adjust)
 	fig.tight_layout()
-	fig.savefig(os.path.join(LOG_SAVE_PATH, 'random', f'distribution{max_len}-1.png'), dpi=300)
+	fig.savefig(os.path.join(LOG_SAVE_PATH, f'random', f'distribution{max_len}-{len(EXTREMA_)}.png'), dpi=300)
 
 
 if __name__=='__main__':
