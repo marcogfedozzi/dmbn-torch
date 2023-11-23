@@ -39,7 +39,7 @@ matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
 colors = ['tab:blue', 'tab:orange', 'tab:purple', 'tab:red', 'tab:green']
 
-#EXTREMA_ = ('start', 'end'); MAX_LEN = 20
+# EXTREMA_ = ('start', 'end'); MAX_LEN = 20
 EXTREMA_ = ('full',); MAX_LEN = 20 # actually the number of intervals in which to divide the full observable sequence
 
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
@@ -124,6 +124,8 @@ def main(cfg: InstanceConfig):
 	plot2(params, labels, num_test_sequences, MAX_LEN, mks, LOG_SAVE_PATH)
 
 	plt.show(block=False)
+
+	print("Press a key to close")
 
 	input()
 

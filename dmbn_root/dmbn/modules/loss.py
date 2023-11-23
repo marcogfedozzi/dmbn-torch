@@ -143,8 +143,8 @@ class WrapLPIPSLoss(nn.Module):
 		self.func = func
 
 	def forward(self, input: DTM.IDeterministicModalities, target: torch.Tensor) -> torch.Tensor:
-		return 	self.beta*self.lossnet.forward(input, target, False, True) + \
-				(1-self.beta)*self.func(input, target)
+		return 	self.beta*self.lossnet.forward(input.mean, target, False, True) + \
+				(1-self.beta)*self.func(input.mean, target)
 
 class WrapDeterministicLoss(nn.Module):
 	def __init__(self, func=nn.MSELoss()) -> None:

@@ -105,7 +105,7 @@ class LitDMBNDataModule(pl.LightningDataModule):
             batch_size=self.batch_size,
             pin_memory=True,
             num_workers=self.num_workers,
-            drop_last=True,
+            drop_last=False,
             collate_fn=PerBatchTimePadding(self.dataset_params.modality_names),
         )
     
