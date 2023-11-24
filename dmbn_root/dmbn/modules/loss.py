@@ -259,7 +259,7 @@ class DMBNLoss(nn.Module):
 		
 
 		h_tgt_gen = reshape_padded_td(h, idx)				# encoded generated targets
-		h_tgt_gt 	= reshape_padded_td(encoded_tgt, idx) # encoded groung truth targets
+		h_tgt_gt  = reshape_padded_td(encoded_tgt, idx) # encoded groung truth targets
 
 		loss: torch.Tensor = self.criterion['hidden'](h_tgt_gen, h_tgt_gt)
 

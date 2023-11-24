@@ -1,0 +1,21 @@
+image_transform:    default
+ppc_transform:      noise
+input_transform:    stop
+time_augmentation:  default
+time_inserter:      channel
+
+# Dictionary with epoch: fraction of the total sequence to
+# make a subsequence of for training
+
+obs_tgt_splitter_kwargs:
+  name: random-subsequence
+  target_include_observation: True
+  obs_min_samples:     1
+  obs_max_samples:     5
+  tgt_min_samples:     5
+  tgt_max_samples:     5
+  sequence_length:    
+    0:    0.2
+    300:  0.3
+    700:  0.5
+    1500: 1.0

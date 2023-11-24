@@ -6,7 +6,12 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.dirname(SCRIPT_DIR))
 from scripts.config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
 
-
+def get_version_from_load_name(name: str = 'last'):
+	try:
+		return name.split('-v')[1]
+	except IndexError:
+		return '0'
+	
 def fix_old_models(checkpoint, args):
 	CP = torch.load(checkpoint, map_location=lambda storage, loc: storage)
 

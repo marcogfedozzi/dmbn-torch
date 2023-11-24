@@ -39,7 +39,7 @@ train:
   batch: 8
   clip_grad: 0.5
   compile: false
-  loss: gnllloss-beta
+  loss: null
   loss_beta: 0.5
   benchmark: true
 

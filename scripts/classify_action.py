@@ -46,7 +46,7 @@ from config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet, I
 import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.dirname(SCRIPT_DIR))
-from utils import fix_old_models
+from utils import fix_old_models, get_version_from_load_name
 
 import pandas as pd
 import seaborn as sns
@@ -82,6 +82,7 @@ class ActionClassifier(LightningModule):
 		self.save_hyperparameters(ignore='backbone_state_dict')
 
 		self.name = name
+		self.version = get_version_from_load_name(backbone_kwargs.train.loaded_version)
 
 		self.backbone = backbone_type(backbone_kwargs)
 
@@ -243,7 +244,7 @@ class ActionClassifier(LightningModule):
 
 			fig_ = create_confusion_matrix(cm_, f"ConfusionMatrix {k}")
 			if self.savepath is not None:
-				plt.savefig(os.path.join(self.savepath,f"confusion_matrix_{k}.png"))
+				plt.savefig(os.path.join(self.savepath,f"confusion_matrix_{k}_{self.version}.png"))
 			# log the confusion matrix as an image
 			self.logger.experiment.add_figure(f"ConfusionMatrix {k}", fig_, self.current_epoch)
 
@@ -311,7 +312,7 @@ def main(cfg: InstanceConfig):
 	if not os.path.isabs(LOG_SAVE_PATH):
 		LOG_SAVE_PATH 	= to_absolute_path(LOG_SAVE_PATH)
 
-	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models", "last.ckpt")
+	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH, "models", f"{args.train.loaded_version}.ckpt")
 
 	print_logger.debug(f"Model save dir: {MODEL_SAVE_DIR}")
 

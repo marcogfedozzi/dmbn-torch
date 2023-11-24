@@ -446,7 +446,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def validation_step(self, batch, batch_idx) -> STEP_OUTPUT:
 		# in validation the variational model simply samples from unitary Normal distribution
 
-		y_hat, nllloss = self.get_best(self(batch), batch)
+		y_hat, nllloss, _ = self.get_best(self(batch, return_h=True), batch, return_h=True)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 
@@ -462,7 +462,7 @@ class LitDMBN(pl.LightningModule, IMeanVarianceEstimator):
 	def test_step(self, batch, batch_idx) -> STEP_OUTPUT | None:
 		"""The model outputs can be accessed through the `test_step_outputs` attribute."""
 
-		y_hat, nllloss = self.get_best(self(batch), batch)
+		y_hat, nllloss, _ = self.get_best(self(batch, return_h=True), batch, return_h=True)
 		kldivloss = self.variational_net.loss(self.trainer.state.stage)
 		loss = nllloss + kldivloss
 

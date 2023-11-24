@@ -210,6 +210,7 @@ class Training:
     checkpoints: Dict[str, Optional[int]] = field(default_factory=lambda: {})
     lr_cycle: int | None = None
     load: bool = False
+    loaded_version: str = 'last'
     batch: int = 4
     compile: bool = False
     lr_slow_start: int = 0
