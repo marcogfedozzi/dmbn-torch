@@ -1,5 +1,5 @@
 beta: null
-capacity: -1
+capacity: 0
 warmup: 0
 wait: 0
 deep: False

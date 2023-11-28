@@ -6,7 +6,7 @@
 # Replication of the original model and training  loop.
 
 import torch
-from lightning.pytorch import Trainer
+from lightning.pytorch import Trainer, seed_everything
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.loggers import TensorBoardLogger
@@ -45,6 +45,8 @@ cs.store(name="instance_config", node=InstanceConfig)
 
 @hydra.main(config_path="../configs", config_name="config", version_base='1.1')
 def main(cfg: InstanceConfig):
+
+	seed_everything(42)
 
 	args = hydra_instantiate(cfg)
 
