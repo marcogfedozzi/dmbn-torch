@@ -53,4 +53,4 @@ dataset:
     generate_variance: ${model.split_head}
     savepath: results
 
-_target_: config.InstanceConfig
+_target_: config.ClassificationConfig

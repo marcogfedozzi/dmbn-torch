@@ -8,7 +8,7 @@ from lightning.pytorch import seed_everything
 
 from dmbn.dataset.lit_datamodule import LitDMBNDataModule
 import os
-
+from omegaconf.listconfig import ListConfig
 
 import logging
 import hydra
@@ -19,7 +19,8 @@ from typing import Dict
 import matplotlib.pyplot as plt
 import matplotlib
 import numpy as np
-from config import InstanceConfig
+from config import ClassificationConfig
+from utils import get_version_from_load_name
 
 
 from classify_action import ActionClassifier
@@ -39,11 +40,18 @@ matplotlib.rcParams['font.family'] = 'STIXGeneral'
 
 colors = ['tab:blue', 'tab:orange', 'tab:purple', 'tab:red', 'tab:green']
 
-# EXTREMA_ = ('start', 'end'); MAX_LEN = 20
-EXTREMA_ = ('full',); MAX_LEN = 20 # actually the number of intervals in which to divide the full observable sequence
+#mod_to_print = ['frame', 'joint', 'hidden']
+mod_to_print = ['hidden',]
+
+#EXTREMA_ = ('start', 'end'); MAX_LEN = 21
+EXTREMA_ = ('full',); MAX_LEN = 40 # actually the number of intervals in which to divide the full observable sequence
+
+PREDICTED_TIME = 'last' # 'end'
+# last: the final observed frame (the only possible one for the autoencoder)
+# end: the instant t=1
 
 @hydra.main(config_path="../configs", config_name="clsf-distribution", version_base='1.1')
-def main(cfg: InstanceConfig):
+def main(cfg: ClassificationConfig):
 	seed_everything(42, workers=True)
 
 	args = hydra.utils.instantiate(cfg)
@@ -76,17 +84,25 @@ def main(cfg: InstanceConfig):
 	if not os.path.isabs(LOG_SAVE_PATH):
 		LOG_SAVE_PATH 	= to_absolute_path(LOG_SAVE_PATH)
 	
-	MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH,'random',"last.ckpt")
-
-
-
-	model = ActionClassifier.load_from_checkpoint(MODEL_SAVE_DIR, strict=False)
-	model.freeze()
-
 	test_dl = datamodule.test_dataloader()
 
+	if isinstance(args.train.loaded_version,ListConfig):
+		loaded_versions = list(args.train.loaded_version)
+	else:
+		loaded_versions = [args.train.loaded_version,]
+
+	models = {}
+
+
+	for version in loaded_versions:
+		MODEL_SAVE_DIR = os.path.join(LOG_SAVE_PATH,'random','obs' if args.predict_last_obs else 'tgt')
+
+		models[version] = ActionClassifier.load_from_checkpoint(os.path.join(MODEL_SAVE_DIR, f"{version}.ckpt"), strict=False)
+		models[version].freeze()
+
+
 	# test_sequence = next(iter(test_dl))
-	#idx_test_sequence = [0,4,5,9]
+	# idx_test_sequence = [9]
 	idx_test_sequence = torch.arange(10)
 	num_test_sequences = len(idx_test_sequence)
 
@@ -97,7 +113,7 @@ def main(cfg: InstanceConfig):
 
 	k = 0
 
-	mks = list(model.metric.keys())
+	mks = list(list(models.values())[0].metric.keys())
 
 
 	for j, test_sequence in enumerate(test_dl):
@@ -109,25 +125,29 @@ def main(cfg: InstanceConfig):
 		labels.append(np.ones(MAX_LEN)*test_sequence['label'].squeeze().detach().cpu().numpy())
 
 		for tail in EXTREMA_:
-			params[k][tail] = {m: np.zeros((MAX_LEN, 2)) for m in mks}
+			params[k][tail] = {}
+			for version in models:
+				params[k][tail][version] = {m: np.zeros((MAX_LEN, 2)) for m in mks}
 
 			for i in range(MAX_LEN):
 				num_obs = i+1
 				batch = get_obs(test_sequence, num_obs, tail)
 
-				out = model(batch)
+				for version, model in models.items():
+					
+					out = model(batch)
 
-				for mod, v in out.items():
-					params[k][tail][mod][i,:] = get_mu_sigma(v)
+					for mod, v in out.items():
+						params[k][tail][version][mod][i,:] = get_mu_sigma(v)
 		k += 1
 
-	plot2(params, labels, num_test_sequences, MAX_LEN, mks, LOG_SAVE_PATH)
+	plot2(params, labels, num_test_sequences, MAX_LEN, mks, MODEL_SAVE_DIR, 
+	   version='all' if len(loaded_versions)>1 else f"v-{get_version_from_load_name(loaded_versions[0])}")
 
 	plt.show(block=False)
 
-	print("Press a key to close")
-
-	input()
+	#print("Press a key to close")
+	#input()
 
 
 def get_obs(test_sequence, num_obs, tail='start'):
@@ -248,17 +268,17 @@ def plot1(params, labels, num_test_sequences, max_len, mks, LOG_SAVE_PATH):
 	fig.savefig(os.path.join(LOG_SAVE_PATH, 'random', f'distribution{max_len}-0.png'), dpi=300)
 
 
-def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
+def plot2(params, labels, _, max_len, mks, savepath, version='0'):
 	# Plot the distance between the mean of the classifier Bernoulli the label
 	# for all actions in the same graph (dividing start and end)
 	# Ignore the STD as it can be derived from the mean
 
-	fig, axes = plt.subplots(len(EXTREMA_), 1, figsize=(6,7))
+	fig, axes = plt.subplots(len(EXTREMA_), 1, figsize=(4,len(EXTREMA_)*3))
 
 	axes = np.atleast_1d(axes)
 
 	supp_ = np.arange(max_len)
-	nth_tick = 5
+	nth_tick = MAX_LEN // 4
 
 	for ax, tail in zip(axes, EXTREMA_):
 		# reference lines
@@ -267,13 +287,16 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 
 
 		for c, mod in zip(colors, mks):
+
+			if mod not in mod_to_print: continue 
 			dmu = []
 			for p, label in zip(params, labels):
-				mu = p[tail][mod][:,0]
-				delta_mu = np.abs(mu - label)
-				dmu.append(delta_mu)
-				# mse_mu = (mu - label)**2
-				ax.plot(delta_mu, label=mod, color=c, alpha=0.4, linestyle=(0, (3,1,1,1,1,1)), linewidth=1)
+				for pv in p[tail].values():
+					mu = pv[mod][:,0]
+					delta_mu = np.abs(mu - label)
+					dmu.append(delta_mu)
+					# mse_mu = (mu - label)**2
+					ax.plot(delta_mu, label=mod, color=c, alpha=0.4 if len(p[tail]) == 1 else 0.1, linestyle=(0, (3,1,1,1,1,1)), linewidth=1)
 		
 			mean_mu = np.mean(dmu, axis=0)
 			std_mu = np.std(dmu, axis=0)
@@ -287,17 +310,18 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 		elif tail == "end":
 			ax.set_xticks(supp_, -supp_[::-1]-1, fontsize=14)
 		else:
-			ax.set_xticks(supp_, [f"{ceil(100/MAX_LEN * i)}%" for i in range(1,MAX_LEN+1)], fontsize=14)
+			ax.set_xticks(supp_, [f"{ceil(100/MAX_LEN * i)}%" for i in range(1,MAX_LEN+1)], fontsize=11)
 
-		ax.set_yticks(np.linspace(0,1,11), np.arange(0,11)/10, fontsize=14)
+		ax.set_yticks(np.linspace(0,1,11), np.arange(0,11)/10, fontsize=11)
 		ax.set_xlim([0, max_len-1])
 		ax.set_ylim([-0.1, 1.1])
 
-		ax.set_title(f'{tail} observations', 
+		#ax.set_title(f'AE (M={len(p[tail])})', 
+		ax.set_title(f'{tail} observations (M={len(p[tail])})', 
 				fontfamily='STIXGeneral',
-				fontweight='bold',fontsize=20)
-		ax.set_ylabel('$|y - \mu_y|$',
-				fontfamily='STIXGeneral',fontsize=16)
+				fontweight='bold',fontsize=16)
+		ax.set_ylabel('$|a - \mu_a|$',
+				fontfamily='STIXGeneral',fontsize=14)
 
 		[l.set_visible(False) for (i,l) in enumerate(ax.xaxis.get_ticklabels()) if ((i+1) % nth_tick != 0 and i != 0)]	
 		[l.set_visible(False) for l in ax.yaxis.get_ticklabels() if l.get_text() not in ['0.0', '0.5', '1.0']]
@@ -305,17 +329,18 @@ def plot2(params, labels, _, max_len, mks, LOG_SAVE_PATH):
 		ax.set_aspect(10)
 
 	
-	axes[-1].set_xlabel('number of observations',
-			fontfamily='STIXGeneral',fontsize=16)
+	axes[-1].set_xlabel('fraction observed',
+			fontfamily='STIXGeneral',fontsize=12)
 	handles = [
 		plt.plot([],[], color=c, label=m.replace('variational-posterior', 'post').replace('variational-prior', 'prior'))[0] 
-					for c, m in zip(colors, mks)
+					for c, m in zip(colors, mks) if m in mod_to_print
 	]
-	axes[0].legend(handles=handles, fontsize=16, loc='upper center', bbox_to_anchor=(0.5, 1.07), ncol=3, handlelength=1.0)
+	axes[0].legend(handles=handles, fontsize=14, loc='upper right', bbox_to_anchor=(1.02, 1.07), ncol=3, handlelength=1.0)
+	#axes[0].legend(handles=handles, fontsize=16, loc='upper center', bbox_to_anchor=(0.5, 1.07), ncol=3, handlelength=1.0)
 
 	#fig.subplots_adjust(**subplot_adjust)
 	fig.tight_layout()
-	fig.savefig(os.path.join(LOG_SAVE_PATH, f'random', f'distribution{max_len}-{len(EXTREMA_)}.png'), dpi=300)
+	fig.savefig(os.path.join(savepath, f'distribution{max_len}-{len(EXTREMA_)}-{version}.png'), dpi=300, bbox_inches="tight")
 
 
 if __name__=='__main__':

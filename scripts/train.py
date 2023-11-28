@@ -6,7 +6,7 @@
 # Replication of the original model and training  loop.
 
 import torch
-from lightning.pytorch import Trainer
+from lightning.pytorch import Trainer, seed_everything
 from lightning.pytorch.callbacks import ModelCheckpoint
 from lightning.pytorch.callbacks.early_stopping import EarlyStopping
 from lightning.pytorch.callbacks import TQDMProgressBar, LearningRateMonitor
@@ -48,6 +48,7 @@ def main(cfg: InstanceConfig):
 
 	args = hydra.utils.instantiate(cfg)
 	
+	if args.train.deterministic_seed: seed_everything(42,workers=True)
 
 	print_logger.info(OmegaConf.to_yaml(cfg))
 
@@ -110,7 +111,7 @@ def main(cfg: InstanceConfig):
 		   		every_n_epochs=args.train.checkpoints.save,
 				monitor="validation_loss/loss",
 				save_last=True,
-				save_top_k=3
+				save_top_k=1
 			)
 		)
 	

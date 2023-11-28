@@ -41,7 +41,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from functools import partial
 from omegaconf import OmegaConf, DictConfig, open_dict
-from config import InstanceConfig, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
+from config import ClassificationConfig, MultimodalWeightSampler, VariationalSubnet, ImageSubnet, PPCSubnet
 
 import sys
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -67,7 +67,7 @@ print_logger = logging.getLogger('train')
 
 
 cs = ConfigStore.instance()
-cs.store(name="instance_config", node=InstanceConfig)
+cs.store(name="classification_config", node=ClassificationConfig)
 
 class ActionClassifier(LightningModule):
 	def __init__(self, name,
@@ -75,7 +75,8 @@ class ActionClassifier(LightningModule):
 	      	backbone_kwargs,  
 			backbone_state_dict=None, 
 			n_samples=None, 
-		  	savepath=None):
+		  	savepath=None,
+			predict_last_obs: bool = False):
 		
 		super().__init__()
 
@@ -83,6 +84,7 @@ class ActionClassifier(LightningModule):
 
 		self.name = name
 		self.version = get_version_from_load_name(backbone_kwargs.train.loaded_version)
+		self.predict_last_obs = predict_last_obs
 
 		self.backbone = backbone_type(backbone_kwargs)
 
@@ -132,6 +134,8 @@ class ActionClassifier(LightningModule):
 
 		for s in ('training', 'validation', 'test'):
 			setattr(self, f'{s}_step', partial(getattr(self, f'x_step'), step=s))
+
+		self.get_h = self._get_h_()
 	
 
 	def _get_variational_input_(self, h_obs, tgt, tgt_lens):
@@ -153,12 +157,47 @@ class ActionClassifier(LightningModule):
 
 		return self.classifier['variational-posterior'](z_post).mean(dim=1), \
 				self.classifier['variational-prior'](z_pre).mean(dim=1)
+	
+	def _get_h_(self):
+		if not self.predict_last_obs:
+			if isinstance(self.backbone, LitDMBN):
+				# generate the hidden representation after the XNP by querying for the last time step
+				def gh(batch, e):
+					tgt_lens = torch.ones_like(batch['tgt_lens'], dtype=torch.int64, device=batch['tgt_lens'].device)
+					tgt_times = torch.ones((batch['tgt_times'].shape[0],1), dtype=torch.float32, device=batch['tgt_times'].device)
 
+					return self.backbone.hidden(e, batch['obs_lens'], tgt_times, tgt_lens, context={'time': batch['obs_times']})
+			
+			elif isinstance(self.backbone, LitAE):
+
+				# generate the hidden representation after the projection by simply averaing the values
+				# across the autoencoded signal
+				def gh(batch, e):
+					h = self.backbone.projector(torch.sum(e, dim=0)) # [batch, time, capacity]
+
+					mask = get_masked_len(h, batch['obs_lens'], True).unsqueeze(-1) # [batch, time, 1]
+					return h.masked_fill(~mask, torch.nan).nanmean(dim=1) # [batch, 1, capacity]
+		else:
+			# encode the last frame in an observed sequence given all the previous ones (if not AE) and itself
+			if isinstance(self.backbone, LitDMBN):
+				# generate the hidden representation after the XNP by querying for the last observed time step
+				def gh(batch, e):
+					tgt_lens = torch.ones_like(batch['tgt_lens'], dtype=torch.int64, device=batch['tgt_lens'].device)
+					tgt_times = batch['tgt_times'][:,-1].unsqueeze(1)
+
+					return self.backbone.hidden(e, batch['obs_lens'], tgt_times, tgt_lens, context={'time': batch['obs_times']})
+			
+			elif isinstance(self.backbone, LitAE):
+				# generaate the hidden representation after the projection by simply averaing the values
+				# across the autoencoded signal
+				def gh(batch, e):
+					return self.backbone.projector(torch.sum(e[:,:,-1,:], dim=0)) # [batch, 1, capacity]
+		return gh
 	
 	def forward(self, batch) -> Dict[str, torch.Tensor]:
 		a_hat = {}
 		x = {}
-		e = self.backbone.encode(batch['observation'], batch['obs_lens'])
+		e = self.backbone.encode(batch['observation'], batch['obs_lens']) # [mod, batch, time, capacity]
 
 		for i, k in enumerate(self.modalities):
 			x[k] = e[i] # [batch, time, b_o_s]
@@ -171,22 +210,8 @@ class ActionClassifier(LightningModule):
 		
 
 		# TODO: make this as transparent as possible
-		if isinstance(self.backbone, LitDMBN):
-			# generate the hidden representation after the XNP by querying for the last time step
-			tgt_lens = torch.ones_like(batch['tgt_lens'], dtype=torch.int64, device=batch['tgt_lens'].device)
-			tgt_times = torch.ones((batch['tgt_times'].shape[0],1), dtype=torch.float32, device=batch['tgt_times'].device)
-
-			h = self.backbone.hidden(e, batch['obs_lens'], tgt_times, tgt_lens, context={'time': batch['obs_times']})
+		h = self.get_h(batch, e)
 		
-		elif isinstance(self.backbone, LitAE):
-			# generaate the hidden representation after the projection by simply averaing the values
-			# across the autoencoded signal
-
-			h = self.backbone.projector(torch.sum(e, dim=0)) # [batch, 1, capacity]
-
-			mask = get_masked_len(h, batch['obs_lens'], True).unsqueeze(-1) # [batch, time, 1]
-			h = h.masked_fill(~mask, torch.nan).nanmean(dim=1) # [batch, 2]
-
 		a_hat['hidden'] = self.classifier['hidden'](h.squeeze(1))
 
 		if self.is_variational: # shallow and deep VM
@@ -281,7 +306,7 @@ class ZeroOutTime(Callback):
 #################################################################################################
 
 @hydra.main(config_path="../configs", config_name="clsf-action", version_base='1.1')
-def main(cfg: InstanceConfig):
+def main(cfg: ClassificationConfig):
 	args = hydra.utils.instantiate(cfg)
 
 	print_logger.setLevel(args.train.verbose)
@@ -340,7 +365,7 @@ def main(cfg: InstanceConfig):
 
 	print_logger.info(f"Num samples: {args.model.variational_subnet.valid_samples}")
 
-	REGR_SAVE_PATH = to_absolute_path(f"results_a/{args.model.name}/{args.dataset.augmentation.obs_tgt_splitter_kwargs.get('type', 'random')}")
+	REGR_SAVE_PATH = to_absolute_path(f"results_a/{args.model.name}/{args.dataset.augmentation.obs_tgt_splitter_kwargs.get('type', 'random')}/{'obs' if args.predict_last_obs else 'tgt'}")
 	os.makedirs(REGR_SAVE_PATH, exist_ok=True)
 
 	model = ActionClassifier(args.model.name, 
@@ -349,6 +374,7 @@ def main(cfg: InstanceConfig):
 				backbone_state_dict=state_dict, 
 				n_samples=args.model.variational_subnet.valid_samples,
 				savepath=REGR_SAVE_PATH,
+				predict_last_obs=args.predict_last_obs
 			)
 
 	callbacks=[

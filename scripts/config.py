@@ -1,4 +1,4 @@
-__all__=["InstanceConfig", "Augmentation", "hydra_instantiate"]
+__all__=["InstanceConfig", "Augmentation", "hydra_instantiate", "ClassificationConfig"]
 
 ############################################
 # WARN: do not use this file, as this copy is only needed for compatibility with
@@ -222,6 +222,7 @@ class Training:
     test: bool = True
     clip_grad: float = 0.5
     benchmark: bool = False
+    deterministic_seed: bool = True
 
     def __post_init__(self):
         if self.lr_cycle is None:
@@ -259,3 +260,7 @@ class InstanceConfig:
             "Using a pretrained image encoder with channel time encoding is not supported yet."
 
         # TODO: check that the loss type corresponds to the joint type
+
+@dataclass
+class ClassificationConfig(InstanceConfig):
+    predict_last_obs: bool = False
